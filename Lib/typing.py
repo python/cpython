@@ -1393,6 +1393,10 @@ class _GenericAlias(_BaseGenericAlias, _root=True):
     Note that instances of this class are not classes (e.g by `inspect.isclass`),
     even though they behave like them.
     """
+    # GenericAlias checks these class markers without invoking attribute
+    # hooks or depending on the identity of the classes after a reload.
+    __typing_is_generic_alias__ = True
+
     def __init__(self, origin, args, *, inst=True, name=None):
         super().__init__(origin, inst=inst, name=name)
         if not isinstance(args, tuple):
@@ -1830,6 +1834,8 @@ def Unpack(self, parameters):
 
 
 class _UnpackGenericAlias(_GenericAlias, _root=True):
+    __typing_is_unpack__ = True
+
     def __repr__(self):
         # `Unpack` only takes one argument, so __args__ should contain only
         # a single item.

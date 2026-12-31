@@ -39,6 +39,12 @@ two types exist -- :ref:`GenericAlias <types-genericalias>` and
 
    .. versionadded:: 3.9
 
+   .. versionchanged:: 3.16
+      If *origin* is a :class:`typing.TypeAliasType` instance, list arguments
+      matched to :class:`~typing.ParamSpec` parameters are copied into tuples
+      before being stored in ``__args__``.  Matching does not evaluate the
+      values of unpacked type aliases.
+
 .. c:var:: PyTypeObject Py_GenericAliasType
 
    The C type of the object returned by :c:func:`Py_GenericAlias`. Equivalent to

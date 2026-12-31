@@ -4,6 +4,7 @@ import unittest
 import pickle
 from array import array
 import copy
+import gc
 from collections import (
     defaultdict, deque, OrderedDict, Counter, UserDict, UserList
 )
@@ -564,6 +565,97 @@ class BaseTest(unittest.TestCase):
         iter_x = iter(t)
         del iter_x
 
+    def test_paramspec_alias_hash(self):
+        # gh-124496
+        type X[**P] = Callable[P, int]
+        params = [int, str]
+        alias = X[params]
+        cache = {alias: 42}
+
+        # Mutating the original list must not change an existing key.
+        params.clear()
+        self.assertEqual(cache[X[[int, str]]], 42)
+        self.assertEqual(cache[copy.copy(alias)], 42)
+        self.assertEqual(cache[copy.deepcopy(alias)], 42)
+        self.assertEqual(hash(X[[T]]), hash(GenericAlias(X, ((T,),))))
+
+        type Z[*Ts, **P] = Callable[P, tuple[*Ts]]
+        self.assertIn(Z[int, str, [T]][bytes], {Z[int, str, [bytes]]})
+
+    def test_paramspec_alias_keeps_argument_types(self):
+        type X[**P] = Callable[P, int]
+
+        class Meta(type):
+            def __eq__(cls, other):
+                raise AssertionError("unexpected comparison")
+
+        class C(metaclass=Meta):
+            pass
+
+        # Direct subscription doesn't validate or evaluate the elements.
+        params = [C, None, 'list[Later]', 'invalid (']
+        self.assertEqual(X[params].__args__, (tuple(params),))
+        self.assertEqual(X[tuple(params),].__args__, (tuple(params),))
+
+    def test_paramspec_alias_list_subclass(self):
+        type X[**P] = Callable[P, int]
+
+        class Params(list):
+            def __iter__(self):
+                yield T
+
+        alias = X[Params([int])]
+        self.assertEqual(alias.__args__, ((T,),))
+        self.assertEqual(alias.__parameters__, (T,))
+        self.assertEqual(alias[str], X[[str]])
+
+    def test_paramspec_alias_list_subclass_error(self):
+        type X[**P, *Ts, **Q] = tuple[Callable[P, tuple[*Ts]], Callable[Q, int]]
+
+        class Params(list):
+            def __iter__(self):
+                yield str
+                raise RuntimeError("iteration failed")
+
+        for middle in ((), (bytes,) * 7):
+            with self.assertRaisesRegex(RuntimeError, "iteration failed"):
+                X[[int], *middle, Params()]
+
+    def test_paramspec_alias_retained_args(self):
+        type X[**P, *Ts, **Q] = tuple[Callable[P, tuple[*Ts]], Callable[Q, int]]
+        refs = []
+
+        class Params(list):
+            def __iter__(self):
+                # Keep any argument tuples alive during the second conversion.
+                refs.extend(t for t in gc.get_referrers(self)
+                            if type(t) is tuple)
+                return super().__iter__()
+
+        for middle in ((), (bytes,) * 7):
+            self.assertEqual(X[[int], *middle, Params([str])],
+                             X[[int], *middle, [str]])
+            refs.clear()
+
+    def test_paramspec_alias_cached_hash(self):
+        type X[**P] = Callable[P, int]
+
+        class Params(list):
+            def __hash__(self):
+                return 0
+
+            def __iter__(self):
+                # A tuple hashed here must not be modified after the callback.
+                for t in gc.get_referrers(self):
+                    if type(t) is tuple and len(t) == 1:
+                        hash(t)
+                return super().__iter__()
+
+        alias = X[Params()]
+        self.assertEqual(alias, X[[]])
+        self.assertEqual(hash(alias), hash(X[[]]))
+        self.assertEqual({alias: 42}[X[[]]], 42)
+
     def test_paramspec_specialization(self):
         # gh-124445
         T = TypeVar("T")
@@ -571,10 +663,10 @@ class BaseTest(unittest.TestCase):
         type X[**P] = Callable[P, int]
 
         generic = X[[T]]
-        self.assertEqual(generic.__args__, ([T],))
+        self.assertEqual(generic.__args__, ((T,),))
         self.assertEqual(generic.__parameters__, (T,))
         specialized = generic[str]
-        self.assertEqual(specialized.__args__, ([str],))
+        self.assertEqual(specialized.__args__, ((str,),))
         self.assertEqual(specialized.__parameters__, ())
 
         generic = X[(T,)]
@@ -585,10 +677,10 @@ class BaseTest(unittest.TestCase):
         self.assertEqual(specialized.__parameters__, ())
 
         generic = X[[T, U]]
-        self.assertEqual(generic.__args__, ([T, U],))
+        self.assertEqual(generic.__args__, ((T, U),))
         self.assertEqual(generic.__parameters__, (T, U))
         specialized = generic[str, int]
-        self.assertEqual(specialized.__args__, ([str, int],))
+        self.assertEqual(specialized.__args__, ((str, int),))
         self.assertEqual(specialized.__parameters__, ())
 
         generic = X[(T, U)]
@@ -603,10 +695,11 @@ class BaseTest(unittest.TestCase):
         type X[**P, T] = Callable[P, T]
 
         x_list = X[[int, str], float]
-        self.assertEqual(x_list.__args__, ([int, str], float))
+        self.assertEqual(x_list.__args__, ((int, str), float))
         self.assertEqual(x_list.__parameters__, ())
 
         x_tuple = X[(int, str), float]
+        self.assertEqual(x_list, x_tuple)
         self.assertEqual(x_tuple.__args__, ((int, str), float))
         self.assertEqual(x_tuple.__parameters__, ())
 
@@ -614,10 +707,11 @@ class BaseTest(unittest.TestCase):
         V = TypeVar("V")
 
         multiple_params_list = X[[int, U], V]
-        self.assertEqual(multiple_params_list.__args__, ([int, U], V))
+        self.assertEqual(multiple_params_list.__args__, ((int, U), V))
         self.assertEqual(multiple_params_list.__parameters__, (U, V))
         multiple_params_list_specialized = multiple_params_list[str, float]
-        self.assertEqual(multiple_params_list_specialized.__args__, ([int, str], float))
+        self.assertEqual(multiple_params_list_specialized.__args__,
+                         ((int, str), float))
         self.assertEqual(multiple_params_list_specialized.__parameters__, ())
 
         multiple_params_tuple = X[(int, U), V]
@@ -628,10 +722,11 @@ class BaseTest(unittest.TestCase):
         self.assertEqual(multiple_params_tuple_specialized.__parameters__, ())
 
         deeply_nested = X[[U, [V], int], V]
-        self.assertEqual(deeply_nested.__args__, ([U, [V], int], V))
+        self.assertEqual(deeply_nested.__args__, ((U, [V], int), V))
         self.assertEqual(deeply_nested.__parameters__, (U, V))
         deeply_nested_specialized = deeply_nested[str, float]
-        self.assertEqual(deeply_nested_specialized.__args__, ([str, [float], int], float))
+        self.assertEqual(deeply_nested_specialized.__args__,
+                         ((str, [float], int), float))
         self.assertEqual(deeply_nested_specialized.__parameters__, ())
 
     def test_gh150146(self):

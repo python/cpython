@@ -264,8 +264,8 @@ static PyType_Spec constevaluator_spec = {
     .slots = constevaluator_slots,
 };
 
-int
-_Py_typing_type_repr(PyUnicodeWriter *writer, PyObject *p)
+static int
+typing_type_repr(PyUnicodeWriter *writer, PyObject *p, bool paramspec)
 {
     PyObject *qualname = NULL;
     PyObject *module = NULL;
@@ -280,6 +280,30 @@ _Py_typing_type_repr(PyUnicodeWriter *writer, PyObject *p)
 
     if (p == (PyObject *)&_PyNone_Type) {
         return PyUnicodeWriter_WriteASCII(writer, "None", 4);
+    }
+
+    if (paramspec) {
+        // Don't probe arbitrary arguments or metaclasses for __origin__.
+        // Read class names directly, retaining the module even for __main__.
+        if (PyType_Check(p)) {
+            qualname = PyType_GetQualName((PyTypeObject *)p);
+            if (qualname == NULL) {
+                goto exit;
+            }
+            module = PyType_GetModuleName((PyTypeObject *)p);
+            if (module == NULL) {
+                if (!PyErr_ExceptionMatches(PyExc_AttributeError)) {
+                    goto exit;
+                }
+                PyErr_Clear();
+                goto use_repr;
+            }
+            goto format_name;
+        }
+        if (!Py_IS_TYPE(p, &_PyTypeAlias_Type) &&
+            !PyFunction_Check(p) && !PyCFunction_Check(p)) {
+            goto use_repr;
+        }
     }
 
     if ((rc = PyObject_HasAttrWithError(p, &_Py_ID(__origin__))) > 0 &&
@@ -301,6 +325,7 @@ _Py_typing_type_repr(PyUnicodeWriter *writer, PyObject *p)
     if (PyObject_GetOptionalAttr(p, &_Py_ID(__module__), &module) < 0) {
         goto exit;
     }
+format_name:
     if (module == NULL || module == Py_None) {
         goto use_repr;
     }
@@ -331,6 +356,17 @@ exit:
     return rc;
 }
 
+int
+_Py_typing_type_repr(PyUnicodeWriter *writer, PyObject *p)
+{
+    return typing_type_repr(writer, p, false);
+}
+
+int
+_Py_typing_paramspec_arg_repr(PyUnicodeWriter *writer, PyObject *p)
+{
+    return typing_type_repr(writer, p, true);
+}
 
 static PyObject *
 call_typing_func_object(const char *name, PyObject **args, size_t nargs)
@@ -2132,6 +2168,32 @@ typealias_reduce_impl(typealiasobject *self)
 /*[clinic end generated code: output=913724f92ad3b39b input=6538d1f206634f9a]*/
 {
     return Py_NewRef(self->name);
+}
+
+// Return the borrowed type parameters if the alias has a ParamSpec.
+// Record the position of a TypeVarTuple for matching arguments from the right.
+PyObject *
+_PyTypeAlias_GetParamSpecParams(PyObject *op, Py_ssize_t *variadic)
+{
+    assert(Py_IS_TYPE(op, &_PyTypeAlias_Type));
+    PyObject *params = typealiasobject_CAST(op)->type_params;
+    if (params == NULL) {
+        return NULL;
+    }
+    PyInterpreterState *interp = _PyInterpreterState_GET();
+    bool has_paramspec = false;
+    Py_ssize_t n = PyTuple_GET_SIZE(params);
+    *variadic = n;
+    for (Py_ssize_t i = 0; i < n; i++) {
+        PyObject *param = PyTuple_GET_ITEM(params, i);
+        if (Py_IS_TYPE(param, interp->cached_objects.paramspec_type)) {
+            has_paramspec = true;
+        }
+        else if (Py_IS_TYPE(param, interp->cached_objects.typevartuple_type)) {
+            *variadic = i;
+        }
+    }
+    return has_paramspec ? params : NULL;
 }
 
 static PyObject *

@@ -1,0 +1,3 @@
+Generic type aliases now store lists passed to a :class:`~typing.ParamSpec`
+as tuples, making aliases such as ``X[[int, str]]`` hashable. This also
+changes the arguments returned by :func:`typing.get_args` and ``__args__``.

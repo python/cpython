@@ -237,6 +237,8 @@ _PyStaticObjects_CheckAll(PyInterpreterState *interp) {
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(__truediv__), "__truediv__", 11);
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(__trunc__), "__trunc__", 9);
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(__type_params__), "__type_params__", 15);
+    _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(__typing_is_generic_alias__), "__typing_is_generic_alias__", 27);
+    _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(__typing_is_unpack__), "__typing_is_unpack__", 20);
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(__typing_is_unpacked_typevartuple__), "__typing_is_unpacked_typevartuple__", 35);
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(__typing_prepare_subst__), "__typing_prepare_subst__", 24);
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(__typing_subst__), "__typing_subst__", 16);

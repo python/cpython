@@ -1582,6 +1582,15 @@ that may require changes to your code.
   :exc:`TypeError`.
   (Contributed by Serhiy Storchaka in :gh:`152587`.)
 
+* Generic type aliases now store list arguments matched to a
+  :class:`~typing.ParamSpec` as tuples.
+  For example, given ``type X[**P] = Callable[P, int]``, you can
+  still write ``X[[int, str]]`` and can now use it as a dictionary key.
+  For this alias, ``__args__`` and :func:`typing.get_args` now return
+  ``((int, str),)`` instead of ``([int, str],)``.  Changing the original list
+  no longer changes the alias.  The list elements must still be hashable
+  for the alias to be hashable.  (See :gh:`124496`.)
+
 * :func:`urllib.parse.urlsplit` and :func:`urllib.parse.urlparse` now raise
   :exc:`ValueError` when the URL is parsed if the port is not a decimal
   number or is outside the range 0--65535.  Previously, the error was only

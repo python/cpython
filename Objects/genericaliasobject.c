@@ -3,8 +3,10 @@
 #include "Python.h"
 #include "pycore_ceval.h"         // _PyEval_GetBuiltin()
 #include "pycore_critical_section.h" // Py_BEGIN_CRITICAL_SECTION()
+#include "pycore_hashtable.h"     // _Py_hashtable_new_full()
 #include "pycore_modsupport.h"    // _PyArg_NoKeywords()
 #include "pycore_object.h"
+#include "pycore_tuple.h"         // _PyTuple_FromArraySteal()
 #include "pycore_typevarobject.h" // _Py_typing_type_repr
 #include "pycore_unicodeobject.h" // _PyUnicode_EqualToASCIIString()
 #include "pycore_unionobject.h"   // _Py_union_type_or, _PyGenericAlias_Check
@@ -52,12 +54,206 @@ ga_traverse(PyObject *self, visitproc visit, void *arg)
     return 0;
 }
 
-static int
-ga_repr_items_list(PyUnicodeWriter *writer, PyObject *p)
+static inline bool
+is_starred_tuple(gaobject *alias)
 {
-    assert(PyList_CheckExact(p));
+    return alias->starred && alias->origin == (PyObject *)&PyTuple_Type;
+}
 
-    Py_ssize_t len = PyList_GET_SIZE(p);
+// Inspect the operand of typing.Unpack without calling its validating
+// property. The operand and the Unpack may come from different loads of
+// typing, so check class markers without invoking attribute hooks.
+static PyObject *
+unpack_operand_args(PyObject *item)
+{
+    if (_PyGenericAlias_Check(item)) {
+        // Read the fields used for equality, even for subclasses.
+        gaobject *alias = (gaobject *)item;
+        return alias->origin == (PyObject *)&PyTuple_Type
+            ? Py_NewRef(alias->args) : NULL;
+    }
+    if (_PyType_Lookup(Py_TYPE(item),
+                       &_Py_ID(__typing_is_generic_alias__)) != Py_True) {
+        return NULL;
+    }
+    PyObject *origin = PyObject_GenericGetAttr(item, &_Py_ID(__origin__));
+    if (origin != (PyObject *)&PyTuple_Type) {
+        Py_XDECREF(origin);
+        return NULL;
+    }
+    Py_DECREF(origin);
+    PyObject *args = PyObject_GenericGetAttr(item, &_Py_ID(__args__));
+    if (args != NULL && !PyTuple_Check(args)) {
+        Py_CLEAR(args);
+    }
+    return args;
+}
+
+static PyObject *
+typealias_unpack(PyObject *arg)
+{
+    if (_PyGenericAlias_Check(arg)) {
+        gaobject *alias = (gaobject *)arg;
+        return is_starred_tuple(alias) ? Py_NewRef(alias->args) : NULL;
+    }
+    if (PyType_Check(arg) || _PyType_Lookup(
+            Py_TYPE(arg), &_Py_ID(__typing_is_unpack__)) != Py_True) {
+        return NULL;
+    }
+    PyObject *args = PyObject_GenericGetAttr(arg, &_Py_ID(__args__));
+    if (args == NULL) {
+        return NULL;
+    }
+    PyObject *result = NULL;
+    if (PyTuple_Check(args) && PyTuple_GET_SIZE(args) == 1) {
+        result = unpack_operand_args(PyTuple_GET_ITEM(args, 0));
+    }
+    Py_DECREF(args);
+    return result;
+}
+
+static void
+decref_args(void *args)
+{
+    Py_DECREF((PyObject *)args);
+}
+
+// Count only as far as the next TypeVarTuple or the end of the parameters.
+// Keep the unpacked objects themselves in __args__, even for nested unpacks.
+static Py_ssize_t
+count_arguments(PyObject *arg, Py_ssize_t limit, bool split,
+                _Py_hashtable_t **empty)
+{
+    PyObject *args = typealias_unpack(arg);
+    if (args == NULL) {
+        return PyErr_Occurred() ? -1 : 1;
+    }
+    Py_ssize_t n = PyTuple_GET_SIZE(args);
+    if (n && PyTuple_GET_ITEM(args, n - 1) == Py_Ellipsis) {
+        Py_DECREF(args);
+        // As in typing._typevartuple_prepare_subst(), *tuple[T, ...] fills
+        // any remaining fixed positions up to the TypeVarTuple on this side.
+        return split && n == 2 ? limit : 1;
+    }
+    if (n == 0 || (*empty && _Py_hashtable_get(*empty, args))) {
+        Py_DECREF(args);
+        return 0;
+    }
+    if (Py_EnterRecursiveCall(" in type alias argument matching")) {
+        Py_DECREF(args);
+        return -1;
+    }
+    Py_ssize_t width = 0;
+    for (Py_ssize_t i = 0; i < n && width < limit; i++) {
+        PyObject *item = PyTuple_GET_ITEM(args, i);
+        Py_ssize_t size = count_arguments(item, limit - width, split, empty);
+        if (size < 0) {
+            width = -1;
+            break;
+        }
+        width += size;
+    }
+    Py_LeaveRecursiveCall();
+    // Empty unpacks don't advance the count. Remember shared subtrees by
+    // identity so nested tuple[*t, *t] cannot cause exponential work.
+    if (width == 0 && !(*empty && _Py_hashtable_get(*empty, args))) {
+        if (*empty == NULL) {
+            *empty = _Py_hashtable_new_full(_Py_hashtable_hash_ptr,
+                _Py_hashtable_compare_direct, decref_args, NULL, NULL);
+        }
+        if (*empty == NULL || _Py_hashtable_set(*empty, args, args) < 0) {
+            Py_DECREF(args);
+            PyErr_NoMemory();
+            return -1;
+        }
+        return 0;  // The table owns the reference to args.
+    }
+    Py_DECREF(args);
+    return width;
+}
+
+static Py_ssize_t
+argument_width(PyObject *arg, Py_ssize_t limit, bool split)
+{
+    _Py_hashtable_t *empty = NULL;
+    Py_ssize_t width = count_arguments(arg, limit, split, &empty);
+    if (empty != NULL) {
+        _Py_hashtable_destroy(empty);
+    }
+    return width;
+}
+
+typedef struct {
+    PyObject *params;
+    Py_ssize_t variadic;  // End of the fixed prefix, then end of parameters.
+    Py_ssize_t arg;
+    Py_ssize_t param;
+} paramspec_iter;
+
+// Match fixed parameters after a TypeVarTuple from the right. Count one
+// extra position to detect an unpack that also supplies items to *Ts.
+static int
+skip_typevartuple(paramspec_iter *it, PyObject *args)
+{
+    Py_ssize_t n = PyTuple_GET_SIZE(it->params);
+    Py_ssize_t arg = PyTuple_GET_SIZE(args);
+    Py_ssize_t param = n;
+    while (arg > it->arg && param > it->variadic + 1) {
+        Py_ssize_t limit = param - it->variadic;
+        PyObject *item = PyTuple_GET_ITEM(args, arg - 1);
+        Py_ssize_t width = argument_width(item, limit, true);
+        if (width < 0) {
+            return -1;
+        }
+        if (width == limit) {
+            break;
+        }
+        arg--;
+        param -= width;
+    }
+    it->arg = arg;
+    it->param = param;
+    it->variadic = n;
+    return 0;
+}
+
+// Visit candidate lists (or tuples for repr) in increasing index order.
+static int
+is_paramspec_arg(paramspec_iter *it, PyObject *args, Py_ssize_t i)
+{
+    Py_ssize_t n = PyTuple_GET_SIZE(it->params);
+    while (it->arg <= i && it->param < n) {
+        if (it->param == it->variadic) {
+            if (skip_typevartuple(it, args) < 0) {
+                return -1;
+            }
+            continue;
+        }
+        if (it->arg == i) {
+            PyObject *param = PyTuple_GET_ITEM(it->params, it->param);
+            it->arg++;
+            it->param++;
+            PyInterpreterState *interp = _PyInterpreterState_GET();
+            return Py_IS_TYPE(param, interp->cached_objects.paramspec_type);
+        }
+        PyObject *arg = PyTuple_GET_ITEM(args, it->arg);
+        Py_ssize_t limit = it->variadic - it->param;
+        Py_ssize_t width = argument_width(arg, limit, it->variadic < n);
+        if (width < 0) {
+            return -1;
+        }
+        it->arg++;
+        it->param += width;
+    }
+    return 0;
+}
+
+static int
+ga_repr_paramspec(PyUnicodeWriter *writer, PyObject *p)
+{
+    assert(PyList_CheckExact(p) || PyTuple_CheckExact(p));
+
+    Py_ssize_t len = PySequence_Fast_GET_SIZE(p);
 
     if (PyUnicodeWriter_WriteChar(writer, '[') < 0) {
         return -1;
@@ -69,15 +265,17 @@ ga_repr_items_list(PyUnicodeWriter *writer, PyObject *p)
                 return -1;
             }
         }
-        PyObject *item = PyList_GetItemRef(p, i);
+        PyObject *item = PySequence_GetItem(p, i);
         if (item == NULL) {
             return -1;  // list can be mutated in a callback
         }
-        if (_Py_typing_type_repr(writer, item) < 0) {
-            Py_DECREF(item);
+        int rc = PyTuple_CheckExact(p)
+            ? _Py_typing_paramspec_arg_repr(writer, item)
+            : _Py_typing_type_repr(writer, item);
+        Py_DECREF(item);
+        if (rc < 0) {
             return -1;
         }
-        Py_DECREF(item);
     }
 
     if (PyUnicodeWriter_WriteChar(writer, ']') < 0) {
@@ -112,6 +310,11 @@ ga_repr(PyObject *self)
     if (PyUnicodeWriter_WriteChar(writer, '[') < 0) {
         goto error;
     }
+    paramspec_iter it = {0};
+    if (Py_IS_TYPE(alias->origin, &_PyTypeAlias_Type)) {
+        it.params = _PyTypeAlias_GetParamSpecParams(alias->origin,
+                                                   &it.variadic);
+    }
     for (Py_ssize_t i = 0; i < len; i++) {
         if (i > 0) {
             if (PyUnicodeWriter_WriteASCII(writer, ", ", 2) < 0) {
@@ -119,9 +322,15 @@ ga_repr(PyObject *self)
             }
         }
         PyObject *p = PyTuple_GET_ITEM(alias->args, i);
-        if (PyList_CheckExact(p)) {
-            // Looks like we are working with ParamSpec's list of type args:
-            if (ga_repr_items_list(writer, p) < 0) {
+        int grouped = PyList_CheckExact(p);
+        if (it.params != NULL && PyTuple_CheckExact(p)) {
+            grouped = is_paramspec_arg(&it, alias->args, i);
+            if (grouped < 0) {
+                goto error;
+            }
+        }
+        if (grouped) {
+            if (ga_repr_paramspec(writer, p) < 0) {
                 goto error;
             }
         }
@@ -346,12 +555,8 @@ _unpacked_tuple_args(PyObject *arg)
     PyObject *result;
     assert(!PyType_Check(arg));
     // Fast path
-    if (_PyGenericAlias_Check(arg) &&
-            ((gaobject *)arg)->starred &&
-            ((gaobject *)arg)->origin == (PyObject *)&PyTuple_Type)
-    {
-        result = ((gaobject *)arg)->args;
-        return Py_NewRef(result);
+    if (_PyGenericAlias_Check(arg) && is_starred_tuple((gaobject *)arg)) {
+        return Py_NewRef(((gaobject *)arg)->args);
     }
 
     if (PyObject_GetOptionalAttr(arg, &_Py_ID(__typing_unpacked_tuple_args__), &result) > 0) {
@@ -888,7 +1093,7 @@ static PyObject *
 ga_unpacked_tuple_args(PyObject *self, void *unused)
 {
     gaobject *alias = (gaobject *)self;
-    if (alias->starred && alias->origin == (PyObject *)&PyTuple_Type) {
+    if (is_starred_tuple(alias)) {
         return Py_NewRef(alias->args);
     }
     Py_RETURN_NONE;
@@ -900,21 +1105,82 @@ static PyGetSetDef ga_properties[] = {
     {0}
 };
 
-/* A helper function to create GenericAlias' args tuple and set its attributes.
- * Returns 1 on success, 0 on failure.
- */
-static inline int
-setup_ga(gaobject *alias, PyObject *origin, PyObject *args) {
-    if (!PyTuple_Check(args)) {
-        args = PyTuple_Pack(1, args);
-        if (args == NULL) {
-            return 0;
-        }
+// List subclasses can run Python code during iteration. Keep references in
+// a C array until the final tuple can be constructed without callbacks.
+static PyObject *
+typealias_args(PyObject *origin, PyObject *args)
+{
+    // Check the declaration before scanning a potentially long *Ts.
+    paramspec_iter it = {0};
+    it.params = _PyTypeAlias_GetParamSpecParams(origin, &it.variadic);
+    if (it.params == NULL) {
+        return Py_NewRef(args);
     }
-    else {
-        Py_INCREF(args);
+    Py_ssize_t nargs = PyTuple_GET_SIZE(args);
+    PyObject *buffer[8];
+    PyObject **items = NULL;
+    PyObject *result = NULL;
+    Py_ssize_t filled = 0;
+    for (Py_ssize_t i = 0; i < nargs; i++) {
+        PyObject *arg = PyTuple_GET_ITEM(args, i);
+        int match = PyList_Check(arg) ? is_paramspec_arg(&it, args, i) : 0;
+        if (match < 0) {
+            goto error;
+        }
+        if (!match && items == NULL) {
+            continue;
+        }
+        if (items == NULL) {
+            items = nargs <= (Py_ssize_t)Py_ARRAY_LENGTH(buffer)
+                ? buffer : PyMem_New(PyObject *, nargs);
+            if (items == NULL) {
+                return PyErr_NoMemory();
+            }
+            for (; filled < i; filled++) {
+                items[filled] = Py_NewRef(PyTuple_GET_ITEM(args, filled));
+            }
+        }
+        items[i] = match ? PySequence_Tuple(arg) : Py_NewRef(arg);
+        if (items[i] == NULL) {
+            goto error;
+        }
+        filled++;
+    }
+    if (items == NULL) {
+        return Py_NewRef(args);
+    }
+    result = _PyTuple_FromArraySteal(items, nargs);
+    goto done;
+
+error:
+    for (Py_ssize_t j = 0; j < filled; j++) {
+        Py_DECREF(items[j]);
+    }
+done:
+    if (items != buffer) {
+        PyMem_Free(items);
+    }
+    return result;
+}
+
+static PyObject *
+ga_alloc(PyTypeObject *type, PyObject *origin, PyObject *args)
+{
+    bool normalize = Py_IS_TYPE(origin, &_PyTypeAlias_Type) &&
+                     (PyTuple_Check(args) || PyList_Check(args));
+    args = PyTuple_Check(args) ? Py_NewRef(args) : PyTuple_Pack(1, args);
+    if (args != NULL && normalize) {
+        Py_SETREF(args, typealias_args(origin, args));
+    }
+    if (args == NULL) {
+        return NULL;
     }
 
+    gaobject *alias = (gaobject *)type->tp_alloc(type, 0);
+    if (alias == NULL) {
+        Py_DECREF(args);
+        return NULL;
+    }
     alias->origin = Py_NewRef(origin);
     alias->args = args;
     alias->parameters = NULL;
@@ -927,7 +1193,7 @@ setup_ga(gaobject *alias, PyObject *origin, PyObject *args) {
         alias->vectorcall = NULL;
     }
 
-    return 1;
+    return (PyObject *)alias;
 }
 
 static PyObject *
@@ -941,15 +1207,7 @@ ga_new(PyTypeObject *type, PyObject *args, PyObject *kwds)
     }
     PyObject *origin = PyTuple_GET_ITEM(args, 0);
     PyObject *arguments = PyTuple_GET_ITEM(args, 1);
-    gaobject *self = (gaobject *)type->tp_alloc(type, 0);
-    if (self == NULL) {
-        return NULL;
-    }
-    if (!setup_ga(self, origin, arguments)) {
-        Py_DECREF(self);
-        return NULL;
-    }
-    return (PyObject *)self;
+    return ga_alloc(type, origin, arguments);
 }
 
 static PyNumberMethods ga_as_number = {
@@ -1092,14 +1350,5 @@ PyTypeObject Py_GenericAliasType = {
 PyObject *
 Py_GenericAlias(PyObject *origin, PyObject *args)
 {
-    gaobject *alias = (gaobject*) PyType_GenericAlloc(
-            (PyTypeObject *)&Py_GenericAliasType, 0);
-    if (alias == NULL) {
-        return NULL;
-    }
-    if (!setup_ga(alias, origin, args)) {
-        Py_DECREF(alias);
-        return NULL;
-    }
-    return (PyObject *)alias;
+    return ga_alloc(&Py_GenericAliasType, origin, args);
 }

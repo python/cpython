@@ -1,8 +1,10 @@
 import pickle
+import textwrap
 import types
 import unittest
 import weakref
 from test.support import check_syntax_error, gc_collect, run_code
+from test.support.script_helper import assert_python_ok
 from test.typinganndata import mod_generics_cache
 
 from typing import (
@@ -166,7 +168,193 @@ class TypeParamsAliasValueTest(unittest.TestCase):
         specialized2 = VeryGeneric[int, str, float, [bool, range]]
         self.assertIsInstance(specialized2, types.GenericAlias)
         self.assertIs(specialized2.__origin__, VeryGeneric)
-        self.assertEqual(specialized2.__args__, (int, str, float, [bool, range]))
+        self.assertEqual(specialized2.__args__,
+                         (int, str, float, (bool, range)))
+
+    def test_paramspec_arguments(self):
+        type Alias[**P, *Ts, **Q] = tuple[
+            Callable[P, tuple[*Ts]], Callable[Q, int]
+        ]
+        self.assertEqual(get_args(Alias[[int], []]), ((int,), ()))
+        self.assertEqual(get_args(Alias[[int], str, [float], [bytes]]),
+                         ((int,), str, [float], (bytes,)))
+
+        # Only lists passed to a ParamSpec are converted.
+        type Ordinary[T] = list[T]
+        self.assertEqual(Ordinary[[int]].__args__, ([int],))
+        self.assertEqual(list[[int]].__args__, ([int],))
+        type Variadic[*Ts] = tuple[*Ts]
+        args = (int, [str], bytes)
+        self.assertIs(Variadic[args].__args__, args)
+
+    def test_paramspec_after_unpack(self):
+        type Fixed[T, U, **P] = Callable[P, tuple[T, U]]
+        type Tail[*Ts, T, **P] = Callable[P, tuple[*Ts, T]]
+        type Prefix[T, U, *Ts, **P] = Callable[P, tuple[T, U, *Ts]]
+
+        class Params(list):
+            @property
+            def __typing_unpacked_tuple_args__(self):
+                raise AssertionError("unexpected lookup on ParamSpec list")
+
+        self.assertIn(Prefix[*tuple[int, ...], [str]],
+                      {Prefix[*tuple[int, ...], (str,)]})
+        self.assertEqual(get_args(Prefix[*tuple[int, ...], [str], [bytes]]),
+                         (*tuple[int, ...], [str], (bytes,)))
+        for origin, unpack in (
+            (Fixed, tuple[int, str]),
+            (Fixed, tuple[*tuple[int, str]]),
+            (Tail, tuple[int, str, bytes]),
+            (Prefix, tuple[int, ...]),
+            (Prefix, tuple[*tuple[int, ...]]),
+        ):
+            for arg in (*unpack, Unpack[unpack]):
+                with self.subTest(origin=origin, arg=arg):
+                    alias = origin[arg, Params([bytes])]
+                    self.assertIs(get_args(alias)[0], arg)
+                    self.assertEqual(get_args(alias), (arg, (bytes,)))
+                    self.assertEqual({alias: 42}[origin[arg, (bytes,)]], 42)
+                    self.assertEndsWith(repr(alias), ', [bytes]]')
+
+    def test_paramspec_with_unbounded_unpack(self):
+        type Both[**P, T, *Ts, U, **Q] = tuple[Callable[P, T], Callable[Q, U]]
+        self.assertEqual(get_args(Both[[str], *tuple[int, ...], [bytes]]),
+                         ((str,), *tuple[int, ...], (bytes,)))
+        # Extra explicit arguments next to the unpack still belong to Ts.
+        type Tail[*Ts, **P, T, U] = Callable[P, tuple[*Ts, T, U]]
+        self.assertEqual(get_args(Tail[[str], *tuple[int, ...], bytes]),
+                         ([str], *tuple[int, ...], bytes))
+        type Fixed[T, **P] = Callable[P, T]
+        self.assertEqual(get_args(Fixed[*tuple[int, ...], [str]]),
+                         (*tuple[int, ...], (str,)))
+
+    def test_paramspec_unpack_cache_order(self):
+        type Alias[T, U, **P] = Callable[P, tuple[T, U]]
+
+        class MyAlias(types.GenericAlias):
+            pass
+
+        class CustomAlias(types.GenericAlias):
+            def __getattribute__(self, name):
+                if name in ('__origin__', '__args__'):
+                    raise AssertionError(f"unexpected lookup of {name}")
+                return super().__getattribute__(name)
+
+        for cls in (MyAlias, CustomAlias):
+            for subclass_first in (True, False):
+                with self.subTest(cls=cls, subclass_first=subclass_first):
+                    # Use a fresh type for each pair of equal cache keys.
+                    class T:
+                        pass
+
+                    base = tuple[T, str]
+                    sub = cls(tuple, (T, str))
+                    pair = (sub, base) if subclass_first else (base, sub)
+                    for item in pair:
+                        arg = Unpack[item]
+                        alias = Alias[arg, [bytes]]
+                        self.assertEqual(get_args(alias), (arg, (bytes,)))
+                        self.assertEqual({alias: 42}[Alias[arg, (bytes,)]], 42)
+
+    def test_paramspec_after_typing_reload(self):
+        # Reloading typing registers new atexit callbacks and pickle handlers.
+        assert_python_ok('-c', textwrap.dedent("""
+            import importlib
+            import typing
+
+            type Alias[T, U, **P] = typing.Callable[P, tuple[T, U]]
+            old = typing.Tuple[int, str], typing.Tuple[bytes, str]
+            args = [typing.Unpack[tuple[int, str]], typing.Unpack[old[0]]]
+            importlib.reload(typing)
+            # Equal Tuple instances share an Unpack cache entry. Try both
+            # insertion orders, using distinct keys for the two pairs.
+            for first, second in ((old[0], typing.Tuple[int, str]),
+                                  (typing.Tuple[bytes, str], old[1])):
+                args.extend((typing.Unpack[first], typing.Unpack[second]))
+            for arg in args:
+                alias = Alias[arg, [bytes]]
+                assert alias.__args__[-1] == (bytes,), alias
+                assert repr(alias).endswith(', [bytes]]'), alias
+                hash(alias)
+        """))
+
+    def test_paramspec_after_empty_unpacks(self):
+        type Alias[T, **P] = Callable[P, T]
+        empty = tuple[()]
+        for _ in range(12):
+            empty = tuple[*empty, *empty]
+        alias = Alias[int, *empty, [bytes]]
+        self.assertEqual(get_args(alias)[-1], (bytes,))
+
+    def test_paramspec_unrelated_arguments(self):
+        class Other:
+            __typing_is_unpacked_typevartuple__ = False
+
+            def _unpacked_tuple_args(self):
+                raise AssertionError("unexpected lookup")
+
+            __typing_unpacked_tuple_args__ = property(_unpacked_tuple_args)
+            __typing_is_unpack__ = property(_unpacked_tuple_args)
+            __typing_is_generic_alias__ = property(_unpacked_tuple_args)
+
+        class Uninitialized(Other):
+            __slots__ = ('__typing_is_unpack__',)
+
+        type Alias[T, **P, *Ts] = Callable[P, tuple[T, *Ts]]
+        type Lazy = Missing
+        for arg in (Other(), Uninitialized(), Unpack[Other()],
+                    Unpack[list[int]], *Lazy):
+            alias = Alias[arg, [int], *tuple[str, bytes], arg]
+            self.assertEqual(get_args(alias),
+                             (arg, (int,), *tuple[str, bytes], arg))
+            self.assertIn('[int]', repr(alias))
+
+    def test_paramspec_repr(self):
+        class Arg:
+            def __getattr__(self, name):
+                raise AssertionError(f"unexpected lookup of {name}")
+
+            def __repr__(self):
+                return "Arg()"
+
+        class Meta(type):
+            def __getattribute__(self, name):
+                if name in ('__origin__', '__args__',
+                            '__qualname__', '__module__'):
+                    raise RuntimeError(f"unexpected lookup of {name}")
+                return super().__getattribute__(name)
+
+        class C(metaclass=Meta):
+            pass
+
+        type Alias[**P] = Callable[P, int]
+        main = type('C', (), {'__module__': '__main__'})
+        a = type('Result', (), {'__module__': 'a'})
+        b = type('Result', (), {'__module__': 'b'})
+        P, = Alias.__type_params__
+        qualname = type.__getattribute__(C, '__qualname__')
+        for alias in (Alias[[C]], Alias[(C,),], Alias[P][[C]]):
+            self.assertEndsWith(repr(alias), f'Alias[[{__name__}.{qualname}]]')
+        alias = Alias[[main, a, b, int, Arg()]]
+        expected = 'Alias[[__main__.C, a.Result, b.Result, int, Arg()]]'
+        self.assertEndsWith(repr(alias), expected)
+
+    def test_paramspec_repr_missing_module(self):
+        type Alias[**P] = Callable[P, int]
+        C = eval("type('C', (), {})", {})
+        alias = Alias[[C]]
+        self.assertEndsWith(repr(alias), "Alias[[<class 'C'>]]")
+        with self.assertRaises(TypeError) as cm:
+            alias[int]
+        self.assertEqual(str(cm.exception), f"{alias!r} is not a generic class")
+
+    def test_paramspec_repr_type_alias(self):
+        type Alias[**P] = Callable[P, int]
+        # Formatting an alias must not evaluate its value.
+        a = run_code("type Result = Missing", {"__name__": "app.a"})
+        b = run_code("type Result = Missing", {"__name__": "app.b"})
+        self.assertEndsWith(repr(Alias[[a["Result"], b["Result"]]]),
+                            "Alias[[app.a.Result, app.b.Result]]")
 
     def test___name__(self):
         type TypeAliasLocal = GlobalTypeAlias
@@ -250,6 +438,21 @@ class TypeParamsAliasValueTest(unittest.TestCase):
 
 
 class TypeAliasConstructorTest(unittest.TestCase):
+    def test_paramspec(self):
+        P = ParamSpec('P')
+        alias = TypeAliasType("Alias", Callable[P, int], type_params=(P,))
+        self.assertEqual(get_args(alias[[int, str]]), ((int, str),))
+        self.assertEqual({alias[[int, str]]: 42}[alias[P][[int, str]]], 42)
+
+        class Meta(type):
+            __hash__ = None
+
+        class Unhashable(metaclass=Meta):
+            pass
+
+        with self.assertRaises(TypeError):
+            hash(alias[[Unhashable]])
+
     def test_basic(self):
         TA = TypeAliasType("TA", int)
         self.assertEqual(TA.__name__, "TA")
@@ -419,6 +622,17 @@ type AllTypesAlias[A, *B, **C] = Callable[C, A] | tuple[*B]
 
 
 class TypeAliasPickleTest(unittest.TestCase):
+    def test_unpickle_paramspec_list(self):
+        class OldAlias:
+            def __reduce__(self):
+                # Older versions stored ParamSpec arguments as lists.
+                return types.GenericAlias, (AllTypesAlias, (int, [str, bytes]))
+
+        expected = AllTypesAlias[int, [str, bytes]]
+        restored = pickle.loads(pickle.dumps(OldAlias()))
+        self.assertEqual(restored, expected)
+        self.assertEqual(hash(restored), hash(expected))
+
     def test_pickling(self):
         things_to_test = [
             SimpleAlias,
@@ -447,6 +661,8 @@ class TypeAliasPickleTest(unittest.TestCase):
 
             AllTypesAlias,
             AllTypesAlias[int, str, T, [T, object]],
+            AllTypesAlias[int, *tuple[*tuple[str]], ['list[Later]', None]],
+            AllTypesAlias[int, (float,)],
 
             # Other modules:
             mod_generics_cache.Alias,

@@ -201,6 +201,8 @@ _PyUnicode_InitStaticStrings(PyInterpreterState *interp) {
         offsetof(struct _Py_global_strings, identifiers._py___truediv__._ascii.ob_base),
         offsetof(struct _Py_global_strings, identifiers._py___trunc__._ascii.ob_base),
         offsetof(struct _Py_global_strings, identifiers._py___type_params__._ascii.ob_base),
+        offsetof(struct _Py_global_strings, identifiers._py___typing_is_generic_alias__._ascii.ob_base),
+        offsetof(struct _Py_global_strings, identifiers._py___typing_is_unpack__._ascii.ob_base),
         offsetof(struct _Py_global_strings, identifiers._py___typing_is_unpacked_typevartuple__._ascii.ob_base),
         offsetof(struct _Py_global_strings, identifiers._py___typing_prepare_subst__._ascii.ob_base),
         offsetof(struct _Py_global_strings, identifiers._py___typing_subst__._ascii.ob_base),
