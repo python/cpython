@@ -67,6 +67,7 @@ static PyStructSequence_Field FrameInfo_fields[] = {
     {"location", "LocationInfo structseq or None for synthetic frames"},
     {"funcname", "Function name"},
     {"opcode", "Opcode being executed (None if not gathered)"},
+    {"firstlineno", "First line of the code object, if available"},
     {NULL}
 };
 
@@ -167,6 +168,7 @@ cached_code_metadata_destroy(void *ptr)
     Py_DECREF(meta->func_name);
     Py_DECREF(meta->file_name);
     Py_DECREF(meta->linetable);
+    Py_DECREF(meta->first_lineno_obj);
     Py_XDECREF(meta->last_frame_info);
     PyMem_RawFree(meta);
 }

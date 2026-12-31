@@ -834,6 +834,7 @@ class TestSelfStackTrace(RemoteInspectionTestBase):
             sample(), lambda f: f.funcname == sample.__qualname__
         )
         self.assertEqual(frame.location, (-1, -1, -1, -1))
+        self.assertEqual(frame.firstlineno, sample.__code__.co_firstlineno)
 
     def test_self_trace_with_large_linetable(self):
         script = textwrap.dedent("""\

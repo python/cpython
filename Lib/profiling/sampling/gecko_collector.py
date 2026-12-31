@@ -545,9 +545,9 @@ class GeckoCollector(Collector):
             else:
                 lineno, _, col_offset, _ = location
 
-            # Get or create function
+            firstlineno = getattr(frame_tuple, "firstlineno", None)
             func_idx = self._get_or_create_func(
-                thread_data, filename, funcname, lineno
+                thread_data, filename, funcname, firstlineno
             )
 
             # Get or create frame (include column for precise source location)
@@ -575,10 +575,10 @@ class GeckoCollector(Collector):
 
         return prefix_stack_idx
 
-    def _get_or_create_func(self, thread_data, filename, funcname, lineno):
+    def _get_or_create_func(self, thread_data, filename, funcname, firstlineno):
         """Get or create a function entry."""
         func_cache = thread_data["_funcCache"]
-        func_key = (filename, funcname)
+        func_key = (filename, funcname, firstlineno)
 
         if func_key in func_cache:
             return func_cache[func_key]
@@ -613,7 +613,7 @@ class GeckoCollector(Collector):
         if is_python:
             filename_idx = self._intern_string(filename)
             func_filenames.append(filename_idx)
-            func_line_numbers.append(lineno)
+            func_line_numbers.append(firstlineno)
         else:
             func_filenames.append(None)
             func_line_numbers.append(None)
