@@ -1759,14 +1759,19 @@ _remote_debugging_BinaryWriter___init___impl(BinaryWriterObject *self,
         PyErr_SetString(PyExc_ValueError, "invalid capture features");
         return -1;
     }
-    if (self->writer) {
-        binary_writer_destroy(self->writer);
-    }
+    BinaryWriter *old_writer = self->writer;
+    self->writer = NULL;
+    binary_writer_destroy(old_writer);
 
-    self->writer = binary_writer_create(
+    BinaryWriter *writer = binary_writer_create(
         filename, sample_interval_us, compression, start_time_us, mode,
         capture_features);
-    if (!self->writer) {
+
+    // Opening the path can reenter __init__ and install another writer.
+    old_writer = self->writer;
+    self->writer = writer;
+    binary_writer_destroy(old_writer);
+    if (!writer) {
         return -1;
     }
 
