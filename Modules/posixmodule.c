@@ -31,6 +31,7 @@
 #include "pycore_time.h"          // _PyLong_FromTime_t()
 #include "pycore_tuple.h"         // _PyTuple_FromPairSteal
 #include "pycore_typeobject.h"    // _PyType_AddMethod()
+#include "pycore_warnings.h"      // _PyWarnings_AfterFork()
 
 #ifndef MS_WINDOWS
 #  include "posixmodule.h"        // _PyLong_FromUid()
@@ -88,6 +89,9 @@
 
 #ifdef HAVE_SYS_STAT_H
 #  include <sys/stat.h>
+#endif
+#if defined(__linux__) && !defined(HAVE_STRUCT_STATX) && defined(HAVE_LINUX_STAT_H)
+#  include <linux/stat.h>          // struct statx on older libc versions
 #endif
 
 #ifdef HAVE_SYS_WAIT_H
@@ -310,13 +314,6 @@
 #endif
 
 
-#if !defined(_MSC_VER) && defined(__sgi) && _COMPILER_VERSION>=700
-/* declare ctermid_r if compiling with MIPSPro 7.x in ANSI C mode
-   (default) */
-extern char *ctermid_r(char *);
-#endif
-
-
 #if defined(__VXWORKS__)
 #  include <vxCpuLib.h>
 #  include <rtpLib.h>
@@ -419,9 +416,36 @@ extern char *ctermid_r(char *);
 #  define STRUCT_STAT struct stat
 #endif
 
-#ifdef HAVE_STATX
+#if defined(__linux__) && defined(__NR_statx) && \
+    (defined(HAVE_STRUCT_STATX) || \
+     (defined(HAVE_LINUX_STAT_H) && defined(STATX_BASIC_STATS)))
+#  define _Py_HAVE_STATX_SYSCALL
+#endif
+
+#if (defined(HAVE_STATX) && defined(HAVE_STRUCT_STATX)) || \
+    defined(_Py_HAVE_STATX_SYSCALL)
+#  define _Py_HAVE_STATX
+#endif
+
+#if defined(_Py_HAVE_STATX) && defined(HAVE_STATX)
 /* until we can assume glibc 2.28 at runtime, we must weakly link */
 #  pragma weak statx
+#endif
+
+#ifdef _Py_HAVE_STATX
+/* These Linux UAPI flags may be missing from older libc headers.  Including
+   linux/fcntl.h alongside fcntl.h would redefine libc structures. */
+#  ifndef AT_NO_AUTOMOUNT
+#    define AT_NO_AUTOMOUNT 0x800
+#  endif
+#  ifndef AT_EMPTY_PATH
+#    define AT_EMPTY_PATH 0x1000
+#  endif
+#  ifndef AT_STATX_SYNC_AS_STAT
+#    define AT_STATX_SYNC_AS_STAT 0x0000
+#    define AT_STATX_FORCE_SYNC 0x2000
+#    define AT_STATX_DONT_SYNC 0x4000
+#  endif
 static const unsigned int _Py_STATX_KNOWN = (STATX_BASIC_STATS | STATX_BTIME
 #ifdef STATX_MNT_ID
                                              | STATX_MNT_ID
@@ -442,7 +466,7 @@ static const unsigned int _Py_STATX_KNOWN = (STATX_BASIC_STATS | STATX_BTIME
                                              | STATX_DIO_READ_ALIGN
 #endif
                                             );
-#endif /* HAVE_STATX */
+#endif /* _Py_HAVE_STATX */
 
 
 #if !defined(EX_OK) && defined(EXIT_SUCCESS)
@@ -505,6 +529,7 @@ static const unsigned int _Py_STATX_KNOWN = (STATX_BASIC_STATS | STATX_BTIME
 #  define HAVE_UNLINKAT_RUNTIME __builtin_available(macOS 10.10, iOS 8.0, *)
 #  define HAVE_OPENAT_RUNTIME __builtin_available(macOS 10.10, iOS 8.0, *)
 #  define HAVE_READLINKAT_RUNTIME __builtin_available(macOS 10.10, iOS 8.0, *)
+#  define HAVE_FREADLINK_RUNTIME __builtin_available(macOS 13.0, iOS 16.0, *)
 #  define HAVE_SYMLINKAT_RUNTIME __builtin_available(macOS 10.10, iOS 8.0, *)
 #  define HAVE_FUTIMENS_RUNTIME __builtin_available(macOS 10.13, iOS 11.0, tvOS 11.0, watchOS 4.0, *)
 #  define HAVE_UTIMENSAT_RUNTIME __builtin_available(macOS 10.13, iOS 11.0, tvOS 11.0, watchOS 4.0, *)
@@ -512,8 +537,8 @@ static const unsigned int _Py_STATX_KNOWN = (STATX_BASIC_STATS | STATX_BTIME
 #  define HAVE_MKFIFOAT_RUNTIME __builtin_available(macOS 13.0, iOS 16.0, tvOS 16.0, watchOS 9.0, *)
 #  define HAVE_MKNODAT_RUNTIME __builtin_available(macOS 13.0, iOS 16.0, tvOS 16.0, watchOS 9.0, *)
 #  define HAVE_PTSNAME_R_RUNTIME __builtin_available(macOS 10.13.4, iOS 11.3, tvOS 11.3, watchOS 4.3, *)
-#  define HAVE_DUP3_RUNTIME __builtin_available(macOS 27.0, *)
-#  define HAVE_PIPE2_RUNTIME __builtin_available(macOS 27.0, *)
+#  define HAVE_DUP3_RUNTIME __builtin_available(macOS 27.0, iOS 27.0, tvOS 27.0, watchOS 27.0, visionOS 27.0, *)
+#  define HAVE_PIPE2_RUNTIME __builtin_available(macOS 27.0, iOS 27.0, tvOS 27.0, watchOS 27.0, visionOS 27.0, *)
 
 #  define HAVE_POSIX_SPAWN_SETSID_RUNTIME __builtin_available(macOS 10.15, *)
 
@@ -569,6 +594,10 @@ static const unsigned int _Py_STATX_KNOWN = (STATX_BASIC_STATS | STATX_BTIME
 
 #  ifdef HAVE_READLINKAT
 #    define HAVE_READLINKAT_RUNTIME (readlinkat != NULL)
+#  endif
+
+#  ifdef _Py_HAVE_FREADLINK
+#    define HAVE_FREADLINK_RUNTIME (freadlink != NULL)
 #  endif
 
 #  ifdef HAVE_SYMLINKAT
@@ -639,6 +668,7 @@ static const unsigned int _Py_STATX_KNOWN = (STATX_BASIC_STATS | STATX_BTIME
 #  define HAVE_PTSNAME_R_RUNTIME 1
 #  define HAVE_DUP3_RUNTIME 1
 #  define HAVE_PIPE2_RUNTIME 1
+#  define HAVE_FREADLINK_RUNTIME 1
 #endif
 
 
@@ -716,6 +746,7 @@ PyOS_BeforeFork(void)
     _PyImport_AcquireLock(interp);
     _PyEval_StopTheWorldAll(&_PyRuntime);
     HEAD_LOCK(&_PyRuntime);
+    _PyWarnings_BeforeFork(interp);
 }
 
 void
@@ -786,6 +817,9 @@ PyOS_AfterFork_Child(void)
     _Py_jit_debug_mutex = (PyMutex){0};
 #endif
 
+    // Thread-state cleanup can run finalizers that issue warnings.
+    _PyWarnings_AfterFork(tstate->interp);
+
     reset_remotedebug_data(tstate);
 
     reset_asyncio_state((_PyThreadStateImpl *)tstate);
@@ -852,6 +886,7 @@ void _Py_time_t_to_FILE_TIME(time_t, int, FILETIME *);
 void _Py_attribute_data_to_stat(FILE_STANDARD_INFO*, ULONG,
                                 FILE_BASIC_INFO*, FILE_ID_INFO*,
                                 struct _Py_stat_struct*);
+BOOL _Py_get_file_id_info(HANDLE, FILE_ID_INFO*);
 void _Py_stat_basic_info_to_stat(FILE_STAT_BASIC_INFORMATION *,
                                  struct _Py_stat_struct *);
 #endif
@@ -1224,7 +1259,7 @@ typedef struct {
 #endif
     newfunc statresult_new_orig;
     PyObject *StatResultType;
-#ifdef HAVE_STATX
+#ifdef _Py_HAVE_STATX
     PyObject *StatxResultType;
 #endif
     PyObject *StatVFSResultType;
@@ -1972,6 +2007,43 @@ posix_fildes_fd(int fd, int (*func)(int))
 
 
 #ifdef MS_WINDOWS
+static wchar_t *
+win32_wgetcwd(wchar_t *buf, DWORD buf_size)
+{
+    wchar_t *local_buf = buf;
+    while (1) {
+        wchar_t *temp;
+        DWORD result = GetCurrentDirectoryW(buf_size, local_buf);
+        if (!result) {
+            goto fail;
+        }
+
+        /* L'\0' is not counted in result on success. */
+        if (result < buf_size) {
+            break;
+        }
+
+        buf_size = result;
+        temp = PyMem_RawRealloc(local_buf != buf ? local_buf : NULL,
+                                buf_size * sizeof(wchar_t));
+        if (!temp) {
+            SetLastError(ERROR_NOT_ENOUGH_MEMORY);
+            goto fail;
+        }
+        local_buf = temp;
+    }
+
+    return local_buf;
+
+fail:
+    if (local_buf != buf) {
+        DWORD error = GetLastError();
+        PyMem_RawFree(local_buf);
+        SetLastError(error);
+    }
+    return NULL;
+}
+
 /* This is a reimplementation of the C library's chdir function,
    but one that produces Win32 errors instead of DOS error codes.
    chdir is essentially a wrapper around SetCurrentDirectory; however,
@@ -1980,36 +2052,28 @@ posix_fildes_fd(int fd, int (*func)(int))
 static BOOL __stdcall
 win32_wchdir(LPCWSTR path)
 {
-    wchar_t path_buf[MAX_PATH], *new_path = path_buf;
+    wchar_t path_buf[MAX_PATH], *new_path;
     int result;
     wchar_t env[4] = L"=x:";
 
     if(!SetCurrentDirectoryW(path))
         return FALSE;
-    result = GetCurrentDirectoryW(Py_ARRAY_LENGTH(path_buf), new_path);
-    if (!result)
+
+    new_path = win32_wgetcwd(path_buf, (DWORD)Py_ARRAY_LENGTH(path_buf));
+    if (!new_path)
         return FALSE;
-    if (result > Py_ARRAY_LENGTH(path_buf)) {
-        new_path = PyMem_RawMalloc(result * sizeof(wchar_t));
-        if (!new_path) {
-            SetLastError(ERROR_OUTOFMEMORY);
-            return FALSE;
-        }
-        result = GetCurrentDirectoryW(result, new_path);
-        if (!result) {
-            PyMem_RawFree(new_path);
-            return FALSE;
-        }
-    }
+
     int is_unc_like_path = (wcsncmp(new_path, L"\\\\", 2) == 0 ||
                             wcsncmp(new_path, L"//", 2) == 0);
     if (!is_unc_like_path) {
         env[1] = new_path[0];
         result = SetEnvironmentVariableW(env, new_path);
+    } else {
+        result = TRUE;
     }
     if (new_path != path_buf)
         PyMem_RawFree(new_path);
-    return result ? TRUE : FALSE;
+    return result;
 }
 #endif
 
@@ -2146,7 +2210,7 @@ win32_xstat_slow_impl(const wchar_t *path, struct _Py_stat_struct *result,
         flags |= FILE_FLAG_OPEN_REPARSE_POINT;
     }
 
-    hFile = CreateFileW(path, access, 0, NULL, OPEN_EXISTING, flags, NULL);
+    hFile = _Py_WinCreateFile(path, access, 0, NULL, OPEN_EXISTING, flags, NULL);
     if (hFile == INVALID_HANDLE_VALUE) {
         /* Either the path doesn't exist, or the caller lacks access. */
         error = GetLastError();
@@ -2181,7 +2245,7 @@ win32_xstat_slow_impl(const wchar_t *path, struct _Py_stat_struct *result,
 
         case ERROR_INVALID_PARAMETER:
             /* \\.\con requires read or write access. */
-            hFile = CreateFileW(path, access | GENERIC_READ,
+            hFile = _Py_WinCreateFile(path, access | GENERIC_READ,
                         FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
                         OPEN_EXISTING, flags, NULL);
             if (hFile == INVALID_HANDLE_VALUE) {
@@ -2195,7 +2259,7 @@ win32_xstat_slow_impl(const wchar_t *path, struct _Py_stat_struct *result,
             if (traverse) {
                 traverse = FALSE;
                 isUnhandledTag = TRUE;
-                hFile = CreateFileW(path, access, 0, NULL, OPEN_EXISTING,
+                hFile = _Py_WinCreateFile(path, access, 0, NULL, OPEN_EXISTING,
                             flags | FILE_FLAG_OPEN_REPARSE_POINT, NULL);
             }
             if (hFile == INVALID_HANDLE_VALUE) {
@@ -2285,7 +2349,7 @@ win32_xstat_slow_impl(const wchar_t *path, struct _Py_stat_struct *result,
             goto cleanup;
         }
 
-        if (GetFileInformationByHandleEx(hFile, FileIdInfo, &idInfo, sizeof(idInfo))) {
+        if (_Py_get_file_id_info(hFile, &idInfo)) {
             /* Successfully got FileIdInfo, so pass it along */
             pIdInfo = &idInfo;
         }
@@ -2557,7 +2621,7 @@ static PyStructSequence_Field waitid_result_fields[] = {
 };
 
 static PyStructSequence_Desc waitid_result_desc = {
-    MODNAME ".waitid_result", /* name */
+    "os.waitid_result", /* name */
     waitid_result__doc__, /* doc */
     waitid_result_fields,
     5
@@ -2609,7 +2673,7 @@ _posix_clear(PyObject *module)
     Py_CLEAR(state->SchedParamType);
 #endif
     Py_CLEAR(state->StatResultType);
-#ifdef HAVE_STATX
+#ifdef _Py_HAVE_STATX
     Py_CLEAR(state->StatxResultType);
 #endif
     Py_CLEAR(state->StatVFSResultType);
@@ -2637,7 +2701,7 @@ _posix_traverse(PyObject *module, visitproc visit, void *arg)
     Py_VISIT(state->SchedParamType);
 #endif
     Py_VISIT(state->StatResultType);
-#ifdef HAVE_STATX
+#ifdef _Py_HAVE_STATX
     Py_VISIT(state->StatxResultType);
 #endif
     Py_VISIT(state->StatVFSResultType);
@@ -3326,7 +3390,7 @@ os_lstat_impl(PyObject *module, path_t *path, int dir_fd)
 }
 
 
-#ifdef HAVE_STATX
+#ifdef _Py_HAVE_STATX
 typedef struct {
     PyObject_HEAD
     dev_t rdev, dev;
@@ -3669,6 +3733,9 @@ os_statx_impl(PyObject *module, path_t *path, unsigned int mask, int flags,
                      "use dir_fd kwarg instead of AT_EMPTY_PATH flag");
         return NULL;
     }
+    if (!follow_symlinks) {
+        flags |= AT_SYMLINK_NOFOLLOW;
+    }
 
     /* Future bits may refer to members beyond the current size of struct
        statx, so we need to mask them off to prevent memory corruption. */
@@ -3682,12 +3749,26 @@ os_statx_impl(PyObject *module, path_t *path, unsigned int mask, int flags,
     }
 
     int result;
-    Py_BEGIN_ALLOW_THREADS
+    int statx_dir_fd = path->is_fd ? path->fd : dir_fd;
+    const char *statx_path = path->is_fd ? "" : path->narrow;
     if (path->is_fd) {
-        result = statx(path->fd, "", flags | AT_EMPTY_PATH, mask, &v->stx);
+        flags |= AT_EMPTY_PATH;
     }
-    else {
-        result = statx(dir_fd, path->narrow, flags, mask, &v->stx);
+    Py_BEGIN_ALLOW_THREADS
+#ifdef HAVE_STATX
+    if (statx != NULL) {
+        result = statx(statx_dir_fd, statx_path, flags, mask, &v->stx);
+    }
+    else
+#endif
+    {
+#ifdef _Py_HAVE_STATX_SYSCALL
+        result = syscall(__NR_statx, statx_dir_fd, statx_path, flags, mask,
+                         &v->stx);
+#else
+        result = -1;
+        errno = ENOSYS;
+#endif
     }
     Py_END_ALLOW_THREADS
 
@@ -3702,7 +3783,7 @@ os_statx_impl(PyObject *module, path_t *path, unsigned int mask, int flags,
     assert(!PyErr_Occurred());
     return (PyObject *)v;
 }
-#endif /* HAVE_STATX */
+#endif /* _Py_HAVE_STATX */
 
 
 /*[clinic input]
@@ -4014,6 +4095,12 @@ win32_hchmod(HANDLE hfile, int mode)
     }
     if (mode & _S_IWRITE) {
         info.FileAttributes &= ~FILE_ATTRIBUTE_READONLY;
+        if (info.FileAttributes == 0) {
+            /* SetFileInformationByHandle() interprets FileAttributes == 0
+               as "leave the attributes unchanged"; FILE_ATTRIBUTE_NORMAL
+               is the documented way to clear all attributes. */
+            info.FileAttributes = FILE_ATTRIBUTE_NORMAL;
+        }
     }
     else {
         info.FileAttributes |= FILE_ATTRIBUTE_READONLY;
@@ -4101,7 +4188,7 @@ os_chmod_impl(PyObject *module, path_t *path, int mode, int dir_fd,
         result = win32_fchmod(path->fd, mode);
     }
     else if (follow_symlinks) {
-        HANDLE hfile = CreateFileW(path->wide,
+        HANDLE hfile = _Py_WinCreateFile(path->wide,
                                    FILE_READ_ATTRIBUTES|FILE_WRITE_ATTRIBUTES,
                                    0, NULL,
                                    OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
@@ -4655,51 +4742,24 @@ static PyObject *
 posix_getcwd(int use_bytes)
 {
 #ifdef MS_WINDOWS
-    wchar_t wbuf[MAXPATHLEN];
-    wchar_t *wbuf2 = wbuf;
-    DWORD len;
+    wchar_t wbuf[MAX_PATH];
+    wchar_t *wbuf2;
 
     Py_BEGIN_ALLOW_THREADS
-    len = GetCurrentDirectoryW(Py_ARRAY_LENGTH(wbuf), wbuf);
-    /* If the buffer is large enough, len does not include the
-       terminating \0. If the buffer is too small, len includes
-       the space needed for the terminator. */
-    if (len >= Py_ARRAY_LENGTH(wbuf)) {
-        if ((Py_ssize_t)len <= PY_SSIZE_T_MAX / sizeof(wchar_t)) {
-            wbuf2 = PyMem_RawMalloc(len * sizeof(wchar_t));
-        }
-        else {
-            wbuf2 = NULL;
-        }
-        if (wbuf2) {
-            len = GetCurrentDirectoryW(len, wbuf2);
-        }
-    }
+    wbuf2 = win32_wgetcwd(wbuf, (DWORD)Py_ARRAY_LENGTH(wbuf));
     Py_END_ALLOW_THREADS
 
     if (!wbuf2) {
-        PyErr_NoMemory();
-        return NULL;
-    }
-    if (!len) {
-        PyErr_SetFromWindowsErr(0);
-        if (wbuf2 != wbuf)
-            PyMem_RawFree(wbuf2);
-        return NULL;
+        return PyErr_SetFromWindowsErr(0);
     }
 
-    PyObject *resobj = PyUnicode_FromWideChar(wbuf2, len);
+    PyObject *resobj = PyUnicode_FromWideChar(wbuf2, -1);
+    if (use_bytes && resobj) {
+        Py_SETREF(resobj, PyUnicode_EncodeFSDefault(resobj));
+    }
     if (wbuf2 != wbuf) {
         PyMem_RawFree(wbuf2);
     }
-
-    if (use_bytes) {
-        if (resobj == NULL) {
-            return NULL;
-        }
-        Py_SETREF(resobj, PyUnicode_EncodeFSDefault(resobj));
-    }
-
     return resobj;
 #else
     const size_t chunk = 1024;
@@ -5386,7 +5446,7 @@ os__path_isdevdrive_impl(PyObject *module, path_t *path)
         /* only care about local dev drives */
         r = Py_False;
     } else {
-        HANDLE hVolume = CreateFileW(
+        HANDLE hVolume = _Py_WinCreateFile(
             volume,
             FILE_READ_ATTRIBUTES,
             FILE_SHARE_READ | FILE_SHARE_WRITE,
@@ -5534,7 +5594,7 @@ os__getfinalpathname_impl(PyObject *module, path_t *path)
     PyObject *result;
 
     Py_BEGIN_ALLOW_THREADS
-    hFile = CreateFileW(
+    hFile = _Py_WinCreateFile(
         path->wide,
         0, /* desired access */
         0, /* share mode */
@@ -5664,8 +5724,9 @@ os__getvolumepathname_impl(PyObject *module, path_t *path)
         goto exit;
     }
     result = PyUnicode_FromWideChar(mountpath, -1);
-    if (PyBytes_Check(path->object))
+    if (result != NULL && PyBytes_Check(path->object)) {
         Py_SETREF(result, PyUnicode_EncodeFSDefault(result));
+    }
 
 exit:
     PyMem_Free(mountpath);
@@ -5809,7 +5870,7 @@ _testFileTypeByName(LPCWSTR path, int testedType)
     if (testedType != PY_IFREG && testedType != PY_IFDIR) {
         flags |= FILE_FLAG_OPEN_REPARSE_POINT;
     }
-    HANDLE hfile = CreateFileW(path, FILE_READ_ATTRIBUTES, 0, NULL,
+    HANDLE hfile = _Py_WinCreateFile(path, FILE_READ_ATTRIBUTES, 0, NULL,
                                OPEN_EXISTING, flags, NULL);
     if (hfile != INVALID_HANDLE_VALUE) {
         BOOL result = _testFileTypeByHandle(hfile, testedType, FALSE);
@@ -5865,7 +5926,7 @@ _testFileExistsByName(LPCWSTR path, BOOL followLinks)
     if (!followLinks) {
         flags |= FILE_FLAG_OPEN_REPARSE_POINT;
     }
-    HANDLE hfile = CreateFileW(path, FILE_READ_ATTRIBUTES, 0, NULL,
+    HANDLE hfile = _Py_WinCreateFile(path, FILE_READ_ATTRIBUTES, 0, NULL,
                                OPEN_EXISTING, flags, NULL);
     if (hfile != INVALID_HANDLE_VALUE) {
         if (followLinks) {
@@ -5878,7 +5939,7 @@ _testFileExistsByName(LPCWSTR path, BOOL followLinks)
         if (!result) {
             return TRUE;
         }
-        hfile = CreateFileW(path, FILE_READ_ATTRIBUTES, 0, NULL, OPEN_EXISTING,
+        hfile = _Py_WinCreateFile(path, FILE_READ_ATTRIBUTES, 0, NULL, OPEN_EXISTING,
                             FILE_FLAG_BACKUP_SEMANTICS, NULL);
         if (hfile != INVALID_HANDLE_VALUE) {
             CloseHandle(hfile);
@@ -6760,7 +6821,7 @@ or via the attributes sysname, nodename, release, version, and machine.\n\
 See os.uname for more information.");
 
 static PyStructSequence_Desc uname_result_desc = {
-    MODNAME ".uname_result", /* name */
+    "os.uname_result", /* name */
     uname_result__doc__, /* doc */
     uname_result_fields,
     5
@@ -7174,7 +7235,7 @@ os_utime_impl(PyObject *module, path_t *path, PyObject *times, PyObject *ns,
 
 #ifdef MS_WINDOWS
     Py_BEGIN_ALLOW_THREADS
-    hFile = CreateFileW(path->wide, FILE_WRITE_ATTRIBUTES, 0,
+    hFile = _Py_WinCreateFile(path->wide, FILE_WRITE_ATTRIBUTES, 0,
                         NULL, OPEN_EXISTING,
                         FILE_FLAG_BACKUP_SEMANTICS, NULL);
     Py_END_ALLOW_THREADS
@@ -8361,7 +8422,7 @@ os_spawnve_impl(PyObject *module, int mode, path_t *path, PyObject *argv,
             lastarg = i + 1;
             PyErr_SetString(
                 PyExc_ValueError,
-                "spawnv() arg 2 first element cannot be empty");
+                "spawnve() arg 2 first element cannot be empty");
             goto fail_1;
         }
     }
@@ -8810,7 +8871,7 @@ static PyStructSequence_Field sched_param_fields[] = {
 };
 
 static PyStructSequence_Desc sched_param_desc = {
-    MODNAME ".sched_param", /* name */
+    "os.sched_param", /* name */
     os_sched_param__doc__, /* doc */
     sched_param_fields,
     1
@@ -9474,9 +9535,10 @@ error:
 #endif /* defined(HAVE_OPENPTY) || defined(HAVE__GETPTY) || defined(HAVE_DEV_PTMX) */
 
 
-#if defined(HAVE_SETSID) && defined(TIOCSCTTY)
+#if defined(HAVE_SETSID) && (defined(TIOCSCTTY) || \
+    (defined(_AIX) && defined(HAVE_TTYNAME_R)))
 #define HAVE_FALLBACK_LOGIN_TTY 1
-#endif /* defined(HAVE_SETSID) && defined(TIOCSCTTY) */
+#endif
 
 #if defined(HAVE_LOGIN_TTY) || defined(HAVE_FALLBACK_LOGIN_TTY)
 /*[clinic input]
@@ -9508,9 +9570,25 @@ os_login_tty_impl(PyObject *module, int fd)
     }
 
     /* The tty becomes the controlling terminal. */
+#ifdef TIOCSCTTY
     if (ioctl(fd, TIOCSCTTY, (char *)NULL) == -1) {
         return posix_error();
     }
+#else
+    /* On AIX, a session leader acquires the controlling terminal by
+       opening it without O_NOCTTY. */
+    char name[MAXPATHLEN + 1];
+    int err = ttyname_r(fd, name, sizeof(name));
+    if (err != 0) {
+        errno = err;
+        return posix_error();
+    }
+    int tmpfd = open(name, O_RDWR);
+    if (tmpfd == -1) {
+        return posix_error();
+    }
+    close(tmpfd);
+#endif
 
     /* The tty becomes stdin/stdout/stderr */
     if (dup2(fd, 0) == -1 || dup2(fd, 1) == -1 || dup2(fd, 2) == -1) {
@@ -10083,13 +10161,13 @@ os.getppid
 Return the parent's process id.
 
 If the parent process has already exited, Windows machines will still
-return its id; others systems will return the id of the 'init' proces
+return its id; other systems will return the id of the 'init' process
 (1).
 [clinic start generated code]*/
 
 static PyObject *
 os_getppid_impl(PyObject *module)
-/*[clinic end generated code: output=43b2a946a8c603b4 input=e17c1de18f41316b]*/
+/*[clinic end generated code: output=43b2a946a8c603b4 input=158cc6dd661d54d9]*/
 {
 #ifdef MS_WINDOWS
     return win32_getppid();
@@ -10562,10 +10640,13 @@ wait_helper(PyObject *module, pid_t pid, int status, struct rusage *ru)
         return NULL;
 
     /* XXX(nnorwitz): Copied (w/mods) from resource.c, there should be only one. */
-    result = PyStructSequence_New((PyTypeObject*) struct_rusage);
-    Py_DECREF(struct_rusage);
-    if (!result)
+    /* gh-75754: Call resource.struct_rusage instead of using
+       PyStructSequence_New(), since it can be replaced with any object. */
+    PyObject *values = PyTuple_New(16);
+    if (values == NULL) {
+        Py_DECREF(struct_rusage);
         return NULL;
+    }
 
     int pos = 0;
 
@@ -10577,10 +10658,11 @@ wait_helper(PyObject *module, pid_t pid, int status, struct rusage *ru)
     do {                                                     \
         PyObject *item = (CALL);                             \
         if (item == NULL) {                                  \
-            Py_DECREF(result);                               \
+            Py_DECREF(values);                               \
+            Py_DECREF(struct_rusage);                        \
             return NULL;                                     \
         }                                                    \
-        PyStructSequence_SET_ITEM(result, pos++, item);      \
+        PyTuple_SET_ITEM(values, pos++, item);               \
     } while(0)
 
     SET_RESULT(PyFloat_FromDouble(doubletime(ru->ru_utime)));
@@ -10600,6 +10682,14 @@ wait_helper(PyObject *module, pid_t pid, int status, struct rusage *ru)
     SET_RESULT(PyLong_FromLong(ru->ru_nvcsw));
     SET_RESULT(PyLong_FromLong(ru->ru_nivcsw));
 #undef SET_RESULT
+    assert(pos == 16);
+
+    result = PyObject_CallOneArg(struct_rusage, values);
+    Py_DECREF(values);
+    Py_DECREF(struct_rusage);
+    if (result == NULL) {
+        return NULL;
+    }
 
     return Py_BuildValue("NiN", PyLong_FromPid(pid), status, result);
 }
@@ -10856,7 +10946,7 @@ os_wait_impl(PyObject *module)
 
 
 // This system call always crashes on older Android versions.
-#if defined(HAVE_PIDFD_OPEN) \
+#if defined(_Py_HAVE_PIDFD_OPEN) \
     || (defined(__linux__) && defined(__NR_pidfd_open) \
         && !(defined(__ANDROID__) && __ANDROID_API__ < 31))
 /*[clinic input]
@@ -10874,7 +10964,7 @@ static PyObject *
 os_pidfd_open_impl(PyObject *module, pid_t pid, unsigned int flags)
 /*[clinic end generated code: output=5c7252698947dc41 input=03058b32c389f874]*/
 {
-#ifdef HAVE_PIDFD_OPEN
+#ifdef _Py_HAVE_PIDFD_OPEN
     int fd = pidfd_open(pid, flags);
 #else
     int fd = syscall(__NR_pidfd_open, pid, flags);
@@ -10887,7 +10977,7 @@ os_pidfd_open_impl(PyObject *module, pid_t pid, unsigned int flags)
 #endif
 
 
-#if defined(HAVE_PIDFD_GETFD) \
+#if defined(_Py_HAVE_PIDFD_GETFD) \
     || (defined(__linux__) && defined(__NR_pidfd_getfd) \
         && !(defined(__ANDROID__) && __ANDROID_API__ < 31))
 /*[clinic input]
@@ -10908,7 +10998,7 @@ os_pidfd_getfd_impl(PyObject *module, int pidfd, int targetfd,
                     unsigned int flags)
 /*[clinic end generated code: output=e1a1415a13c7137f input=ef6417fb10deb1cc]*/
 {
-#ifdef HAVE_PIDFD_GETFD
+#ifdef _Py_HAVE_PIDFD_GETFD
     int fd = pidfd_getfd(pidfd, targetfd, flags);
 #else
     int fd = syscall(__NR_pidfd_getfd, pidfd, targetfd, flags);
@@ -10979,11 +11069,19 @@ os_unshare_impl(PyObject *module, int flags)
 #endif
 
 
+
 #if defined(HAVE_READLINK) || defined(MS_WINDOWS)
+
+#if (defined(__linux__) || defined(__ANDROID__)) && defined(O_PATH)
+// readlinkat(fd, "", ...) reads the symlink that fd refers to.
+// supported since Linux 2.6.39 (same version that O_PATH was introduced).
+#define _Py_READLINKAT_SUPPORTS_EMPTY_PATH
+#endif
+
 /*[clinic input]
 os.readlink
 
-    path: path_t
+    path: path_t(allow_fd=True)
     *
     dir_fd: dir_fd(requires='readlinkat') = None
 
@@ -10995,48 +11093,74 @@ that directory.
 
 dir_fd may not be implemented on your platform.  If it is unavailable,
 using it will raise a NotImplementedError.
+
+On Linux, Android, macOS and iOS, path may be a file descriptor
+referring to a symlink. If it is, dir_fd must be None.
 [clinic start generated code]*/
 
 static PyObject *
 os_readlink_impl(PyObject *module, path_t *path, int dir_fd)
-/*[clinic end generated code: output=d21b732a2e814030 input=03d10130870dbca8]*/
+/*[clinic end generated code: output=d21b732a2e814030 input=d90bddfeee86f673]*/
 {
 #if defined(HAVE_READLINK)
     char buffer[MAXPATHLEN+1];
     ssize_t length;
-#ifdef HAVE_READLINKAT
-    int readlinkat_unavailable = 0;
-#endif
 
-    Py_BEGIN_ALLOW_THREADS
+    if (path_and_dir_fd_invalid("readlink", path, dir_fd)) {
+        return NULL;
+    }
+
+    if (path->is_fd) {
+#if defined(_Py_HAVE_FREADLINK)
+        if (HAVE_FREADLINK_RUNTIME) {
+            Py_BEGIN_ALLOW_THREADS
+            length = freadlink(path->fd, buffer, MAXPATHLEN);
+            Py_END_ALLOW_THREADS
+        } else
+#elif defined(HAVE_READLINKAT) && defined(_Py_READLINKAT_SUPPORTS_EMPTY_PATH)
+        // linux/android:
+        // readlinkat(fd, "", ...) reads the link that fd refers to.
+        if (HAVE_READLINKAT_RUNTIME) {
+            Py_BEGIN_ALLOW_THREADS
+            length = readlinkat(path->fd, "", buffer, MAXPATHLEN);
+            Py_END_ALLOW_THREADS
+        } else
+#endif
+        {
+            PyErr_SetString(PyExc_NotImplementedError,
+                "readlink cannot read file descriptors on this platform");
+            return NULL;
+        }
+    } else
 #ifdef HAVE_READLINKAT
     if (dir_fd != DEFAULT_DIR_FD) {
         if (HAVE_READLINKAT_RUNTIME) {
+            Py_BEGIN_ALLOW_THREADS
             length = readlinkat(dir_fd, path->narrow, buffer, MAXPATHLEN);
+            Py_END_ALLOW_THREADS
         } else {
-            readlinkat_unavailable = 1;
+            argument_unavailable_error(NULL, "dir_fd");
+            return NULL;
         }
     } else
 #endif
+    {
+        Py_BEGIN_ALLOW_THREADS
         length = readlink(path->narrow, buffer, MAXPATHLEN);
-    Py_END_ALLOW_THREADS
-
-#ifdef HAVE_READLINKAT
-    if (readlinkat_unavailable) {
-        argument_unavailable_error(NULL, "dir_fd");
-        return NULL;
+        Py_END_ALLOW_THREADS
     }
-#endif
 
     if (length < 0) {
         return path_error(path);
     }
     buffer[length] = '\0';
 
-    if (PyUnicode_Check(path->object))
+    if (path->is_fd || PyUnicode_Check(path->object)) {
         return PyUnicode_DecodeFSDefaultAndSize(buffer, length);
-    else
+    }
+    else {
         return PyBytes_FromStringAndSize(buffer, length);
+    }
 #elif defined(MS_WINDOWS)
     DWORD n_bytes_returned;
     DWORD io_result = 0;
@@ -11045,9 +11169,15 @@ os_readlink_impl(PyObject *module, path_t *path, int dir_fd)
     _Py_REPARSE_DATA_BUFFER *rdb = (_Py_REPARSE_DATA_BUFFER *)target_buffer;
     PyObject *result = NULL;
 
+    if (path->is_fd) {
+        PyErr_SetString(PyExc_NotImplementedError,
+            "readlink cannot read file descriptors on this platform");
+        return NULL;
+    }
+
     /* First get a handle to the reparse point */
     Py_BEGIN_ALLOW_THREADS
-    reparse_point_handle = CreateFileW(
+    reparse_point_handle = _Py_WinCreateFile(
         path->wide,
         0,
         0,
@@ -11113,10 +11243,7 @@ static int
 _dirnameW(WCHAR *path)
 {
     WCHAR *ptr;
-    size_t length = wcsnlen_s(path, MAX_PATH);
-    if (length == MAX_PATH) {
-        return -1;
-    }
+    size_t length = wcslen(path);
 
     /* walk the path from the end until a backslash is encountered */
     for(ptr = path + length; ptr != path; ptr--) {
@@ -11328,7 +11455,7 @@ and elapsed.\n\
 See os.times for more information.");
 
 static PyStructSequence_Desc times_result_desc = {
-    MODNAME ".times_result", /* name */
+    "os.times_result", /* name */
     times_result__doc__, /* doc */
     times_result_fields,
     5
@@ -11506,9 +11633,9 @@ os.timerfd_settime
     *
     flags: int = 0
         0 or a bit mask of TFD_TIMER_ABSTIME or TFD_TIMER_CANCEL_ON_SET.
-    initial as initial_double: double = 0.0
+    initial as initial_obj: object(c_default="NULL") = 0.0
         The initial expiration time, in seconds.
-    interval as interval_double: double = 0.0
+    interval as interval_obj: object(c_default="NULL") = 0.0
         The timer's interval, in seconds.
 
 Alter a timer file descriptor's internal timer in seconds.
@@ -11516,17 +11643,21 @@ Alter a timer file descriptor's internal timer in seconds.
 
 static PyObject *
 os_timerfd_settime_impl(PyObject *module, int fd, int flags,
-                        double initial_double, double interval_double)
-/*[clinic end generated code: output=df4c1bce6859224e input=81d2c0d7e936e8a7]*/
+                        PyObject *initial_obj, PyObject *interval_obj)
+/*[clinic end generated code: output=1b72baf09ba2c79c input=48be44fd2372a8b2]*/
 {
-    PyTime_t initial, interval;
-    if (_PyTime_FromSecondsDouble(initial_double, _PyTime_ROUND_FLOOR,
-                                  &initial) < 0) {
-        return NULL;
+    PyTime_t initial = 0, interval = 0;
+    if (initial_obj != NULL) {
+        if (_PyTime_FromSecondsObject(&initial, initial_obj,
+                                      _PyTime_ROUND_FLOOR) < 0) {
+            return NULL;
+        }
     }
-    if (_PyTime_FromSecondsDouble(interval_double, _PyTime_ROUND_FLOOR,
-                                  &interval) < 0) {
-        return NULL;
+    if (interval_obj != NULL) {
+        if (_PyTime_FromSecondsObject(&interval, interval_obj,
+                                      _PyTime_ROUND_FLOOR) < 0) {
+            return NULL;
+        }
     }
 
     struct itimerspec new_value, old_value;
@@ -12211,6 +12342,7 @@ iov_setup(struct iovec **iov, Py_buffer **buf, PyObject *seq, Py_ssize_t cnt, in
     *buf = PyMem_New(Py_buffer, cnt);
     if (*buf == NULL) {
         PyMem_Free(*iov);
+        *iov = NULL;
         PyErr_NoMemory();
         return -1;
     }
@@ -12231,10 +12363,12 @@ iov_setup(struct iovec **iov, Py_buffer **buf, PyObject *seq, Py_ssize_t cnt, in
 
 fail:
     PyMem_Free(*iov);
+    *iov = NULL;
     for (j = 0; j < i; j++) {
         PyBuffer_Release(&(*buf)[j]);
     }
     PyMem_Free(*buf);
+    *buf = NULL;
     return -1;
 }
 
@@ -12406,7 +12540,7 @@ os_preadv_impl(PyObject *module, int fd, PyObject *buffers, Py_off_t offset,
 
     if (!PySequence_Check(buffers)) {
         PyErr_SetString(PyExc_TypeError,
-            "preadv2() arg 2 must be a sequence");
+            "preadv() arg 2 must be a sequence");
         return -1;
     }
 
@@ -12564,11 +12698,15 @@ os_sendfile_impl(PyObject *module, int out_fd, int in_fd, PyObject *offobj,
 #ifndef __APPLE__
     off_t sbytes;
 #endif
-    Py_buffer *hbuf, *tbuf;
+    Py_buffer *hbuf = NULL, *tbuf = NULL;
     struct sf_hdtr sf;
+    int failed = 1;
+    int saved_errno = 0;
 
     sf.headers = NULL;
     sf.trailers = NULL;
+    sf.hdr_cnt = 0;
+    sf.trl_cnt = 0;
 
     if (headers != NULL) {
         if (!PySequence_Check(headers)) {
@@ -12587,18 +12725,22 @@ os_sendfile_impl(PyObject *module, int out_fd, int in_fd, PyObject *offobj,
             if (i > 0) {
                 sf.hdr_cnt = (int)i;
                 if (iov_setup(&(sf.headers), &hbuf,
-                              headers, sf.hdr_cnt, PyBUF_SIMPLE) < 0)
-                    return NULL;
+                              headers, sf.hdr_cnt, PyBUF_SIMPLE) < 0) {
+                    goto cleanup;
+                }
 #ifdef __APPLE__
-                for (i = 0; i < sf.hdr_cnt; i++) {
-                    Py_ssize_t blen = sf.headers[i].iov_len;
+                // Positive limits include headers. Zero means send to EOF.
+                if (sbytes != 0) {
+                    for (i = 0; i < sf.hdr_cnt; i++) {
+                        Py_ssize_t blen = sf.headers[i].iov_len;
 # define OFF_T_MAX 0x7fffffffffffffff
-                    if (sbytes >= OFF_T_MAX - blen) {
-                        PyErr_SetString(PyExc_OverflowError,
-                            "sendfile() header is too large");
-                        return NULL;
+                        if (sbytes >= OFF_T_MAX - blen) {
+                            PyErr_SetString(PyExc_OverflowError,
+                                "sendfile() header is too large");
+                            goto cleanup;
+                        }
+                        sbytes += blen;
                     }
-                    sbytes += blen;
                 }
 #endif
             }
@@ -12608,59 +12750,67 @@ os_sendfile_impl(PyObject *module, int out_fd, int in_fd, PyObject *offobj,
         if (!PySequence_Check(trailers)) {
             PyErr_SetString(PyExc_TypeError,
                 "sendfile() trailers must be a sequence");
-            return NULL;
+            goto cleanup;
         } else {
             Py_ssize_t i = PySequence_Size(trailers);
             if (i < 0)
-                return NULL;
+                goto cleanup;
             if (i > INT_MAX) {
                 PyErr_SetString(PyExc_OverflowError,
                     "sendfile() trailer is too large");
-                return NULL;
+                goto cleanup;
             }
             if (i > 0) {
                 sf.trl_cnt = (int)i;
                 if (iov_setup(&(sf.trailers), &tbuf,
-                              trailers, sf.trl_cnt, PyBUF_SIMPLE) < 0)
-                    return NULL;
+                              trailers, sf.trl_cnt, PyBUF_SIMPLE) < 0) {
+                    goto cleanup;
+                }
             }
         }
     }
 
+#ifdef __APPLE__
+    // macOS uses the same argument for the requested and the sent byte count.
+    const off_t nbytes = sbytes;
+#endif
+    failed = 0;
     _Py_BEGIN_SUPPRESS_IPH
     do {
         Py_BEGIN_ALLOW_THREADS
 #ifdef __APPLE__
+        sbytes = nbytes;
         ret = sendfile(in_fd, out_fd, offset, &sbytes, &sf, flags);
 #else
         ret = sendfile(in_fd, out_fd, offset, count, &sf, &sbytes, flags);
 #endif
+        saved_errno = errno;
         Py_END_ALLOW_THREADS
-    } while (ret < 0 && errno == EINTR && !(async_err = PyErr_CheckSignals()));
+    } while (ret < 0 && saved_errno == EINTR && sbytes == 0 &&
+             !(async_err = PyErr_CheckSignals()));
     _Py_END_SUPPRESS_IPH
 
-    int saved_errno = errno;
+cleanup:
     if (sf.headers != NULL)
         iov_cleanup(sf.headers, hbuf, sf.hdr_cnt);
     if (sf.trailers != NULL)
         iov_cleanup(sf.trailers, tbuf, sf.trl_cnt);
-
-    if (ret < 0) {
-        if ((saved_errno == EAGAIN) || (saved_errno == EBUSY)) {
-            if (sbytes != 0) {
-                // some data has been sent
-                goto done;
-            }
-            // no data has been sent; upper application is supposed
-            // to retry on EAGAIN or EBUSY
-        }
-        if (!async_err) {
-            errno = saved_errno;
-            posix_error();
-        }
+    if (failed) {
         return NULL;
     }
-    goto done;
+
+    if (ret < 0) {
+        if (async_err) {
+            return NULL;
+        }
+        if ((saved_errno == EINTR || saved_errno == EAGAIN ||
+             saved_errno == EBUSY) && sbytes != 0) {
+            // Return the partial byte count so the caller can resume.
+            goto done;
+        }
+        errno = saved_errno;
+        return posix_error();
+    }
 
 done:
     #if !defined(HAVE_LARGEFILE_SUPPORT)
@@ -14098,11 +14248,6 @@ os_WSTOPSIG_impl(PyObject *module, int status)
 
 
 #if defined(HAVE_FSTATVFS) && defined(HAVE_SYS_STATVFS_H)
-#ifdef _SCO_DS
-/* SCO OpenServer 5.0 and later requires _SVID3 before it reveals the
-   needed definitions in sys/statvfs.h */
-#define _SVID3
-#endif
 #include <sys/statvfs.h>
 
 #ifdef __APPLE__
@@ -14766,32 +14911,45 @@ os_confstr_impl(PyObject *module, int name)
 {
     PyObject *result = NULL;
     char buffer[255];
+    char *recvbuf = buffer;
+    char *allocated = NULL;
+    size_t buflen = sizeof(buffer);
     size_t len;
+    const int max_attempts = 20;
+    int attempts_remaining = max_attempts;
 
-    errno = 0;
-    len = confstr(name, buffer, sizeof(buffer));
+    /* The value can change between calls, so repeat the call until
+       the buffer is large enough (gh-53856).  Reset errno before each
+       call as we may need to check it afterwards. */
+    while (errno = 0, (len = confstr(name, recvbuf, buflen)) > buflen) {
+        if (--attempts_remaining <= 0) {
+            PyErr_Format(PyExc_RuntimeError,
+                         "confstr() made %d consecutive requests for a larger "
+                         "buffer; giving up", max_attempts);
+            goto finally;
+        }
+        recvbuf = PyMem_Realloc(allocated, len);
+        if (recvbuf == NULL) {
+            PyErr_NoMemory();
+            goto finally;
+        }
+        allocated = recvbuf;
+        buflen = len;
+    }
+
     if (len == 0) {
         if (errno) {
             posix_error();
-            return NULL;
         }
         else {
-            Py_RETURN_NONE;
+            result = Py_None;
         }
     }
-
-    if (len >= sizeof(buffer)) {
-        size_t len2;
-        char *buf = PyMem_Malloc(len);
-        if (buf == NULL)
-            return PyErr_NoMemory();
-        len2 = confstr(name, buf, len);
-        assert(len == len2);
-        result = PyUnicode_DecodeFSDefaultAndSize(buf, len2-1);
-        PyMem_Free(buf);
+    else {
+        result = PyUnicode_DecodeFSDefaultAndSize(recvbuf, len - 1);
     }
-    else
-        result = PyUnicode_DecodeFSDefaultAndSize(buffer, len-1);
+finally:
+    PyMem_Free(allocated);
     return result;
 }
 #endif /* HAVE_CONFSTR */
@@ -16792,7 +16950,7 @@ static PyType_Slot DirEntryType_slots[] = {
 };
 
 static PyType_Spec DirEntryType_spec = {
-    .name = MODNAME ".DirEntry",
+    .name = "os.DirEntry",
     .basicsize = sizeof(DirEntry),
     .flags = (
         Py_TPFLAGS_DEFAULT
@@ -17349,7 +17507,7 @@ static PyType_Slot ScandirIteratorType_slots[] = {
 };
 
 static PyType_Spec ScandirIteratorType_spec = {
-    .name = MODNAME ".ScandirIterator",
+    .name = "os.ScandirIterator",
     .basicsize = sizeof(ScandirIterator),
     // bpo-40549: Py_TPFLAGS_BASETYPE should not be used, since
     // PyType_GetModule(Py_TYPE(self)) doesn't work on a subclass instance.
@@ -18699,7 +18857,10 @@ all_ins(PyObject *m)
     if (PyModule_AddIntMacro(m, MFD_HUGE_SHIFT)) return -1;
 #endif
 #ifdef MFD_HUGE_MASK
-    if (PyModule_AddIntMacro(m, MFD_HUGE_MASK)) return -1;
+    if (PyModule_Add(m, "MFD_HUGE_MASK",
+                     PyLong_FromUnsignedLong((unsigned int)MFD_HUGE_MASK)) < 0) {
+        return -1;
+    }
 #endif
 #ifdef MFD_HUGE_64KB
     if (PyModule_AddIntMacro(m, MFD_HUGE_64KB)) return -1;
@@ -18735,7 +18896,10 @@ all_ins(PyObject *m)
     if (PyModule_AddIntMacro(m, MFD_HUGE_2GB)) return -1;
 #endif
 #ifdef MFD_HUGE_16GB
-    if (PyModule_AddIntMacro(m, MFD_HUGE_16GB)) return -1;
+    if (PyModule_Add(m, "MFD_HUGE_16GB",
+                     PyLong_FromUnsignedLong((unsigned int)MFD_HUGE_16GB)) < 0) {
+        return -1;
+    }
 #endif
 #endif /* _Py_HAVE_MEMFD_CREATE */
 
@@ -18757,7 +18921,7 @@ all_ins(PyObject *m)
     if (PyModule_AddIntMacro(m, AT_NO_AUTOMOUNT)) return -1;
 #endif
 
-#ifdef HAVE_STATX
+#ifdef _Py_HAVE_STATX
     if (PyModule_AddIntMacro(m, STATX_TYPE)) return -1;
     if (PyModule_AddIntMacro(m, STATX_MODE)) return -1;
     if (PyModule_AddIntMacro(m, STATX_NLINK)) return -1;
@@ -18794,7 +18958,7 @@ all_ins(PyObject *m)
     if (PyModule_AddIntMacro(m, AT_STATX_FORCE_SYNC)) return -1;
     if (PyModule_AddIntMacro(m, AT_STATX_DONT_SYNC)) return -1;
     /* STATX_ATTR_* constants are in the stat module */
-#endif /* HAVE_STATX */
+#endif /* _Py_HAVE_STATX */
 
 #if defined(__APPLE__)
     if (PyModule_AddIntConstant(m, "_COPYFILE_DATA", COPYFILE_DATA)) return -1;
@@ -18878,6 +19042,10 @@ PROBE(probe_openat, HAVE_OPENAT_RUNTIME)
 PROBE(probe_readlinkat, HAVE_READLINKAT_RUNTIME)
 #endif
 
+#ifdef _Py_HAVE_FREADLINK
+PROBE(probe_freadlink, HAVE_FREADLINK_RUNTIME)
+#endif
+
 #ifdef HAVE_SYMLINKAT
 PROBE(probe_symlinkat, HAVE_SYMLINKAT_RUNTIME)
 #endif
@@ -18943,6 +19111,10 @@ static const struct have_function {
 
 #ifdef HAVE_FPATHCONF
     { "HAVE_FPATHCONF", NULL },
+#endif
+
+#ifdef _Py_HAVE_FREADLINK
+    { "HAVE_FREADLINK", probe_freadlink },
 #endif
 
 #ifdef HAVE_FSTATAT
@@ -19067,17 +19239,17 @@ posixmodule_exec(PyObject *m)
     }
 #endif
 
-#ifdef HAVE_STATX
+#ifdef _Py_HAVE_STATX
+#if defined(HAVE_STATX) && !defined(_Py_HAVE_STATX_SYSCALL)
     if (statx == NULL) {
-        PyObject* dct = PyModule_GetDict(m);
-        if (dct == NULL) {
-            return -1;
-        }
-        if (PyDict_PopString(dct, "statx", NULL) < 0) {
+        PyObject *dct = PyModule_GetDict(m);
+        if (dct == NULL || PyDict_PopString(dct, "statx", NULL) < 0) {
             return -1;
         }
     }
-    else {
+    else
+#endif
+    {
         state->StatxResultType = PyType_FromModuleAndSpec(m, &pystatx_result_spec, NULL);
         if (PyModule_AddObjectRef(m, "statx_result", state->StatxResultType) < 0) {
             return -1;

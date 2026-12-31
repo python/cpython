@@ -4,7 +4,7 @@
 .. module:: winsound
    :synopsis: Access to the sound-playing machinery for Windows.
 
-**Source code:** :source:`PC/winsound.c`
+**Source code:** :source:`Modules/winsound.c`
 
 --------------
 

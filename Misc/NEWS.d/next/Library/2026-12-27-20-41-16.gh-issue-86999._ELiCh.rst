@@ -1,0 +1,3 @@
+:mod:`urllib.request` now matches HTTP digest authentication algorithm names
+case-insensitively.  Previously, a server sending ``algorithm=md5`` instead
+of ``algorithm=MD5`` caused a :exc:`ValueError`.

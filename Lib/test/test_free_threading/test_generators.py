@@ -121,6 +121,21 @@ class TestFTGenerators(unittest.TestCase):
         g = gen()
         threading_helper.run_concurrently(drive_generator, self.NUM_THREADS, args=(g,))
 
+    def test_concurrent_double_close_created_generator(self):
+        def gen(a):
+            yield a
+
+        batches = [[gen([1, 2, 3]) for _ in range(200)] for _ in range(30)]
+        barrier = Barrier(2)
+
+        def closer():
+            for batch in batches:
+                barrier.wait()
+                for g in batch:
+                    g.close()
+
+        threading_helper.run_concurrently([closer, closer])
+
     def test_concurrent_gi_yieldfrom(self):
         def gen_yield_from():
             yield from itertools.count()

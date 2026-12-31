@@ -3,3 +3,7 @@
 [wasm]
 # 32 MiB; big enough for the test suite to pass under a debug build.
 max-wasm-stack = 33_554_432
+# WASI SDK 35's wasi-libc enables cooperative threads, which use
+# `context.set 1` and so need the component model threading feature
+# (Wasmtime 51 or newer).
+component-model-threading = true

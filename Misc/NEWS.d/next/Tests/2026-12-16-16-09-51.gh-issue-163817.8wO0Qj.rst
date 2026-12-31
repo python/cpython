@@ -1,0 +1,3 @@
+Add ``--peak-memory-usage`` command line option to regrtest for logging the
+peak memory usage. The option is enabled by ``--slow-ci`` and ``--fast-ci``.
+Patch by Victor Stinner.
