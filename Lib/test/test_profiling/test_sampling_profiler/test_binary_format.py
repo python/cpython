@@ -142,6 +142,13 @@ class BinaryFormatTestBase(unittest.TestCase):
             if os.path.exists(f):
                 os.unlink(f)
 
+    def temp_filename(self):
+        """Return a new temporary file name that is removed on cleanup."""
+        with tempfile.NamedTemporaryFile(suffix=".bin", delete=False) as f:
+            filename = f.name
+        self.temp_files.append(filename)
+        return filename
+
     def create_binary_file(self, samples, interval=1000, compression="none",
                            mode=None, capture_config=None):
         """Create a test binary file and track it for cleanup."""
@@ -906,6 +913,35 @@ class TestBinaryEdgeCases(BinaryFormatTestBase):
                 info = reader.get_info()
                 reader.close()
                 self.assertEqual(info["sample_count"], 0)
+
+    def test_writer_reinit_with_pathlike(self):
+        filename = self.temp_filename()
+        writer = _remote_debugging.BinaryWriter(filename, 1000, 0)
+
+        class Path:
+            def __fspath__(self):
+                writer.close()
+                return filename
+
+        writer.__init__(Path(), 3000, 0)
+        writer.finalize()
+        with BinaryReader(filename) as reader:
+            self.assertEqual(reader.get_info()["sample_interval_us"], 3000)
+
+    def test_writer_recursive_reinit_with_pathlike(self):
+        filename = self.temp_filename()
+        nested_filename = self.temp_filename()
+        writer = _remote_debugging.BinaryWriter(filename, 1000, 0)
+
+        class Path:
+            def __fspath__(self):
+                writer.__init__(nested_filename, 2000, 0)
+                return filename
+
+        writer.__init__(Path(), 3000, 0)
+        writer.finalize()
+        with BinaryReader(filename) as reader:
+            self.assertEqual(reader.get_info()["sample_interval_us"], 3000)
 
     def test_rejects_non_pathlike(self):
         """Reader and writer raise TypeError on non-path-like filenames."""
