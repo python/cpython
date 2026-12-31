@@ -4,14 +4,16 @@ import math
 import struct
 import sys
 import unittest
-from ctypes import (Structure, Union, LittleEndianUnion, BigEndianUnion,
+from ctypes import (CDLL, Structure, Union, LittleEndianUnion, BigEndianUnion,
                     BigEndianStructure, LittleEndianStructure,
                     POINTER, sizeof, cast,
                     c_byte, c_ubyte, c_char, c_wchar, c_void_p,
                     c_short, c_ushort, c_int, c_uint,
                     c_long, c_ulong, c_longlong, c_ulonglong,
                     c_uint32, c_float, c_double)
+from test.support import import_helper
 from ._support import StructCheckMixin
+_ctypes_test = import_helper.import_module("_ctypes_test")
 
 
 def bin(s):
@@ -217,6 +219,22 @@ class Test(unittest.TestCase, StructCheckMixin):
 
         self.assertIs(c_char.__ctype_le__, c_char)
         self.assertIs(c_char.__ctype_be__, c_char)
+
+    def test_pass_swapped_argument(self):
+        # gh-165257: This crashed.
+        # The bytes are passed as is, like for __be32 or __le32 in C.
+        for typ, name in (c_short, "tf_h"), (c_int, "tf_i"), (c_double, "tf_d"):
+            class Sub(typ):
+                pass
+            for cls in typ, Sub:
+                for swapped in cls.__ctype_be__, cls.__ctype_le__:
+                    with self.subTest(typ=typ, swapped=swapped):
+                        arg = swapped.from_buffer_copy(typ(42))
+                        func = getattr(CDLL(_ctypes_test.__file__), name)
+                        func.restype = typ
+                        self.assertEqual(func(arg), 14)
+                        func.argtypes = [swapped]
+                        self.assertEqual(func(arg), 14)
 
     def test_struct_fields_unsupported_byte_order(self):
 
