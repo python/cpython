@@ -1917,14 +1917,6 @@ _Py_RemoteDebug_PagedReadRemoteMemory(proc_handle_t *handle,
         return _Py_RemoteDebug_ReadRemoteMemory(handle, addr, size, out);
     }
 
-    // Aliases copy only the requested bytes, with no page snapshot, so
-    // repeated reads of one page within a sample may differ.
-    int aliased =
-        _Py_RemoteDebug_AliasedReadRemoteMemory(handle, addr, size, out);
-    if (aliased <= 0) {
-        return aliased;
-    }
-
     // Search only the pages used since the last clear. The cache is cleared
     // between profiler samples, so entries are packed at the front.
     for (int i = 0; i < handle->page_cache_count; i++) {
