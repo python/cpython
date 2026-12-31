@@ -257,6 +257,8 @@ class ManualStackUnwindTests(unittest.TestCase):
             )
         if expected == "crash":
             self.skipTest(f"test does crash on {machine}")
+        if sys.platform != "win32" and not sysconfig.get_config_var("HAVE_DLADDR"):
+            self.skipTest("requires dladdr() to classify addresses")
 
         try:
             _testinternalcapi.manual_frame_pointer_unwind()
