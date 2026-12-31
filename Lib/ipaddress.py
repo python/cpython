@@ -2053,7 +2053,10 @@ class IPv6Address(_BaseV6, _BaseAddress):
             return super()._explode_shorthand_ip_string()
         prefix_len = 30
         raw_exploded_str = super()._explode_shorthand_ip_string()
-        return f"{raw_exploded_str[:prefix_len]}{ipv4_mapped!s}"
+        # Keep the scope ID and the prefix length, if any, which follow
+        # the 39 characters of the exploded address.
+        suffix = raw_exploded_str[39:]
+        return f"{raw_exploded_str[:prefix_len]}{ipv4_mapped!s}{suffix}"
 
     def _reverse_pointer(self):
         ipv4_mapped = self.ipv4_mapped
