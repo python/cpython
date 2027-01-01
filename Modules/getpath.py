@@ -63,7 +63,7 @@
 # py_setpath        -- [in] argument provided to Py_SetPath
 #   If None, 'prefix' and 'exec_prefix' may be updated in config
 # library           -- [in, optional] path of dylib/DLL/so
-#   Only used for locating ._pth files
+#   Used for locating ._pth files and prefix
 # winreg            -- [in, optional] the winreg module (only on Windows)
 
 # ******************************************************************************
@@ -144,6 +144,9 @@
 # step to succeed.  Note that if prefix and exec_prefix are different,
 # exec_prefix is more likely to be found; however if exec_prefix is a
 # subdirectory of prefix, both will be found.
+# argv[0] doesn't have to lead to us, so on platforms other than Windows, if
+# prefix isn't found, repeat its search from our runtime library (if any) and
+# then from the file that the process is running (if known).
 
 # Step 6. Search the directories pointed to by the preprocessor variables
 # PREFIX and EXEC_PREFIX.  These are supplied by the Makefile but can be
@@ -278,6 +281,15 @@ if EXE_SUFFIX and not hassuffix(program_name, EXE_SUFFIX) and isxfile(program_na
 # ******************************************************************************
 # CALCULATE executable
 # ******************************************************************************
+
+# The file that the process is running. Only use it to find prefix, not as
+# sys.executable: on Linux, it's the target of a venv's symlink and not the
+# symlink, and in an embedding application it isn't a Python interpreter.
+running_executable = None
+if os_name == 'darwin':
+    running_executable = real_executable
+elif os_name == 'posix':
+    running_executable = '/proc/self/exe'
 
 if py_setpath:
     # When Py_SetPath has been called, executable defaults to
@@ -640,6 +652,10 @@ else:
     # Detect prefix by searching from our executable location for the stdlib_dir
     if STDLIB_SUBDIR and STDLIB_LANDMARKS and executable_dir and not prefix:
         prefix = search_up(executable_dir, *STDLIB_LANDMARKS)
+        if os_name != 'nt':
+            for p in [library, running_executable]:
+                if not prefix and p and isabs(p):
+                    prefix = search_up(dirname(abspath(realpath(p))), *STDLIB_LANDMARKS)
         if prefix and not stdlib_dir:
             stdlib_dir = joinpath(prefix, STDLIB_SUBDIR)
 

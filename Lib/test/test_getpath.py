@@ -668,6 +668,59 @@ class MockGetPathTests(unittest.TestCase):
         actual = getpath(ns, expected)
         self.assertEqual(expected, actual)
 
+    def test_misleading_argv0_posix(self):
+        "Test an installation that argv[0] and PREFIX don't lead to on *nix"
+        ns = MockPosixNamespace(
+            PREFIX="/usr",
+            argv0="python",
+            ENV_PATH="/other/bin",
+        )
+        ns.add_known_xfile("/other/bin/python")
+        ns.add_known_xfile("/moved/bin/python9.8")
+        ns.add_known_link("/proc/self/exe", "/moved/bin/python9.8")
+        ns.add_known_file("/moved/lib/python9.8/os.py")
+        ns.add_known_dir("/moved/lib/python9.8/lib-dynload")
+        expected = dict(
+            executable="/other/bin/python",
+            base_executable="/other/bin/python",
+            prefix="/moved",
+            exec_prefix="/moved",
+            module_search_paths_set=1,
+            module_search_paths=[
+                "/moved/lib/python98.zip",
+                "/moved/lib/python9.8",
+                "/moved/lib/python9.8/lib-dynload",
+            ],
+        )
+        actual = getpath(ns, expected)
+        self.assertEqual(expected, actual)
+
+    def test_embedded_library_posix(self):
+        "Test an application that loads our library from another prefix on *nix"
+        ns = MockPosixNamespace(
+            PREFIX="/usr",
+            argv0="/app/bin/app",
+            library="/moved/lib/libpython9.8.so.1.0",
+        )
+        ns.add_known_xfile("/app/bin/app")
+        ns.add_known_link("/proc/self/exe", "/app/bin/app")
+        ns.add_known_file("/moved/lib/python9.8/os.py")
+        ns.add_known_dir("/moved/lib/python9.8/lib-dynload")
+        expected = dict(
+            executable="/app/bin/app",
+            base_executable="/app/bin/app",
+            prefix="/moved",
+            exec_prefix="/moved",
+            module_search_paths_set=1,
+            module_search_paths=[
+                "/moved/lib/python98.zip",
+                "/moved/lib/python9.8",
+                "/moved/lib/python9.8/lib-dynload",
+            ],
+        )
+        actual = getpath(ns, expected)
+        self.assertEqual(expected, actual)
+
     def test_symlink_buildpath_posix(self):
         """Test an in-build-tree layout on POSIX.
 
@@ -966,6 +1019,32 @@ class MockGetPathTests(unittest.TestCase):
                 "/usr/lib/python98.zip",
                 "/usr/lib/python9.8",
                 "/usr/lib/python9.8/lib-dynload",
+            ],
+        )
+        actual = getpath(ns, expected)
+        self.assertEqual(expected, actual)
+
+    def test_misleading_argv0_macos(self):
+        "Test an installation that argv[0] and PREFIX don't lead to on macOS"
+        ns = MockPosixNamespace(
+            os_name="darwin",
+            PREFIX="/usr",
+            argv0="/nonexistent/python",
+            real_executable="/moved/bin/python9.8",
+        )
+        ns.add_known_xfile("/moved/bin/python9.8")
+        ns.add_known_file("/moved/lib/python9.8/os.py")
+        ns.add_known_dir("/moved/lib/python9.8/lib-dynload")
+        expected = dict(
+            executable="/nonexistent/python",
+            base_executable="/nonexistent/python",
+            prefix="/moved",
+            exec_prefix="/moved",
+            module_search_paths_set=1,
+            module_search_paths=[
+                "/moved/lib/python98.zip",
+                "/moved/lib/python9.8",
+                "/moved/lib/python9.8/lib-dynload",
             ],
         )
         actual = getpath(ns, expected)

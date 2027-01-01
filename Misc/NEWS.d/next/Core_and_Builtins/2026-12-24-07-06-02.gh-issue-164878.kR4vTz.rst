@@ -1,0 +1,4 @@
+Fix Python failing to start with ``No module named 'encodings'`` on Linux and
+macOS after its installation was moved to another directory. This happened if
+``argv[0]`` couldn't be used to find the Python executable, or if an
+application loaded ``libpython`` from the moved installation.

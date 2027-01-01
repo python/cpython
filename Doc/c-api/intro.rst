@@ -1127,9 +1127,13 @@ For instance, if the Python executable is found in
 :file:`/usr/local/bin/python`, it will assume that the libraries are in
 :file:`/usr/local/lib/python{X.Y}`.  (In fact, this particular path is also
 the "fallback" location, used when no executable file named :file:`python` is
-found along :envvar:`PATH`.)  The user can override this behavior by setting the
-environment variable :envvar:`PYTHONHOME`, or insert additional directories in
-front of the standard path by setting :envvar:`PYTHONPATH`.
+found along :envvar:`PATH`.)  On platforms other than Windows, if the library
+isn't found this way, Python looks for it relative to ``libpython``, if that is
+a shared library, and then relative to the running program (on Linux and
+macOS), before using the fallback location.  The user can override this
+behavior by setting the environment variable :envvar:`PYTHONHOME`, or insert
+additional directories in front of the standard path by setting
+:envvar:`PYTHONPATH`.
 
 The embedding application can steer the search by setting
 :c:member:`PyConfig.program_name` *before* calling
