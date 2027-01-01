@@ -143,9 +143,11 @@ def generate_data(schema_version: str) -> collections.defaultdict[str, Any]:
     data['implementation'] = vars(sys.implementation).copy()
     data['implementation']['version'] = version_info
     data['implementation']['hexversion'] = hexversion(version_info)
-    # Fix cross-compilation
-    if '_multiarch' in data['implementation']:
-        data['implementation']['_multiarch'] = sysconfig.get_config_var('MULTIARCH')
+    # Only targets built with MULTIARCH expose sys.implementation._multiarch.
+    if multiarch := sysconfig.get_config_var('MULTIARCH'):
+        data['implementation']['_multiarch'] = multiarch
+    else:
+        data['implementation'].pop('_multiarch', None)
     if 'supports_isolated_interpreters' in data['implementation']:
         # Mirrors Python/sysmodule.c.
         data['implementation']['supports_isolated_interpreters'] = (
