@@ -86,7 +86,8 @@ functions should be good enough; otherwise, you should use an instance of
    common leading whitespace.
 
    Lines containing only whitespace are ignored in the input and normalized to a
-   single newline character in the output.
+   single newline character in the output. Only spaces and tabs count toward
+   the common indentation of non-blank lines.
 
    For example::
 
