@@ -471,9 +471,12 @@ Calling functions, continued
 
 Note that printf prints to the real standard output channel, *not* to
 :data:`sys.stdout`, so these examples will only work at the console prompt, not
-from within *IDLE* or *PythonWin*::
+from within *IDLE* or *PythonWin*.
+Setting :attr:`~_CFuncPtr.argtypes` is needed on some platforms,
+see :ref:`ctypes-calling-variadic-functions`::
 
    >>> printf = libc.printf
+   >>> printf.argtypes = [c_char_p]
    >>> printf(b"Hello, %s\n", b"World!")
    Hello, World!
    14
@@ -504,12 +507,13 @@ Calling variadic functions
 ^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 On a lot of platforms calling variadic functions through ctypes is exactly the same
-as calling functions with a fixed number of parameters. On some platforms, and in
-particular ARM64 for Apple Platforms, the calling convention for variadic functions
+as calling functions with a fixed number of parameters. On some platforms,
+for example ARM64 for Apple Platforms and RISC-V,
+the calling convention for variadic functions
 is different than that for regular functions.
 
 On those platforms it is required to specify the :attr:`~_CFuncPtr.argtypes`
-attribute for the regular, non-variadic, function arguments:
+attribute for the regular, non-variadic, function arguments, and only for them:
 
 .. code-block:: python3
 
@@ -553,41 +557,36 @@ Specifying the required argument types (function prototypes)
 It is possible to specify the required argument types of functions exported from
 DLLs by setting the :attr:`~_CFuncPtr.argtypes` attribute.
 
-:attr:`~_CFuncPtr.argtypes` must be a sequence of C data types (the :func:`!printf` function is
-probably not a good example here, because it takes a variable number and
-different types of parameters depending on the format string, on the other hand
-this is quite handy to experiment with this feature)::
+:attr:`~_CFuncPtr.argtypes` must be a sequence of C data types::
 
-   >>> printf.argtypes = [c_char_p, c_char_p, c_int, c_double]
-   >>> printf(b"String '%s', Int %d, Double %f\n", b"Hi", 10, 2.2)
-   String 'Hi', Int 10, Double 2.200000
-   37
+   >>> strncmp = libc.strncmp
+   >>> strncmp.argtypes = [c_char_p, c_char_p, c_size_t]
+   >>> strncmp(b"spam", b"spam and eggs", 4)
+   0
    >>>
 
-Specifying a format protects against incompatible argument types (just as a
+Specifying the argument types protects against incompatible argument types (just as a
 prototype for a C function), and tries to convert the arguments to valid types::
 
-   >>> printf(b"%d %d %d", 1, 2, 3)
+   >>> strncmp(b"spam", 42, 4)
    Traceback (most recent call last):
      File "<stdin>", line 1, in <module>
    ctypes.ArgumentError: argument 2: TypeError: 'int' object cannot be interpreted as ctypes.c_char_p
-   >>> printf(b"%s %d %f\n", b"X", 2, 3)
-   X 2 3.000000
-   13
    >>>
 
 Setting :attr:`~_CFuncPtr.argtypes` also causes :mod:`!ctypes` to raise
 :exc:`TypeError` if too few arguments are passed::
 
-   >>> printf(b"%s %d %f\n", b"X", 2)
+   >>> strncmp(b"spam", b"spam and eggs")
    Traceback (most recent call last):
      File "<stdin>", line 1, in <module>
-   TypeError: this function takes at least 4 arguments (3 given)
+   TypeError: this function takes at least 3 arguments (2 given)
 
 Functions using the ``stdcall`` calling convention require exactly as many
 arguments as there are items in :attr:`~_CFuncPtr.argtypes`. Functions using
 the ``cdecl`` calling convention accept additional arguments, to support
-variadic functions. The declaration must match the function's actual signature;
+:ref:`variadic functions <ctypes-calling-variadic-functions>`.
+The declaration must match the function's actual signature;
 ctypes cannot verify this.
 
 If you have defined your own classes which you pass to function calls, you have
