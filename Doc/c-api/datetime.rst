@@ -17,14 +17,13 @@ macros.
 
    Import the datetime C API.
 
-   On success, populate the :c:var:`PyDateTimeAPI` pointer.
-   On failure, set :c:var:`PyDateTimeAPI` to ``NULL`` and set an exception.
-   The caller must check if an error occurred via :c:func:`PyErr_Occurred`:
+   On success, populate the :c:var:`PyDateTimeAPI` pointer and return the same
+   pointer.  On failure, return ``NULL`` and set an exception.
 
    .. code-block::
 
-      PyDateTime_IMPORT;
-      if (PyErr_Occurred()) { /* cleanup */ }
+      PyDateTime_CAPI *api = PyDateTime_IMPORT;
+      if (api == NULL) { /* cleanup */ }
 
    .. warning::
 

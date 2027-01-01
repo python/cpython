@@ -1,0 +1,2 @@
+Document that :c:macro:`PyDateTime_IMPORT` returns the imported
+:c:type:`PyDateTime_CAPI` pointer, or ``NULL`` on failure.
