@@ -52,7 +52,7 @@ from test.support import (
     skip_wasi_stack_overflow
 )
 from test.support.import_helper import (
-    forget, make_legacy_pyc, unlink, unload, ready_to_import,
+    age_source, forget, make_legacy_pyc, unlink, unload, ready_to_import,
     DirsOnSysPath, CleanImport, import_module)
 from test.support.os_helper import (
     TESTFN, rmtree, temp_umask, TESTFN_UNENCODABLE)
@@ -1481,6 +1481,7 @@ func_filename = func.__code__.co_filename
         os.mkdir(self.dir_name)
         with open(self.file_name, "w", encoding='utf-8') as f:
             f.write(self.module_source)
+        age_source(self.file_name)
         sys.path.insert(0, self.dir_name)
         importlib.invalidate_caches()
 
@@ -1816,6 +1817,60 @@ class PycacheTests(unittest.TestCase):
             print("x = 5", file=fp)
         m = __import__(TESTFN)
         self.assertEqual(m.x, 5)
+
+    @skip_if_dont_write_bytecode
+    def test_recompute_pyc_same_mtime(self):
+        # If the source file was recently modified, bytecode with the same
+        # modification time as the source file is not trusted, because the
+        # source file could be modified after writing the bytecode within
+        # the timestamp resolution of the filesystem.
+        pyc_file = importlib.util.cache_from_source(self.source)
+        # Use an even number of seconds, which is exact even on FAT.
+        mtime = (int(time.time()) // 2 + 1) * 2
+        with open(self.source, 'w', encoding='utf-8') as fp:
+            print("x = 1", file=fp)
+        os.utime(self.source, (mtime, mtime))
+        m = __import__(TESTFN)
+        self.assertEqual(m.x, 1)
+        unload(TESTFN)
+        self.assertTrue(os.path.exists(pyc_file))
+        # Rewrite the source with the same size and set the same
+        # modification time for the source and bytecode files.
+        with open(self.source, 'w', encoding='utf-8') as fp:
+            print("x = 2", file=fp)
+        os.utime(self.source, (mtime, mtime))
+        os.utime(pyc_file, (mtime, mtime))
+        m = __import__(TESTFN)
+        self.assertEqual(m.x, 2)
+        unload(TESTFN)
+
+    @skip_if_dont_write_bytecode
+    def test_recompute_pyc_same_second_same_size(self):
+        # Even when the source file doesn't change timestamp (truncated
+        # to seconds) and size, the difference between the source and
+        # the bytecode timestamps is enough to trigger recomputation of
+        # the pyc file.
+        pyc_file = importlib.util.cache_from_source(self.source)
+        mtime = int(time.time())  # whole seconds
+        with open(self.source, 'w', encoding='utf-8') as fp:
+            print("x = 1", file=fp)
+        os.utime(self.source, (mtime, mtime))
+        m = __import__(TESTFN)
+        self.assertEqual(m.x, 1)
+        unload(TESTFN)
+        # Rewrite the source with the same size and make it newer than
+        # the bytecode within the same second.
+        with open(self.source, 'w', encoding='utf-8') as fp:
+            print("x = 2", file=fp)
+        os.utime(pyc_file, (mtime + 0.25, mtime + 0.25))
+        os.utime(self.source, (mtime + 0.5, mtime + 0.5))
+        source_mtime = os.stat(self.source).st_mtime
+        if (int(source_mtime) != mtime or
+                os.stat(pyc_file).st_mtime >= source_mtime):
+            self.skipTest('requires subsecond file timestamps')
+        m = __import__(TESTFN)
+        self.assertEqual(m.x, 2)
+        unload(TESTFN)
 
 
 class TestSymbolicallyLinkedPackage(unittest.TestCase):

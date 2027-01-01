@@ -8,6 +8,7 @@ import py_compile
 import shutil
 import sys
 import textwrap
+import time
 import unittest
 import warnings
 
@@ -54,6 +55,18 @@ def forget(modname):
                 unlink(importlib.util.cache_from_source(source, optimization=opt))
             except NotImplementedError:
                 pass
+
+
+def age_source(source, seconds=10):
+    """Set the modification time of the source file to the past.
+
+    The import system does not trust bytecode written within the same
+    file timestamp as a recently modified source file.  Use this before
+    compiling the source if the test needs the bytecode to be used.
+    """
+    # Use an even number of seconds, which is exact even on FAT.
+    mtime = (int(time.time()) - seconds) // 2 * 2
+    os.utime(source, (mtime, mtime))
 
 
 def make_legacy_pyc(source, allow_compile=False):
