@@ -1,0 +1,2 @@
+Fix :meth:`~sqlite3.Connection.iterdump` treating an empty filter as if no
+filter had been supplied.

@@ -144,6 +144,12 @@ class DumpTests(MemoryDatabaseMixin, unittest.TestCase):
             ["BEGIN TRANSACTION;", *all_table_sqls, *all_views_sqls, "COMMIT;"],
         )
 
+        self.cu.execute('CREATE TABLE ""(value)')
+        self.assertEqual(
+            list(self.cx.iterdump(filter="")),
+            ["BEGIN TRANSACTION;", 'CREATE TABLE ""(value);', "COMMIT;"],
+        )
+
     def test_dump_autoincrement(self):
         expected = [
             'CREATE TABLE "t1" (id integer primary key autoincrement);',
