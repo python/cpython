@@ -1,0 +1,3 @@
+Fix :meth:`smtplib.SMTP.send_message` adding ``>`` to body lines that start
+with ``"From "`` even if the :attr:`~email.policy.Policy.mangle_from_` setting
+of the message's policy is false.
