@@ -589,9 +589,12 @@ module for example, you might use::
    from .. import formats
    from ..filters import equalizer
 
-Note that relative imports are based on the name of the current module's package.
-Since the main module does not have a package, modules intended for use
-as the main module of a Python application must always use absolute imports.
+Relative imports are resolved from the current module's package.
+When you run a Python file directly (for example, ``python path/to/script.py``),
+the main module has no package context by default, so use absolute imports.
+When you run a module or package with ``python -m``, it can use relative imports
+if it is part of a package. For example, ``python -m bandclass`` runs
+``bandclass/__main__.py`` with ``bandclass`` as its package.
 
 
 .. rubric:: Footnotes
