@@ -361,6 +361,45 @@ class BasicTest(BaseTest):
                 self.assertEqual(out.strip(), expected, err)
 
     @requireVenvCreate
+    def test_python_version_mismatch_error(self):
+        rmtree(self.env_dir)
+        self.run_with_capture(venv.create, self.env_dir, with_pip=False)
+
+        correct_version = f"{sys.version_info.major}.{sys.version_info.minor}"
+        wrong_version = f"{sys.version_info.major}.{sys.version_info.minor + 1}"
+
+        cfg_path = self.get_env_file("pyvenv.cfg")
+        with open(cfg_path, encoding="utf-8") as f:
+            cfg_content = f.read()
+
+        cfg_content = cfg_content.replace(
+            f"python-version = {correct_version}",
+            f"python-version = {wrong_version}",
+        )
+
+        with open(cfg_path, "w", encoding="utf-8") as f:
+            f.write(cfg_content)
+
+        envpy = self.envpy(real_env_dir=True)
+
+        proc = subprocess.run(
+            [envpy, "-c", 'print("done")'],
+            capture_output=True,
+            text=True,
+            env={**os.environ, "PYTHONHOME": ""},
+        )
+
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertNotIn("done", proc.stdout)
+        self.assertIn("RuntimeError", proc.stderr)
+        self.assertIn(f"Python {wrong_version}", proc.stderr)
+        self.assertIn(
+            f"Python {sys.version_info.major}.{sys.version_info.minor}",
+            proc.stderr,
+        )
+        self.assertIn("Consider running `python -m venv --upgrade`", proc.stderr)
+
+    @requireVenvCreate
     def test_version_mismatch_warning(self):
         """
         Test that a warning is emitted when running a venv created for a
@@ -377,7 +416,11 @@ class BasicTest(BaseTest):
 
         new_version = f"{sys.version_info.major}.{wrong_minor}"
         if 'version =' in cfg_content:
-            cfg_content = re.sub(r'version = \d+\.\d+', f'version = {new_version}', cfg_content)
+            cfg_content = re.sub(
+                r'(?m)^version = \d+\.\d+',
+                f'version = {new_version}',
+                cfg_content,
+            )
 
         cfg_content += f'\nversion_info = {new_version}\n'
 
@@ -469,7 +512,11 @@ class BasicTest(BaseTest):
 
         malformed_version = "not.a.version"
         if 'version =' in cfg_content:
-            cfg_content = re.sub(r'version = .+', f'version = {malformed_version}', cfg_content)
+            cfg_content = re.sub(
+                r'(?m)^version = .+',
+                f'version = {malformed_version}',
+                cfg_content,
+            )
 
         with open(cfg_path, 'w', encoding='utf-8') as f:
             f.write(cfg_content)
@@ -530,7 +577,11 @@ class BasicTest(BaseTest):
 
         version_wrong = f"{sys.version_info.major}.{wrong_minor}"
         if 'version =' in cfg_content:
-            cfg_content = re.sub(r'version = \d+\.\d+', f'version = {version_wrong}', cfg_content)
+            cfg_content = re.sub(
+                r'(?m)^version = \d+\.\d+',
+                f'version = {version_wrong}',
+                cfg_content,
+            )
 
         version_info_wrong = f"{sys.version_info.major}.{wrong_minor + 1}"
         cfg_content += f'\nversion_info = {version_info_wrong}\n'
@@ -566,7 +617,11 @@ class BasicTest(BaseTest):
         new_version = f"{different_major}.{sys.version_info.minor}"
 
         if 'version =' in cfg_content:
-            cfg_content = re.sub(r'version = \d+\.\d+', f'version = {new_version}', cfg_content)
+            cfg_content = re.sub(
+                r'(?m)^version = \d+\.\d+',
+                f'version = {new_version}',
+                cfg_content,
+            )
         with open(cfg_path, 'w', encoding='utf-8') as f:
             f.write(cfg_content)
 
