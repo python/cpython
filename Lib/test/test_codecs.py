@@ -4462,8 +4462,8 @@ class CodecCacheTest(unittest.TestCase):
         for name in names:
             codecs.lookup(name)
         self.assertEqual(searched, names)
-        # An interned name could outlive its cache entry.
-        self.assertFalse(sys._is_interned(searched[0]))
+        # Names added to a full cache are not interned, so they can be freed.
+        self.assertFalse(sys._is_interned(searched[-1]))
 
         # Only the oldest name was evicted, so only it is searched for again.
         searched.clear()

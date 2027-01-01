@@ -18,7 +18,7 @@ Copyright (c) Corporation for National Research Initiatives.
 #include "pycore_pystate.h"       // _PyInterpreterState_GET()
 #include "pycore_runtime.h"       // _Py_ID()
 #include "pycore_ucnhash.h"       // _PyUnicode_Name_CAPI
-#include "pycore_unicodeobject.h" // _PyUnicode_CheckConsistency()
+#include "pycore_unicodeobject.h" // _PyUnicode_InternMortal()
 #include "pycore_pyatomic_ft_wrappers.h"
 
 static const char *codecs_builtin_error_handlers[] = {
@@ -182,8 +182,7 @@ PyObject *_PyCodec_Lookup(const char *encoding)
         return NULL;
     }
 
-    /* First, try to lookup the name in the registry dictionary.  The name is
-       not interned: an immortal string would outlive its cache entry. */
+    /* First, try to lookup the name in the registry dictionary */
     PyObject *cache = interp->codecs.search_cache;
     PyObject *result;
     if (PyDict_GetItemRef(cache, v, &result) < 0) {
@@ -235,7 +234,12 @@ PyObject *_PyCodec_Lookup(const char *encoding)
         goto onError;
     }
 
-    /* Cache and return the result */
+    /* Cache and return the result.  If the name is interned, other threads can
+       find it without locking the cache.  But it can then be immortal, so stop
+       interning once the cache is full. */
+    if (PyDict_GET_SIZE(cache) < SEARCH_CACHE_MAXSIZE) {
+        _PyUnicode_InternMortal(interp, &v);
+    }
     if (search_cache_add(cache, v, result) < 0) {
         Py_DECREF(result);
         goto onError;
