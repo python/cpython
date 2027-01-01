@@ -16,6 +16,18 @@
 #include "Python.h"
 #include "datetime.h"
 
+#ifdef MS_WINDOWS
+// gh-51069: Windows config macros must be usable in #if expressions.
+#  if HAVE_IO_H != 1 || HAVE_SYS_UTIME_H != 1 || HAVE_TMPFILE != 1 || \
+      HAVE_CLOCK != 1 || HAVE_STRERROR != 1 || HAVE_STRFTIME != 1 || \
+      HAVE_DECLSPEC_DLL != 1 || HAVE_LARGEFILE_SUPPORT != 1 || \
+      HAVE_TZNAME != 1 || HAVE_PUTENV != 1 || HAVE_DYNAMIC_LOADING != 1 || \
+      HAVE_GETPEERNAME != 1 || HAVE_GETPID != 1 || HAVE_MKTIME != 1 || \
+      HAVE_SETVBUF != 1
+#    error "Windows HAVE_* config macros must be defined to 1"
+#  endif
+#endif
+
 #ifdef __cplusplus
 #    ifdef TEST_INTERNAL_C_API
          // gh-135906: Check for compiler warnings in the internal C API

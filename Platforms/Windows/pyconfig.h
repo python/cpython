@@ -48,15 +48,15 @@ WIN32 is still required for the locale module.
 #define _CRT_NONSTDC_NO_DEPRECATE 1
 #endif
 
-#define HAVE_IO_H
-#define HAVE_SYS_UTIME_H
-#define HAVE_TMPFILE
-#define HAVE_CLOCK
-#define HAVE_STRERROR
+#define HAVE_IO_H 1
+#define HAVE_SYS_UTIME_H 1
+#define HAVE_TMPFILE 1
+#define HAVE_CLOCK 1
+#define HAVE_STRERROR 1
 
 #include <io.h>
 
-#define HAVE_STRFTIME
+#define HAVE_STRFTIME 1
 #define DONT_HAVE_SIG_ALARM
 #define DONT_HAVE_SIG_PAUSE
 #define LONG_BIT        32
@@ -338,7 +338,7 @@ Py_NO_ENABLE_SHARED to find out.  Also support MS_NO_COREDLL for b/w compat */
 #endif /* !MS_NO_COREDLL && ... */
 
 /*  All windows compilers that use this header support __declspec */
-#define HAVE_DECLSPEC_DLL
+#define HAVE_DECLSPEC_DLL 1
 
 /* Automatic linking of extension python3x.lib files for MSVC DLLs.
    This lets MSVC users build extensions without manually specifying .lib files.
@@ -394,10 +394,10 @@ Py_NO_ENABLE_SHARED to find out.  Also support MS_NO_COREDLL for b/w compat */
    On Win64 the second condition is not true, but if fpos_t replaces off_t
    then this is true. The uses of HAVE_LARGEFILE_SUPPORT imply that Win64
    should define this. */
-#       define HAVE_LARGEFILE_SUPPORT
+#       define HAVE_LARGEFILE_SUPPORT 1
 #elif defined(MS_WIN32)
 #       define PLATFORM "win32"
-#       define HAVE_LARGEFILE_SUPPORT
+#       define HAVE_LARGEFILE_SUPPORT 1
 #       define SIZEOF_VOID_P 4
 #       define SIZEOF_OFF_T 4
 #       define SIZEOF_FPOS_T 8
@@ -473,7 +473,7 @@ Py_NO_ENABLE_SHARED to find out.  Also support MS_NO_COREDLL for b/w compat */
 
 /* Define if you don't have tm_zone but do have the external array
    tzname.  */
-#define HAVE_TZNAME
+#define HAVE_TZNAME 1
 
 /* Define to `int' if <sys/types.h> doesn't define.  */
 /* #undef mode_t */
@@ -529,7 +529,7 @@ Py_NO_ENABLE_SHARED to find out.  Also support MS_NO_COREDLL for b/w compat */
 /* #define HAVE_ALTZONE */
 
 /* Define if you have the putenv function.  */
-#define HAVE_PUTENV
+#define HAVE_PUTENV 1
 
 /* Define if  you can safely include both <sys/select.h> and <sys/time.h> */
 /* #undef SYS_SELECT_WITH_SYS_TIME */
@@ -557,16 +557,16 @@ Py_NO_ENABLE_SHARED to find out.  Also support MS_NO_COREDLL for b/w compat */
 /* #define HAVE_CLOCK */
 
 /* Define when any dynamic module loading is enabled */
-#define HAVE_DYNAMIC_LOADING
+#define HAVE_DYNAMIC_LOADING 1
 
 /* Define if you have getpeername.  */
-#define HAVE_GETPEERNAME
+#define HAVE_GETPEERNAME 1
 
 /* Define if you have getpgrp.  */
 /* #undef HAVE_GETPGRP */
 
 /* Define if you have getpid.  */
-#define HAVE_GETPID
+#define HAVE_GETPID 1
 
 /* Define if you have gettimeofday.  */
 /* #undef HAVE_GETTIMEOFDAY */
@@ -575,7 +575,7 @@ Py_NO_ENABLE_SHARED to find out.  Also support MS_NO_COREDLL for b/w compat */
 /* #undef HAVE_LSTAT */
 
 /* Define if you have the mktime function.  */
-#define HAVE_MKTIME
+#define HAVE_MKTIME 1
 
 /* Define if you have nice.  */
 /* #undef HAVE_NICE */
@@ -593,7 +593,7 @@ Py_NO_ENABLE_SHARED to find out.  Also support MS_NO_COREDLL for b/w compat */
 /* #undef HAVE_SETSID */
 
 /* Define if you have setvbuf.  */
-#define HAVE_SETVBUF
+#define HAVE_SETVBUF 1
 
 /* Define if you have siginterrupt.  */
 /* #undef HAVE_SIGINTERRUPT */
