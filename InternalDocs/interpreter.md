@@ -212,12 +212,17 @@ stack and the interpreter "jumps" to the start of the callee's bytecode.
 When an inlined callee executes a `RETURN_VALUE` instruction, the frame is
 popped off the call stack and the interpreter returns to its caller,
 by popping a frame off the call stack and "jumping" to the return address.
-There is a flag in the frame (`frame->is_entry`) that indicates whether
-the frame was inlined (set if it wasn't).
-If `RETURN_VALUE` finds this flag set, it performs the usual cleanup and
-returns from `_PyEval_EvalFrameDefault()` altogether, to a C caller.
+On entry to `_PyEval_EvalFrameDefault()`, the interpreter links a
+[shim frame](frames.md#shim-frames) beneath the frame being evaluated.
+`RETURN_VALUE` therefore does not need to check whether the current frame
+was inlined: it pops the frame and resumes the one below. If that is the shim
+frame, the next instruction is `INTERPRETER_EXIT`, which restores the previous
+frame and returns to the C caller.
 
-A similar check is performed when an unhandled exception occurs.
+During exception unwinding, the interpreter checks whether the frame below the
+one being popped is the interpreter-owned shim frame. If so, it restores the
+previous frame and returns `NULL` from `_PyEval_EvalFrameDefault()` to the C
+caller without executing `INTERPRETER_EXIT`.
 
 ## The call stack
 
@@ -247,7 +252,6 @@ When a generator (or async) function is first called, a special opcode
 generator object.  The generator object's `_PyInterpreterFrame` is initialized
 with a copy of the current stack frame.  The current stack frame is then popped
 off the frame stack and the generator object is returned.
-(Details differ depending on the `is_entry` flag.)
 When the generator is resumed, the interpreter pushes its `_PyInterpreterFrame`
 onto the frame stack and resumes execution.
 See also the [generators](generators.md) section.
