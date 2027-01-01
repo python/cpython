@@ -827,20 +827,17 @@ The same code using the type-oriented function set::
    return res;
 
 Use the same :ref:`allocator domain <allocator-domains>` to allocate and
-free each block of memory. Mixing domains, as in the two commented-out
-calls below, can lead to undefined behavior even if both domains use the
-same underlying allocator::
+free each block of memory. The last two calls in the following example
+mix domains, which can lead to undefined behavior even if both domains
+use the same underlying allocator::
 
    void *buf1 = PyMem_Malloc(BUFSIZ);
    void *buf2 = PyMem_RawMalloc(BUFSIZ);
    void *buf3 = PyMem_Malloc(BUFSIZ);
 
-   /* PyMem_Free(buf2);     Wrong -- buf2 is from the Raw domain. */
-   /* PyMem_RawFree(buf3);  Wrong -- buf3 is from the Mem domain. */
-
-   PyMem_Free(buf1);
-   PyMem_RawFree(buf2);
-   PyMem_Free(buf3);
+   PyMem_Free(buf1);     /* Right -- allocated with PyMem_Malloc() */
+   PyMem_Free(buf2);     /* Wrong -- use PyMem_RawFree(buf2) */
+   PyMem_RawFree(buf3);  /* Wrong -- use PyMem_Free(buf3) */
 
 In addition to the functions aimed at handling raw memory blocks from the Python
 heap, objects in Python are allocated and released with :c:macro:`PyObject_New`,
