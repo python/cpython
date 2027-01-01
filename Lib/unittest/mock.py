@@ -2982,7 +2982,7 @@ def mock_open(mock=None, read_data=''):
     file handle to return.  This is an empty string by default.
     """
     _read_data = _to_stream(read_data)
-    _state = [_read_data, None]
+    _state = [_read_data]
 
     def _readlines_side_effect(*args, **kwargs):
         if handle.readlines.return_value is not None:
@@ -2995,9 +2995,9 @@ def mock_open(mock=None, read_data=''):
         return _state[0].read(*args, **kwargs)
 
     def _readline_side_effect(*args, **kwargs):
-        yield from _iter_side_effect()
-        while True:
-            yield _state[0].readline(*args, **kwargs)
+        if handle.readline.return_value is not None:
+            return handle.readline.return_value
+        return _state[0].readline(*args, **kwargs)
 
     def _iter_side_effect():
         if handle.readline.return_value is not None:
@@ -3035,8 +3035,7 @@ def mock_open(mock=None, read_data=''):
     handle.readlines.return_value = None
 
     handle.read.side_effect = _read_side_effect
-    _state[1] = _readline_side_effect()
-    handle.readline.side_effect = _state[1]
+    handle.readline.side_effect = _readline_side_effect
     handle.readlines.side_effect = _readlines_side_effect
     handle.__iter__.side_effect = _iter_side_effect
     handle.__next__.side_effect = _next_side_effect
@@ -3044,10 +3043,6 @@ def mock_open(mock=None, read_data=''):
 
     def reset_data(*args, **kwargs):
         _state[0] = _to_stream(read_data)
-        if handle.readline.side_effect == _state[1]:
-            # Only reset the side effect if the user hasn't overridden it.
-            _state[1] = _readline_side_effect()
-            handle.readline.side_effect = _state[1]
         return DEFAULT
 
     mock.side_effect = reset_data
