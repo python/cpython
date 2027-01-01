@@ -913,9 +913,6 @@ float___ceil___impl(PyObject *self)
    returns NULL on failure (OverflowError and memory errors are possible). */
 
 #if _PY_SHORT_FLOAT_REPR == 1
-/* version of double_round that uses the correctly-rounded string<->double
-   conversions from Python/dtoa.c */
-
 static PyObject *
 double_round(double x, int ndigits) {
 
@@ -926,7 +923,30 @@ double_round(double x, int ndigits) {
     PyObject *result = NULL;
     _Py_SET_53BIT_PRECISION_HEADER;
 
-    /* round to a decimal string */
+#ifndef UNRELIABLE_FMA
+    if (0 <= ndigits && ndigits <= 22) {
+        /* Powers of ten up to 10**22 are exact. */
+        double scale = 1.0;
+        for (int i = 0; i < ndigits; i++) {
+            scale *= 10.0;
+        }
+
+        _Py_SET_53BIT_PRECISION_START;
+        double scaled = fabs(x) * scale;
+        /* Floats in [2**52, 2**53) have unit spacing. Use fma to
+           shift smaller products into this range without double rounding. */
+        if (scaled < 0x1p52) {
+            scaled = fma(fabs(x), scale, 0x1p52) - 0x1p52;
+        }
+        if (scaled < 0x1p53) {
+            x = copysign(scaled / scale, x);
+        }
+        _Py_SET_53BIT_PRECISION_END;
+        return PyFloat_FromDouble(x);
+    }
+#endif
+
+    /* Otherwise round to a decimal string using Python/dtoa.c. */
     _Py_SET_53BIT_PRECISION_START;
     buf = _Py_dg_dtoa(x, 3, ndigits, &decpt, &sign, &buf_end);
     _Py_SET_53BIT_PRECISION_END;
