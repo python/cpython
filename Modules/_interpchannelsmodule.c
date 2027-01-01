@@ -527,6 +527,22 @@ _waiting_finish_releasing(_waiting_t *waiting)
     }
 }
 
+// Wait until the item that holds the given waiting is released.
+// This is needed when the channel is closed before the sender gives up:
+// the item may already have been popped by a receiver, which will call
+// _waiting_release() later, and the waiting lives on the sender's stack.
+static void
+_waiting_wait_released(_waiting_t *waiting)
+{
+    while (waiting->status != WAITING_RELEASED) {
+#ifdef MS_WINDOWS
+        SwitchToThread();
+#elif defined(HAVE_SCHED_H)
+        sched_yield();
+#endif
+    }
+}
+
 struct _channelitem;
 
 typedef struct _channelitem {
@@ -1830,8 +1846,12 @@ channel_clear_sent(_channels *channels, int64_t cid, _waiting_t *waiting)
     _channel_state *chan = NULL;
     int err = _channels_lookup(channels, cid, &mutex, &chan);
     if (err != 0) {
-        // The channel was already closed, etc.
-        assert(waiting->status == WAITING_RELEASED);
+        // The channel was already closed, etc.  If the item was still in
+        // the queue then closing the channel already released the waiting.
+        // Otherwise a receiver has popped the item and will release the
+        // waiting itself, so we must wait for that before returning, since
+        // "waiting" lives on the caller's stack.
+        _waiting_wait_released(waiting);
         return;  // Ignore the error.
     }
     assert(chan != NULL);
