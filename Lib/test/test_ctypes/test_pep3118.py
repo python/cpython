@@ -79,16 +79,21 @@ class Test(unittest.TestCase):
         self.assertEqual(v.strides, (3 * sizeof(c_int), sizeof(c_int)))
 
     def test_fortran_contiguous(self):
-        # A multidimensional array is C contiguous, but not Fortran
-        # contiguous.  A one-dimensional array is contiguous in both orders.
-        ob = (c_int * 3 * 2)()
-        with self.assertRaises(BufferError):
-            _testbuffer.ndarray(ob, getbuf=_testbuffer.PyBUF_F_CONTIGUOUS)
-        _testbuffer.ndarray(ob, getbuf=_testbuffer.PyBUF_C_CONTIGUOUS)
+        # An array is always C contiguous.  It is also Fortran contiguous
+        # if it is empty or has at most one dimension larger than 1.
+        for tp in c_int * 3 * 2, c_int * 3 * 1 * 2:
+            with self.subTest(tp=tp):
+                ob = tp()
+                with self.assertRaises(BufferError):
+                    _testbuffer.ndarray(ob, getbuf=_testbuffer.PyBUF_F_CONTIGUOUS)
+                _testbuffer.ndarray(ob, getbuf=_testbuffer.PyBUF_C_CONTIGUOUS)
 
-        ob = (c_int * 3)()
-        _testbuffer.ndarray(ob, getbuf=_testbuffer.PyBUF_F_CONTIGUOUS)
-        _testbuffer.ndarray(ob, getbuf=_testbuffer.PyBUF_C_CONTIGUOUS)
+        for tp in (c_int, c_int * 3, c_int * 3 * 1, c_int * 1 * 3,
+                   c_int * 0 * 2, c_int * 3 * 0):
+            with self.subTest(tp=tp):
+                ob = tp()
+                _testbuffer.ndarray(ob, getbuf=_testbuffer.PyBUF_F_CONTIGUOUS)
+                _testbuffer.ndarray(ob, getbuf=_testbuffer.PyBUF_C_CONTIGUOUS)
 
     def test_endian_types(self):
         for tp, fmt, shape, stride, itemtp in endian_types:

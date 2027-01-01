@@ -3209,12 +3209,6 @@ PyCData_NewGetBuffer(PyObject *myself, Py_buffer *view, int flags)
     }
     assert(item_info);
 
-    if (info->ndim > 1 && (flags & PyBUF_F_CONTIGUOUS) == PyBUF_F_CONTIGUOUS) {
-        PyErr_SetString(PyExc_BufferError,
-                        "ctypes array is not Fortran contiguous");
-        return -1;
-    }
-
     view->buf = self->b_ptr;
     view->obj = Py_NewRef(myself);
     view->len = self->b_size;
@@ -3243,6 +3237,14 @@ PyCData_NewGetBuffer(PyObject *myself, Py_buffer *view, int flags)
                     ? info->strides : NULL;
     view->suboffsets = NULL;
     view->internal = NULL;
+    if ((flags & PyBUF_F_CONTIGUOUS) == PyBUF_F_CONTIGUOUS
+        && !PyBuffer_IsContiguous(view, 'F'))
+    {
+        PyErr_SetString(PyExc_BufferError,
+                        "ctypes array is not Fortran contiguous");
+        Py_CLEAR(view->obj);
+        return -1;
+    }
     return 0;
 }
 
