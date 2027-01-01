@@ -441,6 +441,16 @@ class Variable:
         """Return value of variable."""
         return self._tk.globalgetvar(self._name)
 
+    @value.setter
+    def value(self, value):
+        """Setter for the variable value."""
+        self.set(value)
+
+    @property
+    def value(self):
+        """Getter for the variable value."""
+        return self.get()
+
     def _register(self, callback):
         f = CallWrapper(callback, None, self._root).__call__
         cbname = repr(id(f))
