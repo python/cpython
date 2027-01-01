@@ -158,6 +158,7 @@ class ExpatBuilder:
         if not self._parser:
             self._parser = self.createParser()
             self._intern_setdefault = self._parser.intern.setdefault
+            self._specified_count = self._parser.GetSpecifiedAttributeCount
             self._parser.buffer_text = True
             self._parser.ordered_attributes = True
             self.install(self._parser)
@@ -352,7 +353,7 @@ class ExpatBuilder:
         self.curNode = node
 
         if attributes:
-            specified = self.getParser().GetSpecifiedAttributeCount()
+            specified = self._specified_count()
             for i in range(0, len(attributes), 2):
                 a = minidom.Attr(attributes[i], EMPTY_NAMESPACE,
                                  None, EMPTY_PREFIX)
@@ -691,16 +692,19 @@ class FragmentBuilder(ExpatBuilder):
             # in; all of our given input is parsed in here.
             old_document = self.document
             old_cur_node = self.curNode
+            old_specified_count = self._specified_count
             parser = self._parser.ExternalEntityParserCreate(context)
             # put the real document back, parse into the fragment to return
             self.document = self.originalDocument
             self.fragment = self.document.createDocumentFragment()
             self.curNode = self.fragment
+            self._specified_count = parser.GetSpecifiedAttributeCount
             try:
                 parser.Parse(self._source, True)
             finally:
                 self.curNode = old_cur_node
                 self.document = old_document
+                self._specified_count = old_specified_count
                 self._source = None
             return -1
         else:
@@ -763,7 +767,7 @@ class Namespaces:
             node._ensure_attributes()
             _attrs = node._attrs
             _attrsNS = node._attrsNS
-            specified = self.getParser().GetSpecifiedAttributeCount()
+            specified = self._specified_count()
             for i in range(0, len(attributes), 2):
                 aname = attributes[i]
                 value = attributes[i+1]

@@ -2691,6 +2691,20 @@ class MinidomTest(unittest.TestCase):
         self.assertTrue(elem.getAttributeNode("b").specified)
         doc.unlink()
 
+    def testAttrSpecifiedFragment(self):
+        doc = parseString("<!DOCTYPE doc ["
+                          "  <!ATTLIST e a CDATA 'default'>"
+                          "]><doc/>")
+        for namespaces in (False, True):
+            with self.subTest(namespaces=namespaces):
+                fragment = xml.dom.expatbuilder.parseFragmentString(
+                    "<e b='given'/>", doc, namespaces=namespaces)
+                elem = fragment.firstChild
+                self.assertEqual(sorted(elem.attributes.keys()), ["a", "b"])
+                self.assertFalse(elem.getAttributeNode("a").specified)
+                self.assertTrue(elem.getAttributeNode("b").specified)
+        doc.unlink()
+
     def testEntityReference(self):
         doc = parseString("<doc/>")
         ref = doc.createEntityReference("ent")
