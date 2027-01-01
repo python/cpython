@@ -7639,7 +7639,8 @@ class TestMSWindowsTCPFlags(unittest.TestCase):
 
 @unittest.skipUnless(sys.platform == "win32", "requires Windows")
 class WindowsCtrlCTest(unittest.TestCase):
-    # gh-85609: Ctrl-C should interrupt accept() and recv*() in the main thread.
+    # gh-85609: Ctrl-C should interrupt accept() and recv*() in the main
+    # thread.
 
     def setUp(self):
         if threading.current_thread() is not threading.main_thread():
@@ -7669,8 +7670,8 @@ class WindowsCtrlCTest(unittest.TestCase):
 
         self.set_handler(signal.default_int_handler)
         self.start_timer(support.SHORT_TIMEOUT, fallback)
-        self.start_timer(0.2, self.send_sigint)
         with self.assertRaises(KeyboardInterrupt):
+            self.start_timer(0.2, self.send_sigint)
             func()
             # If func() was not interrupted, the signal is handled here.
             time.sleep(support.SHORT_TIMEOUT)
@@ -7738,6 +7739,25 @@ class WindowsCtrlCTest(unittest.TestCase):
         with a, b:
             data = self.check_restart(lambda: a.recv(1), lambda: b.send(b"x"))
             self.assertEqual(data, b"x")
+
+    def test_waitall(self):
+        # The call is not cancelled, because the received part of the data
+        # could be lost.
+        self.set_handler(lambda *args: None)
+        for name in 'recv', 'recvfrom':
+            with self.subTest(name):
+                a, b = socket.socketpair()
+                with a, b:
+                    b.send(b"spam")
+                    self.start_timer(0.2, self.send_sigint)
+                    self.start_timer(0.5, lambda: b.send(b"eggs"))
+                    # Do not hang if the data was lost.
+                    self.start_timer(support.SHORT_TIMEOUT,
+                                     lambda: b.shutdown(socket.SHUT_WR))
+                    data = getattr(a, name)(8, socket.MSG_WAITALL)
+                    if name == 'recvfrom':
+                        data = data[0]
+                    self.assertEqual(data, b"spameggs")
 
     def test_timeout_restart(self):
         a, b = socket.socketpair()

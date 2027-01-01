@@ -109,12 +109,12 @@ PyAPI_FUNC(int) _PyOS_IsMainThread(void);
 // Export for '_multiprocessing' shared extension
 PyAPI_FUNC(void*) _PyOS_SigintEvent(void);
 
-// Set the handle of the I/O which Ctrl-C should cancel, and return the previous
-// one, which should be restored after the I/O.  The wait for the I/O must be
-// alertable.  Call PyErr_CheckSignals() between setting the handle and starting
-// the I/O.  It must only be called in the main thread.
+// Let Ctrl-C cancel the I/O on the handle until _PyOS_EndSigintIO() is called.
+// The wait for the I/O must be alertable.  Python code must not be run between
+// these calls.  They must only be called in the main thread.
 // Export for '_socket' shared extension
-PyAPI_FUNC(void*) _PyOS_SetSigintIO(void *handle);
+PyAPI_FUNC(void) _PyOS_BeginSigintIO(void *handle);
+PyAPI_FUNC(void) _PyOS_EndSigintIO(void);
 #endif
 
 #ifdef __cplusplus

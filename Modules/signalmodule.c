@@ -355,6 +355,15 @@ cancel_sigint_io(ULONG_PTR Py_UNUSED(arg))
         CancelIo(handle);
     }
 }
+
+static void
+queue_cancel_sigint_io(void)
+{
+    signal_state_t *state = &signal_global_state;
+    if (state->main_thread_handle != NULL) {
+        QueueUserAPC(cancel_sigint_io, (HANDLE)state->main_thread_handle, 0);
+    }
+}
 #endif
 
 static void
@@ -387,12 +396,9 @@ signal_handler(int sig_num)
         signal_state_t *state = &signal_global_state;
         SetEvent((HANDLE)state->sigint_event);
         /* This must be done after trip_signal():
-           see _PyOS_SetSigintIO(). */
-        if (_Py_atomic_load_ptr(&state->sigint_io) != NULL
-            && state->main_thread_handle != NULL)
-        {
-            QueueUserAPC(cancel_sigint_io,
-                         (HANDLE)state->main_thread_handle, 0);
+           see _PyOS_BeginSigintIO(). */
+        if (_Py_atomic_load_ptr(&state->sigint_io) != NULL) {
+            queue_cancel_sigint_io();
         }
     }
 #endif
@@ -2133,13 +2139,23 @@ void *_PyOS_SigintEvent(void)
     return state->sigint_event;
 }
 
-void *
-_PyOS_SetSigintIO(void *handle)
+void
+_PyOS_BeginSigintIO(void *handle)
 {
     assert(_PyOS_IsMainThread());
     signal_state_t *state = &signal_global_state;
-    /* Either signal_handler() sees the handle and queues the APC, or
-       PyErr_CheckSignals() called after this function sees the signal. */
-    return _Py_atomic_exchange_ptr(&state->sigint_io, handle);
+    _Py_atomic_store_ptr(&state->sigint_io, handle);
+    /* If a signal arrived before the handle was set, signal_handler() did not
+       queue the APC. */
+    if (_Py_atomic_load_int(&is_tripped)) {
+        queue_cancel_sigint_io();
+    }
+}
+
+void
+_PyOS_EndSigintIO(void)
+{
+    signal_state_t *state = &signal_global_state;
+    _Py_atomic_store_ptr(&state->sigint_io, NULL);
 }
 #endif
