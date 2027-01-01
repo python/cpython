@@ -7360,6 +7360,30 @@ class TestResourceTracker(unittest.TestCase):
         self.assertEqual(out.strip(), b'True',
             f"safety-net timeout did not fire: stderr={err!r}")
 
+    @only_run_in_forkserver_testsuite("avoids redundant testing.")
+    def test_resource_tracker_reaped_at_exit(self):
+        # gh-164687: The tracker must have exited before its parent does.
+        cmd = textwrap.dedent('''
+            from multiprocessing.resource_tracker import (
+                ResourceTracker, ensure_running)
+
+            def stop(self, use_blocking_lock, wait_timeout,
+                     stop=ResourceTracker._stop):
+                # Wait longer than the default of one second.
+                stop(self, use_blocking_lock, wait_timeout=30.0)
+
+            ResourceTracker._stop = stop
+            ensure_running()
+        ''')
+        with subprocess.Popen([sys.executable, '-c', cmd], bufsize=0,
+                              stderr=subprocess.PIPE) as proc:
+            self.assertEqual(proc.wait(), 0)
+            # The tracker inherits stderr, so the pipe reaches its end only
+            # after the tracker has exited.
+            os.set_blocking(proc.stderr.fileno(), False)
+            self.assertEqual(proc.stderr.read(), b'',
+                             "the tracker is still running")
+
 
 class TestSimpleQueue(unittest.TestCase):
 

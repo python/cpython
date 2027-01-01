@@ -1,0 +1,2 @@
+Fix :mod:`multiprocessing` leaving its resource tracker behind as a zombie
+process in a container whose first process does not reap orphans.
