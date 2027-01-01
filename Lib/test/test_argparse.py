@@ -1273,7 +1273,7 @@ class TestStrEnumChoices(TestCase):
         self.assertRaisesRegex(
             argparse.ArgumentError,
             re.escape("invalid choice: 'reed', maybe you meant 'red'? "
-            "(choose from 'red', 'blue')"),
+                      "(choose from 'red', 'blue')"),
             parser.parse_args,
             ['reed'],
         )
