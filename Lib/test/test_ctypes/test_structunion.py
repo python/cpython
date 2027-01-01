@@ -391,6 +391,22 @@ class UnionTestCase(unittest.TestCase, StructUnionTestBase):
             self.assertEqual((sizeof(X), code),
                              (calcsize("%c" % (code)), code))
 
+    def test_subclass_smaller_fields(self):
+        class X(Union):
+            _fields_ = [("a", c_int * 4)]
+
+        class Y(X):
+            _fields_ = [("b", c_byte)]
+
+        class Z(X):
+            _fields_ = []
+
+        self.assertEqual(sizeof(Y), sizeof(X))
+        self.assertEqual(sizeof(Z), sizeof(X))
+        y = Y()
+        y.a[:] = [1, 2, 3, 4]
+        self.assertEqual(bytes(y), bytes(y.a))
+
 
 class PointerMemberTestBase:
     def test(self):

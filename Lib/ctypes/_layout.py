@@ -147,6 +147,7 @@ def get_layout(cls, input_fields, is_struct, base):
 
     if base:
         struct_size = ctypes.sizeof(base)
+        union_size = struct_size
         if gcc_layout:
             next_bit_offset = struct_size * 8
         else:
