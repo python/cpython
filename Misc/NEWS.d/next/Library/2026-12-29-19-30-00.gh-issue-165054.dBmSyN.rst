@@ -1,0 +1,3 @@
+Speed up writing to :mod:`dbm.sqlite3` and :mod:`shelve` databases by no longer
+waiting for the disk after every write. The latest changes can now be lost if
+the operating system crashes or the power fails.

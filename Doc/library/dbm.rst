@@ -243,6 +243,13 @@ or any other SQLite browser, including the SQLite CLI.
    the :meth:`!setdefault` method requires two arguments.
    It also supports a "closing" context manager via the :keyword:`with` keyword.
 
+   .. versionchanged:: next
+      Writing no longer waits until each change is on the disk.
+      If the operating system crashes or the power fails, the latest changes
+      can be lost, but the database is not corrupted.
+      Closing the database writes all changes to the disk, unless it is still
+      open elsewhere.
+
    The following methods are also provided:
 
    .. method:: sqlite3.close()
