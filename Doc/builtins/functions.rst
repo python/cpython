@@ -2169,12 +2169,12 @@ are always available.  They are listed here in alphabetical order.
    the second argument is a type, ``issubclass(type2, type)`` must be true (this
    is useful for classmethods).
 
-   When called directly within an ordinary method of a class, both arguments may
+   When called within an ordinary method of a class, both arguments may
    be omitted ("zero-argument :func:`!super`"). In this case, *type* will be the
    enclosing class, and *object_or_type* will be the first argument of the
-   immediately enclosing function (typically ``self``). Zero-argument
-   :func:`!super` will not work as expected within nested functions, including
-   generator expressions, which implicitly create nested functions.
+   method (typically ``self``).
+   This also works in functions nested in the method,
+   including lambdas and generator expressions.
 
    There are two typical use cases for *super*.  In a class hierarchy with
    single inheritance, *super* can be used to refer to parent classes without
@@ -2224,6 +2224,9 @@ are always available.  They are listed here in alphabetical order.
    .. versionchanged:: 3.14
      :class:`super` objects are now :mod:`pickleable <pickle>` and
       :mod:`copyable <copy>`.
+
+   .. versionchanged:: next
+      Zero-argument :func:`!super` now works in functions nested in a method.
 
 
 .. _func-tuple:

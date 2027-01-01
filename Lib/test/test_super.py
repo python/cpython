@@ -90,6 +90,93 @@ class TestSuper(unittest.TestCase):
 
         self.assertEqual(E().f(), 'AE')
 
+    def test_super_in_nested_function(self):
+        # gh-98349: zero-argument super() uses the first argument of
+        # the method in which the function is nested.
+        class E(A):
+            def inner(self):
+                def nested():
+                    return super().f() + 'E'
+                return nested()
+            def inner_with_args(self):
+                def nested(x=None):
+                    return super().f() + 'E'
+                return nested(1)
+            def lambda_(self):
+                return (lambda: super().f() + 'E')()
+            def genexpr(self):
+                return list(super().f() + 'E' for i in range(2))
+            def comprehension(self):
+                def nested():
+                    return [super().f() + 'E' for i in range(2)]
+                return nested()
+            def generator(self):
+                def nested():
+                    yield super().f() + 'E'
+                return next(nested())
+            def deeply_nested(self):
+                def nested():
+                    def nested2():
+                        return super().f() + 'E'
+                    return nested2()
+                return nested()
+            def not_optimized(self):
+                def nested():
+                    s = super()
+                    return s.f() + 'E'
+                return nested()
+            def generic[T](self):
+                return (lambda: super().f() + 'E')()
+            @classmethod
+            def cm(cls):
+                return (lambda: super().cm())()
+
+        e = E()
+        self.assertEqual(e.inner(), 'AE')
+        self.assertEqual(e.inner_with_args(), 'AE')
+        self.assertEqual(e.lambda_(), 'AE')
+        self.assertEqual(e.genexpr(), ['AE', 'AE'])
+        self.assertEqual(e.comprehension(), ['AE', 'AE'])
+        self.assertEqual(e.generator(), 'AE')
+        self.assertEqual(e.deeply_nested(), 'AE')
+        self.assertEqual(e.not_optimized(), 'AE')
+        self.assertEqual(e.generic(), 'AE')
+        self.assertEqual(E.cm(), (E, 'A'))
+
+    def test_super_in_nested_function_current_value(self):
+        # Zero-argument super() uses the current value of the first
+        # argument of the method.
+        class E(A):
+            def f(self, other):
+                nested = lambda: super().f()
+                self = other
+                return nested()
+        self.assertEqual(E().f(E()), 'A')
+        with self.assertRaisesRegex(TypeError, "instance of A"):
+            E().f(A())
+
+        class E(A):
+            def f(self):
+                nested = lambda: super().f()
+                del self
+                return nested()
+        with self.assertRaises(NameError):
+            E().f()
+
+    def test_super_in_nested_class(self):
+        class E(A):
+            def f(self):
+                class X(A):
+                    def f(self):
+                        return (lambda: super().f() + 'X')()
+                    def g():
+                        return (lambda: super().f())()
+                return X().f() + 'E', X.g
+        res, g = E().f()
+        self.assertEqual(res, 'AXE')
+        with self.assertRaisesRegex(RuntimeError, r"no arguments"):
+            g()
+
     def test_various___class___pathologies(self):
         # See issue #12370
         class X(A):
@@ -288,9 +375,9 @@ class TestSuper(unittest.TestCase):
 
     def test_obscure_super_errors(self):
         def f():
-            super()
-        with self.assertRaisesRegex(RuntimeError, r"no arguments"):
-            f()
+            return super()
+        # gh-98349: uses the first argument of the enclosing method.
+        self.assertIs(f().__self__, self)
 
         class C:
             def f():
@@ -298,11 +385,12 @@ class TestSuper(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, r"no arguments"):
             C.f()
 
-        def f(x):
-            del x
-            super()
+        class C:
+            def f(x):
+                del x
+                super()
         with self.assertRaisesRegex(RuntimeError, r"arg\[0\] deleted"):
-            f(None)
+            C().f()
 
         class X:
             def f(x):

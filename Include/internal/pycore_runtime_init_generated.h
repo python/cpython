@@ -1328,6 +1328,7 @@ extern "C" {
     INIT_STR(list_err, "list index out of range"), \
     INIT_STR(native, "<native>"), \
     INIT_STR(str_replace_inf, "1e309"), \
+    INIT_STR(super_self, ".self"), \
     INIT_STR(type_params, ".type_params"), \
     INIT_STR(unknown_file, "<unknown file>"), \
     INIT_STR(unknown_function, "<unknown function>"), \

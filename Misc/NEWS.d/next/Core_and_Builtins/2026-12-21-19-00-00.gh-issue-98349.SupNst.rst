@@ -1,0 +1,3 @@
+Zero-argument :func:`super` now works in functions nested in a method,
+including lambdas and generator expressions.
+It uses the first argument of the method.
