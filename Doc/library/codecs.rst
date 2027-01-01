@@ -947,7 +947,9 @@ The design is such that one can use the factory functions returned by the
 
 :class:`StreamRecoder` instances define the combined interfaces of
 :class:`StreamReader` and :class:`StreamWriter` classes. They inherit all other
-methods and attributes from the underlying stream.
+methods and attributes from the underlying stream except
+:meth:`~io.BufferedIOBase.read1`. This lets :class:`io.TextIOWrapper` use the
+recoder's :meth:`~StreamReader.read` method for bounded reads.
 
 
 .. _encodings-overview:
