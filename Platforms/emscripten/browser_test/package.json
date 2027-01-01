@@ -10,8 +10,8 @@
   "license": "ISC",
   "description": "",
   "dependencies": {
-    "@playwright/test": "^1.63.0",
-    "@types/node": "^26.6.3",
+    "@playwright/test": "^1.66.1",
+    "@types/node": "^26.6.12",
     "get-port-cli": "^3.0.0",
     "http-server": "^14.1.1",
     "playwright": "^1.61.1"
