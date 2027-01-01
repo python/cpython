@@ -108,6 +108,7 @@ found in the dictionary of type objects.
    See :c:func:`PyCMethod_New` for wrapping a C function.
 
    .. versionchanged:: next
+      Added the ``PyWrapperFlag_VECTORCALL`` flag.
       Raise :exc:`SystemError` for unknown flags.
 
 .. c:function:: PyObject* PyDescr_NewClassMethod(PyTypeObject *type, PyMethodDef *method)
