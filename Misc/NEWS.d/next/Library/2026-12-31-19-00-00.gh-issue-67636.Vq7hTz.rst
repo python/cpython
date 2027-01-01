@@ -1,0 +1,2 @@
+Omit the interface scope from an IPv6 address in the ``Host`` header sent by
+:mod:`urllib.request`.

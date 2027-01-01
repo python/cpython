@@ -1385,6 +1385,9 @@ class _ProxyTunnelResponse(io.BytesIO):
         return self.code
 
 
+_ipv6_scope_re = re.compile(r'(\[[^][%]*)%[^][]*\]')
+
+
 class AbstractHTTPHandler(BaseHandler):
 
     def __init__(self, debuglevel=None):
@@ -1428,6 +1431,8 @@ class AbstractHTTPHandler(BaseHandler):
             scheme, sel = _splittype(request.selector)
             sel_host, sel_path = _splithost(sel)
         if not request.has_header('Host'):
+            # An IPv6 scope is only meaningful on the local host (RFC 9844).
+            sel_host = _ipv6_scope_re.sub(r'\1]', sel_host)
             request.add_unredirected_header('Host', sel_host)
         for name, value in self.parent.addheaders:
             name = name.capitalize()

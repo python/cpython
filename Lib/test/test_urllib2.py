@@ -1205,6 +1205,34 @@ class HandlerTests(unittest.TestCase):
             self.assertEqual(req.unredirected_hdrs["Host"], "baz")
             self.assertEqual(req.unredirected_hdrs["Spam"], "foo")
 
+    def test_http_host_header_ipv6_scope(self):
+        # gh-67636: the scope is needed to connect, but must not be sent.
+        h = urllib.request.AbstractHTTPHandler()
+        h.parent = MockOpener()
+
+        for netloc, expected in [
+            ("[fe80::1%eth0]", "[fe80::1]"),
+            ("[fe80::1%eth0]:8080", "[fe80::1]:8080"),
+            ("[fe80::1%25eth0]", "[fe80::1]"),
+            ("[fe80::1%25eth0]:8080", "[fe80::1]:8080"),
+            ("[fe80::1]:8080", "[fe80::1]:8080"),
+            # Only a "%" inside the brackets starts a scope.
+            ("a%25b.example.com:8080", "a%b.example.com:8080"),
+        ]:
+            with self.subTest(netloc=netloc):
+                req = Request(f"http://{netloc}/")
+                host = req.host
+                h.do_request_(req)
+                self.assertEqual(req.get_header("Host"), expected)
+                self.assertEqual(req.host, host)
+
+        for netloc in "[fe80::1%eth0]:8080", "[fe80::1%25eth0]:8080":
+            with self.subTest(netloc=netloc, proxy=True):
+                req = Request(f"http://{netloc}/")
+                req.set_proxy("someproxy:3128", "http")
+                h.do_request_(req)
+                self.assertEqual(req.get_header("Host"), "[fe80::1]:8080")
+
     def test_http_header_priority(self):
         # gh-47005: regular headers set via add_header() must override
         # unredirected headers with the same name in do_open(), consistent
