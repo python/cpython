@@ -1162,7 +1162,7 @@ The ``errors`` module has the following attributes:
 
 .. data:: XML_ERROR_RESERVED_NAMESPACE_URI
 
-   An attempt was made to bind the URI of one the reserved namespace
+   An attempt was made to bind the URI of one of the reserved namespace
    prefixes ``xml`` and ``xmlns`` to another namespace prefix.
 
 
@@ -1184,7 +1184,7 @@ The ``errors`` module has the following attributes:
 
 .. data:: XML_ERROR_NOT_STARTED
 
-   The parser was tried to be stopped or suspended before it started.
+   An attempt was made to stop or suspend the parser before it started.
 
    .. versionadded:: 3.14
 

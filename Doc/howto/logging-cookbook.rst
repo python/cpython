@@ -1027,7 +1027,7 @@ Use of ``contextvars``
 Since Python 3.7, the :mod:`contextvars` module has provided context-local storage
 which works for both :mod:`threading` and :mod:`asyncio` processing needs. This type
 of storage may thus be generally preferable to thread-locals. The following example
-shows how, in a multi-threaded environment, logs can populated with contextual
+shows how, in a multi-threaded environment, logs can be populated with contextual
 information such as, for example, request attributes handled by web applications.
 
 For the purposes of illustration, say that you have different web applications, each

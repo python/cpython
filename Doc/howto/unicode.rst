@@ -655,7 +655,7 @@ will produce the following output:
 The first list contains UTF-8-encoded filenames, and the second list contains
 the Unicode versions.
 
-Note that on most occasions, you should can just stick with using
+Note that on most occasions, you can just stick with using
 Unicode with these APIs.  The bytes APIs should only be used on
 systems where undecodable file names can be present; that's
 pretty much only Unix systems now.
