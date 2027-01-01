@@ -402,6 +402,16 @@ parse_coro_chain(
         }
         Py_DECREF(name);
 
+        if (frame_state == FRAME_EXECUTING && unwinder->walked_thread_addr) {
+            // gh-158443: a running coroutine keeps its inner frames on the thread stack
+            if (parse_async_frame_chain(unwinder, render_to,
+                                        unwinder->walked_thread_addr,
+                                        gi_iframe_addr) < 0) {
+                return -1;
+            }
+            return PyList_Reverse(render_to);
+        }
+
         if (frame_state != FRAME_SUSPENDED_YIELD_FROM) {
             return 0;
         }

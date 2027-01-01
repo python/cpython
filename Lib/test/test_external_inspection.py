@@ -555,10 +555,6 @@ class TestSelfStackTrace(RemoteInspectionTestBase):
         self.assertEqual(asyncio.run(main()), [["inner", "middle", "main"]])
 
     @skip_if_not_supported
-    @unittest.skipIf(
-        sys.platform == "linux" and not PROCESS_VM_READV_SUPPORTED,
-        "Test only runs on Linux with process_vm_readv support",
-    )
     @requires_subinterpreters
     def test_all_awaited_by_covers_every_interpreter(self):
         # gh-158880
@@ -631,19 +627,19 @@ class TestSelfStackTrace(RemoteInspectionTestBase):
 
     @skip_if_not_supported
     def test_recursive_coroutine_stack_is_not_truncated(self):
-        # gh-158522
+        # gh-158522, gh-158443
         async def rec(n):
             if n:
                 return await rec(n - 1)
-            return [
-                frame.funcname.rpartition(".")[2]
-                for task in RemoteUnwinder(
-                    os.getpid()).get_async_stack_trace()[0].awaited_by
-                for coro in task.coroutine_stack
-                for frame in coro.call_stack
-            ]
+            unwinder = RemoteUnwinder(os.getpid())
+            name = asyncio.current_task().get_name()
+            for method in (unwinder.get_async_stack_trace,
+                           unwinder.get_all_awaited_by):
+                with self.subTest(method=method.__name__):
+                    stacks = self._extract_coroutine_funcnames(method())
+                    self.assertEqual(stacks[name], ["rec"] * 4)
 
-        self.assertEqual(asyncio.run(rec(3)), ["rec"] * 4)
+        asyncio.run(rec(3))
 
     def test_future_waiter_has_empty_stack(self):
         async def main():
@@ -886,7 +882,7 @@ class TestSelfStackTrace(RemoteInspectionTestBase):
         self.assertIn([[], ["main"]], stacks)
 
     def test_running_task_frame_not_in_thread_stack(self):
-        # gh-159645
+        # gh-159645, gh-158443
         ready = threading.Event()
         release = threading.Event()
 
@@ -903,16 +899,19 @@ class TestSelfStackTrace(RemoteInspectionTestBase):
             with threading_helper.start_threads([thread], unlock=release.set):
                 self.assertTrue(ready.wait(SHORT_TIMEOUT))
                 self.assertTrue(coro.cr_running)
+                unwinder = RemoteUnwinder(os.getpid())
                 previous = tasks._swap_current_task(loop, task)
                 try:
-                    trace = RemoteUnwinder(os.getpid()).get_async_stack_trace()
+                    for method in (unwinder.get_async_stack_trace,
+                                   unwinder.get_all_awaited_by):
+                        with self.subTest(method=method.__name__):
+                            stacks = self._extract_coroutine_funcnames(method())
+                            self.assertEqual(stacks["child"], ["child"])
                 finally:
                     tasks._swap_current_task(loop, previous)
             await task
-            return trace
 
-        stacks = self._extract_coroutine_funcnames(asyncio.run(main()))
-        self.assertEqual(stacks["child"], ["child"])
+        asyncio.run(main())
 
     def test_running_task_with_non_native_coroutine(self):
         # gh-159645
