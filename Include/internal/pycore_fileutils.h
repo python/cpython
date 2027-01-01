@@ -314,6 +314,14 @@ PyAPI_FUNC(char*) _Py_UniversalNewlineFgetsWithSize(char *, int, FILE*, PyObject
 
 extern int _PyFile_Flush(PyObject *);
 
+#define _Py_PRINT_MAX_BYTES (1024 * 1024)
+
+// Write a prefix of the parts to an exact TextIOWrapper.
+// Return the number consumed, 0 to use write(), or a negative value on error.
+// -2 means preparing the output failed before any write was attempted.
+extern Py_ssize_t _PyTextIOWrapper_WriteParts(
+    PyObject *file, PyObject *const *parts, Py_ssize_t count);
+
 #ifndef MS_WINDOWS
 extern int _Py_GetTicksPerSecond(long *ticks_per_second);
 #endif

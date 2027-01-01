@@ -124,6 +124,12 @@ Improved error messages
 Other language changes
 ======================
 
+* :func:`print` now batches writes to the output stream.  For example,
+  ``print("a", "b", file=f)`` typically calls ``f.write("a b\n")``.
+  This reduces the overhead of repeated calls to ``write()`` and makes
+  output from different threads less likely to interleave.
+  (Contributed by Inada Naoki in :gh:`161934`.)
+
 * The :func:`iter` function now accepts the *stop_exception* parameter.
   The created iterator stops when the callable raises the specified exception.
   The second parameter is now named *stop_value* and can be passed by keyword.

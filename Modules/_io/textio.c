@@ -1946,6 +1946,192 @@ _io_TextIOWrapper_write_impl(textio *self, PyObject *text)
     return textiowrapper_write_text(self, text);
 }
 
+static Py_ssize_t
+textiowrapper_write_parts(textio *self, PyObject *const *parts,
+                          Py_ssize_t count)
+{
+    /* Let normal method lookup handle a write override or a non-inline dict. */
+    PyObject *override;
+    if (!_PyObject_TryGetInstanceAttribute((PyObject *)self, &_Py_ID(write),
+                                           &override)) {
+        return 0;
+    }
+    if (override != NULL) {
+        Py_DECREF(override);
+        return 0;
+    }
+    /* A custom buffer's closed getter can run Python code. Let write()
+       check it once, after the caller has joined the strings. */
+    if (self->raw == NULL &&
+        (self->buffer == NULL ||
+         !Py_IS_TYPE(self->buffer, self->state->PyBytesIO_Type))) {
+        return 0;
+    }
+    if (textiowrapper_check_write(self) == NULL) {
+        return -1;
+    }
+
+    /* Use the regular incremental encoder for stateful codecs. */
+    if (!is_asciicompat_encoding(self->encodefunc)) {
+        return 0;
+    }
+
+    /* Size the encoded prefix before allocating it. A single oversized
+       part goes through write() without being copied into a batch. */
+    const char *writenl = self->writetranslate ? self->writenl : NULL;
+    Py_ssize_t capacity = 0;
+    Py_ssize_t n = 0;
+    for (; n < count; n++) {
+        PyObject *text = parts[n];
+        Py_ssize_t len = PyUnicode_GET_LENGTH(text);
+        if (len > _Py_PRINT_MAX_BYTES - capacity) {
+            break;
+        }
+        Py_ssize_t size = len;
+        if (self->encodefunc == utf8_encode && !PyUnicode_IS_ASCII(text)) {
+            if (_PyUnicode_UTF8(text) != NULL) {
+                (void)PyUnicode_AsUTF8AndSize(text, &size);
+            }
+            else {
+                /* Count UTF-8 bytes without populating the cache. Surrogates
+                   need the joined string for the codec error handler. */
+                int kind = PyUnicode_KIND(text);
+                const void *data = PyUnicode_DATA(text);
+                for (Py_ssize_t j = 0; j < len; j++) {
+                    Py_UCS4 ch = PyUnicode_READ(kind, data, j);
+                    if (Py_UNICODE_IS_SURROGATE(ch)) {
+                        return 0;
+                    }
+                    size += (ch >= 0x80) + (ch >= 0x800) + (ch >= 0x10000);
+                }
+            }
+        }
+        if (writenl != NULL && writenl[1] != '\0') {
+            Py_ssize_t extra = PyUnicode_Count(text, _Py_LATIN1_CHR('\n'),
+                                               0, len);
+            if (extra < 0) {
+                return -2;
+            }
+            size += extra;
+        }
+        if (size > _Py_PRINT_MAX_BYTES - capacity) {
+            break;
+        }
+        capacity += size;
+    }
+    if (n == 0) {
+        return 0;
+    }
+    PyBytesWriter *writer = PyBytesWriter_Create(capacity);
+    if (writer == NULL) {
+        return -2;
+    }
+    /* Reset the logical size while keeping the reserved allocation. */
+    if (PyBytesWriter_Resize(writer, 0) < 0) {
+        PyBytesWriter_Discard(writer);
+        return -2;
+    }
+    int needflush = 0;
+    if (self->line_buffering) {
+        /* print() normally ends with a newline. Check the last part first. */
+        for (Py_ssize_t i = n; i > 0; i--) {
+            PyObject *text = parts[i - 1];
+            Py_ssize_t size = PyUnicode_GET_LENGTH(text);
+            if (PyUnicode_FindChar(text, '\n', 0, size, 1) != -1 ||
+                PyUnicode_FindChar(text, '\r', 0, size, 1) != -1) {
+                needflush = 1;
+                break;
+            }
+        }
+    }
+
+    for (Py_ssize_t i = 0; i < n; i++) {
+        PyObject *text = parts[i];
+        assert(PyUnicode_Check(text));
+        Py_ssize_t size = PyUnicode_GET_LENGTH(text);
+        const char *data;
+        PyObject *encoded = NULL;
+        if (PyUnicode_IS_ASCII(text) ||
+            (self->encodefunc == latin1_encode &&
+             PyUnicode_KIND(text) == PyUnicode_1BYTE_KIND)) {
+            data = PyUnicode_DATA(text);
+        }
+        else if (self->encodefunc == utf8_encode) {
+            if (_PyUnicode_UTF8(text) != NULL) {
+                data = PyUnicode_AsUTF8AndSize(text, &size);
+            }
+            else {
+                /* Do not populate the cache just for this write. */
+                encoded = _PyUnicode_AsUTF8String(text, "strict");
+                if (encoded == NULL) {
+                    PyBytesWriter_Discard(writer);
+                    return -2;
+                }
+                data = PyBytes_AS_STRING(encoded);
+                size = PyBytes_GET_SIZE(encoded);
+            }
+        }
+        else {
+            /* An ASCII or Latin-1 encoding error needs the joined string. */
+            PyBytesWriter_Discard(writer);
+            return 0;
+        }
+        int res = 0;
+        if (writenl != NULL) {
+            /* These encodings represent '\n' as a single ASCII byte. */
+            const char *end = data + size;
+            const char *lf;
+            while ((lf = memchr(data, '\n', end - data)) != NULL) {
+                if (PyBytesWriter_WriteBytes(writer, data, lf - data) < 0 ||
+                    PyBytesWriter_WriteBytes(writer, writenl, -1) < 0) {
+                    res = -1;
+                    break;
+                }
+                data = lf + 1;
+            }
+            size = end - data;
+        }
+        if (res == 0) {
+            res = PyBytesWriter_WriteBytes(writer, data, size);
+        }
+        Py_XDECREF(encoded);
+        if (res < 0) {
+            PyBytesWriter_Discard(writer);
+            return -2;
+        }
+    }
+    assert(PyBytesWriter_GetSize(writer) == capacity);
+    PyObject *b = PyBytesWriter_Finish(writer);
+    if (b == NULL) {
+        return -2;
+    }
+    self->encoding_start_of_stream = 0;
+    if (textiowrapper_write_bytes(self, b, needflush, self->write_through) < 0) {
+        return -1;
+    }
+    return n;
+}
+
+Py_ssize_t
+_PyTextIOWrapper_WriteParts(PyObject *file, PyObject *const *parts,
+                            Py_ssize_t count)
+{
+    assert(count > 0);
+    PyObject *module = PyType_GetModule_DuringGC(Py_TYPE(file));
+    if (module == NULL || _PyModule_GetDefOrNull(module) != &_PyIO_Module) {
+        return 0;
+    }
+    _PyIO_State *state = get_io_state(module);
+    if (!Py_IS_TYPE(file, state->PyTextIOWrapper_Type)) {
+        return 0;
+    }
+    Py_ssize_t res;
+    Py_BEGIN_CRITICAL_SECTION(file);
+    res = textiowrapper_write_parts(textio_CAST(file), parts, count);
+    Py_END_CRITICAL_SECTION();
+    return res;
+}
+
 /* Steal a reference to chars and store it in the decoded_char buffer;
  */
 static void
