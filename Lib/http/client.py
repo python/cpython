@@ -408,8 +408,32 @@ class HTTPResponse(io.BufferedIOBase):
                 print("header:", hdr + ":", val)
 
         # are we using the chunked-style of transfer encoding?
-        tr_enc = self.headers.get("transfer-encoding")
-        if tr_enc and tr_enc.lower() == "chunked":
+        # RFC 9112, section 6.1: Transfer-Encoding is a list of transfer
+        # codings, possibly spread over multiple field lines, and
+        # "chunked" must be the final coding applied.  Optional
+        # whitespace (SP / HTAB) around list elements is not part of the
+        # value (section 5.1), and obsolete line folding is replaced
+        # with SP before interpreting the value (section 5.2).  Looking
+        # only at the first field line, or comparing the whole value
+        # against "chunked", misses forms such as "gzip, chunked" or
+        # "chunked " and falls back to Content-Length framing, which
+        # desynchronises the connection from any peer that frames the
+        # body as chunked.
+        encodings = []
+        for tr_enc in self.headers.get_all("transfer-encoding", ()):
+            for coding in tr_enc.replace("\r\n", " ").split(","):
+                # Drop any transfer-parameters ("token; name=value").
+                coding = coding.partition(";")[0].strip(" \t").lower()
+                if coding:
+                    encodings.append(coding)
+        if "chunked" in encodings[:-1]:
+            # "chunked" applied more than once, or followed by another
+            # coding, is invalid (RFC 9112, section 6.1) and leaves the
+            # body framing ambiguous, so refuse the response instead of
+            # guessing a length.
+            raise HTTPException(
+                "chunked transfer encoding is not the final encoding")
+        if encodings and encodings[-1] == "chunked":
             self.chunked = True
             self.chunk_left = None
         else:
