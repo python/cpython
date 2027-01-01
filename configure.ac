@@ -883,8 +883,17 @@ AC_SUBST([_PYTHON_HOST_PLATFORM])
 if test "$cross_compiling" = yes; then
 	case "$host" in
 	*-*-linux*)
-		case "$host_cpu" in
-		arm*)
+		case "$MACHDEP/$host_cpu" in
+		linux/armv5tel | linux/armv6l | linux/armv7l)
+			_host_ident=$host_cpu
+			;;
+		linux/mips64el)
+			_host_ident=mips64
+			;;
+		linux/powerpc | linux/powerpcle | linux/powerpc64 | linux/powerpc64le)
+			_host_ident=ppc${host_cpu#powerpc}
+			;;
+		*/arm*)
 			_host_ident=arm
 			;;
 		*)
