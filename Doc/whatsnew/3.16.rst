@@ -715,6 +715,18 @@ math
   (Contributed by Jeff Epler in :gh:`150534`.)
 
 
+mimetypes
+---------
+
+* Add the *use_system_defaults* parameter to :func:`mimetypes.init`
+  and :class:`mimetypes.MimeTypes`.
+  It controls whether the type map is loaded from the files named in
+  :data:`mimetypes.knownfiles` and from the Windows registry.
+  Pass ``use_system_defaults=False`` to :func:`!mimetypes.init`
+  to use only the built-in type map and the given files.
+  (Contributed by Serhiy Storchaka in :gh:`93417`.)
+
+
 multiprocessing
 ---------------
 
