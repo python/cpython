@@ -1,0 +1,3 @@
+Fix data races when ``PySys_AddAuditHook()`` is called concurrently with
+audit events.
+Patch by tonghuaroot.

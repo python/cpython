@@ -239,7 +239,7 @@ should_audit(PyInterpreterState *interp)
     if (!interp) {
         return 0;
     }
-    return (interp->runtime->audit_hooks.head
+    return (_Py_atomic_load_ptr_acquire(&interp->runtime->audit_hooks.head)
             || interp->audit_hooks
             || PyDTrace_AUDIT_ENABLED());
 }
@@ -293,12 +293,10 @@ sys_audit_tstate(PyThreadState *ts, const char *event,
         goto exit;
     }
 
-    /* Call global hooks
-     *
-     * We don't worry about any races on hooks getting added,
-     * since that would not leave is in an inconsistent state. */
-    _Py_AuditHookEntry *e = is->runtime->audit_hooks.head;
-    for (; e; e = e->next) {
+    /* Call global hooks */
+    _Py_AuditHookEntry *e =
+        _Py_atomic_load_ptr_acquire(&is->runtime->audit_hooks.head);
+    for (; e; e = _Py_atomic_load_ptr_acquire(&e->next)) {
         if (e->hookCFunction(event, eventArgs, e->userData) < 0) {
             goto exit;
         }
@@ -458,14 +456,14 @@ add_audit_hook_entry_unlocked(_PyRuntimeState *runtime,
                               _Py_AuditHookEntry *entry)
 {
     if (runtime->audit_hooks.head == NULL) {
-        runtime->audit_hooks.head = entry;
+        _Py_atomic_store_ptr_release(&runtime->audit_hooks.head, entry);
     }
     else {
         _Py_AuditHookEntry *last = runtime->audit_hooks.head;
         while (last->next) {
             last = last->next;
         }
-        last->next = entry;
+        _Py_atomic_store_ptr_release(&last->next, entry);
     }
 }
 

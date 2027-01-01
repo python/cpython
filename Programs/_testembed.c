@@ -1372,6 +1372,50 @@ error:
 #undef ASSERT
 }
 
+static int
+_audit_add_hook_nop(const char *event, PyObject *args, void *userdata)
+{
+    return 0;
+}
+
+static void
+_audit_add_hook_worker(void *unused)
+{
+    for (int i = 0; i < 1000; i++) {
+        PySys_AddAuditHook(_audit_add_hook_nop, NULL);
+    }
+}
+
+static int
+test_audit_add_hook_concurrent(void)
+{
+    PyThread_handle_t handle;
+    PyThread_ident_t ident;
+    _testembed_initialize();
+    PySys_AddAuditHook(_audit_add_hook_nop, NULL);
+    if (PyThread_start_joinable_thread(_audit_add_hook_worker, NULL,
+                                        &ident, &handle) < 0) {
+        Py_Finalize();
+        fprintf(stderr, "ERROR: concurrent audit hook test failed\n");
+        return 1;
+    }
+    int res = 0;
+    for (int i = 0; i < 1000; i++) {
+        if (PySys_Audit("_testembed.audit_add_hook_concurrent",
+                        NULL) < 0) {
+            PyErr_Clear();
+            res = 1;
+            break;
+        }
+    }
+    PyThread_join_thread(handle);
+    Py_Finalize();
+    if (res) {
+        fprintf(stderr, "ERROR: concurrent audit hook test failed\n");
+    }
+    return res;
+}
+
 static volatile int _audit_subinterpreter_interpreter_count = 0;
 
 static int _audit_subinterpreter_hook(const char *event, PyObject *args, void *userdata)
@@ -3309,6 +3353,7 @@ static struct TestCase TestCases[] = {
     {"test_open_code_hook", test_open_code_hook},
     {"test_audit", test_audit},
     {"test_audit_tuple", test_audit_tuple},
+    {"test_audit_add_hook_concurrent", test_audit_add_hook_concurrent},
     {"test_audit_subinterpreter", test_audit_subinterpreter},
     {"test_audit_run_command", test_audit_run_command},
     {"test_audit_run_file", test_audit_run_file},
