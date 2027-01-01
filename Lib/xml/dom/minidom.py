@@ -347,7 +347,8 @@ def _check_qualified_name(namespaceURI, qualifiedName, attribute=False):
     _check_name(qualifiedName)
     prefix, sep, localName = qualifiedName.partition(':')
     if sep:
-        if not localName or ':' in localName or not xml.is_valid_name(localName):
+        if (not prefix or not localName or ':' in localName
+                or not xml.is_valid_name(localName)):
             raise xml.dom.NamespaceErr(
                 "%r is not a valid qualified name" % (qualifiedName,))
         _check_prefix(prefix, namespaceURI, attribute)

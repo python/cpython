@@ -1,0 +1,3 @@
+Fix :mod:`xml.dom.minidom` raising :exc:`~xml.dom.InvalidCharacterErr` instead
+of :exc:`~xml.dom.NamespaceErr` for a qualified name with an empty prefix, such
+as ``':e'``.
