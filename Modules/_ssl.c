@@ -5981,7 +5981,9 @@ static unsigned int psk_client_callback(SSL *s,
     if (ssl == NULL || ssl->ctx == NULL) {
         goto error;
     }
-    callback = ssl->ctx->psk_client_callback;
+    Py_BEGIN_CRITICAL_SECTION(ssl->ctx);
+    callback = Py_XNewRef(ssl->ctx->psk_client_callback);
+    Py_END_CRITICAL_SECTION();
     if (callback == NULL) {
         goto error;
     }
@@ -6025,6 +6027,7 @@ static unsigned int psk_client_callback(SSL *s,
     identity[identity_len_] = 0;
 
     Py_DECREF(result);
+    Py_DECREF(callback);
 
     PyGILState_Release(gstate);
     return (unsigned int)psk_len_;
@@ -6034,6 +6037,7 @@ error:
         PyErr_FormatUnraisable("Exception ignored in ssl PSK client callback "
                                "while calling callback %R", callback);
     }
+    Py_XDECREF(callback);
     PyGILState_Release(gstate);
     return 0;
 }
@@ -6099,7 +6103,9 @@ static unsigned int psk_server_callback(SSL *s,
     if (ssl == NULL || ssl->ctx == NULL) {
         goto error;
     }
-    callback = ssl->ctx->psk_server_callback;
+    Py_BEGIN_CRITICAL_SECTION(ssl->ctx);
+    callback = Py_XNewRef(ssl->ctx->psk_server_callback);
+    Py_END_CRITICAL_SECTION();
     if (callback == NULL) {
         goto error;
     }
@@ -6135,6 +6141,7 @@ static unsigned int psk_server_callback(SSL *s,
     memcpy(psk, psk_, psk_len_);
 
     Py_DECREF(result);
+    Py_DECREF(callback);
 
     PyGILState_Release(gstate);
     return (unsigned int)psk_len_;
@@ -6144,6 +6151,7 @@ error:
         PyErr_FormatUnraisable("Exception ignored in ssl PSK server callback "
                                "while calling callback %R", callback);
     }
+    Py_XDECREF(callback);
     PyGILState_Release(gstate);
     return 0;
 }
