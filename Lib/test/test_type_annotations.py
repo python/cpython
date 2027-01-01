@@ -4,6 +4,7 @@ import itertools
 import textwrap
 import types
 import unittest
+from test import support
 from test.support import run_code, check_syntax_error, import_helper, cpython_only
 from test.test_inspect import inspect_stringized_annotations
 
@@ -996,3 +997,173 @@ class RegressionTests(unittest.TestCase):
                 """
                 with self.assertRaises(TypeError):
                     run_code(code)
+
+    def test_module_no_unused_conditional_annotations_cellvar(self):
+        co_uncond = compile("x: int", "<test>", "exec")
+        self.assertNotIn("__conditional_annotations__", co_uncond.co_cellvars)
+        co_cond = compile("if True:\n    x: int", "<test>", "exec")
+        self.assertNotIn("__conditional_annotations__", co_cond.co_cellvars)
+
+        ns = run_code("""
+            class C:
+                if True:
+                    x: int
+                def m(self, a: str) -> bytes:
+                    return b""
+        """)
+        self.assertEqual(ns["C"].__annotations__, {"x": int})
+        self.assertEqual(ns["C"].m.__annotations__, {"a": str, "return": bytes})
+        self.assertNotIn(
+            "__conditional_annotations__",
+            ns["C"].m.__annotate__.__code__.co_freevars,
+        )
+
+    def test_class_conditional_annotations_user_name(self):
+        # User references to __conditional_annotations__ in class annotations
+        # must follow normal class/global resolution, not be hijacked by the
+        # compiler's internal conditional-annotations tracking set.
+        ns = run_code("""
+            __conditional_annotations__ = int
+
+            class GlobalRef:
+                global __conditional_annotations__
+                if True:
+                    x: __conditional_annotations__
+                if False:
+                    skipped: str
+
+            class ClassLocal:
+                __conditional_annotations__ = float
+                if True:
+                    x: __conditional_annotations__
+                if False:
+                    skipped: str
+
+            class ClassDeletedToGlobal:
+                __conditional_annotations__ = float
+                del __conditional_annotations__
+                if True:
+                    x: __conditional_annotations__
+                if False:
+                    skipped: str
+        """)
+        self.assertEqual(ns["GlobalRef"].__annotations__, {"x": int})
+        self.assertEqual(ns["ClassLocal"].__annotations__, {"x": float})
+        self.assertEqual(ns["ClassDeletedToGlobal"].__annotations__, {"x": int})
+
+    def test_module_docstring_with_annotations(self):
+        src = textwrap.dedent("""\
+            \"\"\"module doc\"\"\"
+            x: int = 1
+            if False:
+                y: str = "no"
+            z: float
+        """)
+        co = compile(src, "<doc_test>", "exec")
+        self.assertEqual(co.co_consts[0], "module doc")
+        ns = {}
+        exec(co, ns)
+        self.assertEqual(ns["__doc__"], "module doc")
+        self.assertEqual(ns["__annotate__"](1), {"x": int, "z": float})
+
+        partial_src = textwrap.dedent("""\
+            \"\"\"module doc\"\"\"
+            a: int = 1
+            raise RuntimeError("stop")
+            b: str = "later"
+        """)
+        ns2 = {}
+        with self.assertRaises(RuntimeError):
+            exec(compile(partial_src, "<doc_partial>", "exec"), ns2)
+        self.assertEqual(ns2["__doc__"], "module doc")
+        self.assertEqual(ns2["__annotate__"](1), {"a": int})
+
+    def test_conditional_annotations_in_finally_and_loop(self):
+        # Codegen emits finally bodies on multiple paths (normal exit,
+        # exception exit, and loop break/continue unwinding); each path
+        # must share the same conditional annotation index.
+        ns = run_code("""
+            class C:
+                for i in range(2):
+                    try:
+                        if i == 0:
+                            break
+                    finally:
+                        from_break: int
+                try:
+                    try:
+                        raise ValueError()
+                    finally:
+                        from_exc: str
+                except ValueError:
+                    pass
+                try:
+                    pass
+                finally:
+                    from_normal: float
+                if False:
+                    never_hit: bytes
+        """)
+        self.assertEqual(
+            ns["C"].__annotations__,
+            {"from_break": int, "from_exc": str, "from_normal": float},
+        )
+        self.assertEqual(
+            list(ns["C"].__annotations__),
+            ["from_break", "from_exc", "from_normal"],
+        )
+
+    def test_many_deferred_annotations(self):
+        # Exercise large deferred-annotation tables in modules, classes,
+        # and with future annotations enabled.
+        n = 500
+        mod_lines = [f"m{i}: int" for i in range(n)]
+        mod_ns = run_code("\n".join(mod_lines))
+        mod_annos = mod_ns["__annotate__"](1)
+        self.assertEqual(len(mod_annos), n)
+        self.assertEqual(list(mod_annos), [f"m{i}" for i in range(n)])
+
+        cls_lines = ["class Big:"]
+        for i in range(n):
+            if i % 10 == 0:
+                cls_lines.append("    if True:")
+                cls_lines.append(f"        c{i}: int")
+            elif i % 10 == 5:
+                cls_lines.append("    if False:")
+                cls_lines.append(f"        c{i}: str")
+            else:
+                cls_lines.append(f"    c{i}: float")
+        cls_ns = run_code("\n".join(cls_lines))
+        cls_annos = cls_ns["Big"].__annotations__
+        expected_keys = [f"c{i}" for i in range(n) if i % 10 != 5]
+        self.assertEqual(list(cls_annos), expected_keys)
+
+        fut_lines = ["from __future__ import annotations"] + [
+            f"f{i}: int" for i in range(50)
+        ]
+        fut_ns = run_code("\n".join(fut_lines))
+        self.assertEqual(len(fut_ns["__annotations__"]), 50)
+        self.assertEqual(fut_ns["__annotations__"]["f0"], "int")
+
+    @support.nomemtest
+    def test_deferred_annotations_oom_cleanup(self):
+        src = textwrap.dedent("""
+            class GenericBox[T: int]:
+                if True:
+                    x: T
+                    ys: [y for y in (1, 2)]
+                def method[U = str](self, a: U) -> list[T]:
+                    return [a for _ in [1] if a]
+            type Alias[V] = dict[str, V]
+            m1: int = 1
+            if True:
+                m2: str
+        """)
+        for start in range(120):
+            try:
+                with support.inject_memory_error_cm(start, start + 1):
+                    co = compile(src, "<oom_test>", "exec")
+            except MemoryError:
+                continue
+            self.assertIsInstance(co, types.CodeType)
+            break
