@@ -1495,6 +1495,19 @@ static PyObject *
 array_array_extend_impl(arrayobject *self, PyTypeObject *cls, PyObject *bb)
 /*[clinic end generated code: output=e65eb7588f0bc266 input=8eb6817ec4d2cb62]*/
 {
+    switch (self->ob_descr->typecode[0]) {
+    case 'B':
+        if (PyBytes_CheckExact(bb) || PyByteArray_CheckExact(bb)) {
+            return array_array_frombytes((PyObject *)self, bb);
+        }
+        break;
+    case 'w':
+        if (PyUnicode_CheckExact(bb)) {
+            return array_array_fromunicode_impl(self, bb);
+        }
+        break;
+    }
+
     array_state *state = get_array_state_by_class(cls);
 
     if (array_do_extend(state, self, bb) == -1)

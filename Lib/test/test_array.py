@@ -1331,6 +1331,17 @@ class UnicodeTest(StringTest, unittest.TestCase):
     outside = str('\x33')
     minitemsize = 4
 
+    def test_extend_str(self):
+        class Subclass(str):
+            def __iter__(self):
+                return iter('x')
+
+        a = array.array('w')
+        a.extend('')
+        a.extend('a\x00\u0100\U00010000')
+        a.extend(Subclass('abc'))
+        self.assertEqual(a.tounicode(), 'a\x00\u0100\U00010000x')
+
     def test_unicode(self):
         self.assertRaises(TypeError, array.array, 'b', 'foo')
 
@@ -1526,6 +1537,17 @@ class ByteTest(SignedNumberTest, unittest.TestCase):
 class UnsignedByteTest(UnsignedNumberTest, unittest.TestCase):
     typecode = 'B'
     minitemsize = 1
+
+    def test_extend_bytes(self):
+        for cls in bytes, bytearray:
+            class Subclass(cls):
+                def __iter__(self):
+                    return iter([42])
+
+            a = array.array('B', [1])
+            a.extend(cls(b'\x00\xff'))
+            a.extend(Subclass(b'abc'))
+            self.assertEqual(a.tolist(), [1, 0, 255, 42])
 
 class ShortTest(SignedNumberTest, unittest.TestCase):
     typecode = 'h'
