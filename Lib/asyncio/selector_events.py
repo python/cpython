@@ -885,9 +885,18 @@ class _SelectorTransport(transports._FlowControlMixin,
     def __del__(self, _warn=warnings.warn):
         if self._sock is not None:
             _warn(f"unclosed transport {self!r}", ResourceWarning, source=self)
+            # The transport can be resurrected and the fd can be reused
+            # after the socket is closed, so mark the transport as closed.
+            self._closing = True
+            self._conn_lost += 1
+            self._loop._remove_reader(self._sock_fd)
+            self._loop._remove_writer(self._sock_fd)
+            self._sock_fd = -1
             self._sock.close()
+            self._sock = None
             if self._server is not None:
                 self._server._detach(self)
+                self._server = None
 
     def _fatal_error(self, exc, message='Fatal error on transport'):
         # Should be called from exception handler only.
