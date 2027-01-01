@@ -1,0 +1,2 @@
+Fix a crash when passing an instance of a :mod:`ctypes` type with non-native
+byte order to a foreign function.

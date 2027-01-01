@@ -2545,6 +2545,7 @@ PyCSimpleType_init(PyObject *self, PyObject *args, PyObject *kwds)
             return -1;
         }
         assert(sw_info);
+        sw_info->paramfunc = PyCSimpleType_paramfunc;
 #ifdef WORDS_BIGENDIAN
         if (PyObject_SetAttrString(self, "__ctype_le__", swapped) < 0 ||
             PyObject_SetAttrString(self, "__ctype_be__", self) < 0 ||
