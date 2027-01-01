@@ -218,6 +218,24 @@ class Test(unittest.TestCase, StructCheckMixin):
         self.assertIs(c_char.__ctype_le__, c_char)
         self.assertIs(c_char.__ctype_be__, c_char)
 
+    def test_subclass_swapped(self):
+        # gh-95384: Subclasses of swapped types were not swapped.
+        for typ, value in (c_ushort, 1), (c_int, -2), (c_double, 1.5):
+            for attr in "__ctype_be__", "__ctype_le__":
+                with self.subTest(typ=typ, attr=attr):
+                    base = getattr(typ, attr)
+                    class Sub(base):
+                        pass
+                    class SubSub(Sub):
+                        pass
+                    data = bytes(base(value))
+                    format = memoryview(base(value)).format
+                    for cls in Sub, SubSub:
+                        self.assertEqual(bytes(cls(value)), data)
+                        self.assertEqual(cls.from_buffer_copy(data).value, value)
+                        self.assertEqual(memoryview(cls(value)).format, format)
+                        self.assertIs(getattr(cls, attr), cls)
+
     def test_struct_fields_unsupported_byte_order(self):
 
         fields = [

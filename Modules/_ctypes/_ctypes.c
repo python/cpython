@@ -2452,10 +2452,25 @@ PyCSimpleType_init(PyObject *self, PyObject *args, PyObject *kwds)
     stginfo->size = fmt->pffi_type->size;
     stginfo->setfunc = fmt->setfunc;
     stginfo->getfunc = fmt->getfunc;
+    /* A subclass of a byte-swapped type is byte-swapped too.
+       The byte order does not matter for 1-byte types. */
+    int swapped = 0;
+    if (fmt->getfunc_swapped && fmt->setfunc_swapped && stginfo->size > 1) {
+        StgInfo *base_info;
+        if (PyStgInfo_FromType(st, (PyObject *)((PyTypeObject *)self)->tp_base,
+                               &base_info) < 0) {
+            goto error;
+        }
+        if (base_info && base_info->getfunc == fmt->getfunc_swapped) {
+            swapped = 1;
+            stginfo->setfunc = fmt->setfunc_swapped;
+            stginfo->getfunc = fmt->getfunc_swapped;
+        }
+    }
 #ifdef WORDS_BIGENDIAN
-    stginfo->format = _ctypes_alloc_format_string_for_type(proto_str, 1);
+    stginfo->format = _ctypes_alloc_format_string_for_type(proto_str, !swapped);
 #else
-    stginfo->format = _ctypes_alloc_format_string_for_type(proto_str, 0);
+    stginfo->format = _ctypes_alloc_format_string_for_type(proto_str, swapped);
 #endif
     if (stginfo->format == NULL) {
         Py_DECREF(proto);
@@ -2527,6 +2542,14 @@ PyCSimpleType_init(PyObject *self, PyObject *args, PyObject *kwds)
                 return -1;
             }
         }
+    }
+
+    if (swapped) {
+#ifdef WORDS_BIGENDIAN
+        return PyObject_SetAttrString(self, "__ctype_le__", self);
+#else
+        return PyObject_SetAttrString(self, "__ctype_be__", self);
+#endif
     }
 
     PyTypeObject *type = Py_TYPE(self);

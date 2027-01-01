@@ -1,0 +1,2 @@
+Fix subclasses of :mod:`ctypes` types with non-native byte order.
+They used the native byte order.
