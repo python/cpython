@@ -585,6 +585,12 @@ validate_pattern(pattern_ty p, int star_ok)
             asdl_expr_seq *keys = p->v.MatchMapping.keys;
             for (Py_ssize_t i = 0; i < asdl_seq_LEN(keys); i++) {
                 expr_ty key = asdl_seq_GET(keys, i);
+                if (!key) {
+                    PyErr_SetString(PyExc_ValueError,
+                                    "None disallowed in expression list");
+                    ret = 0;
+                    break;
+                }
                 if (key->kind == Constant_kind) {
                     PyObject *literal = key->v.Constant.value;
                     if (literal == Py_None || PyBool_Check(literal)) {
@@ -637,9 +643,18 @@ validate_pattern(pattern_ty p, int star_ok)
                 break;
             }
 
-            for (Py_ssize_t i = 0; i < asdl_seq_LEN(p->v.MatchClass.kwd_attrs); i++) {
-                PyObject *identifier = asdl_seq_GET(p->v.MatchClass.kwd_attrs, i);
-                if (!validate_name(identifier)) {
+            asdl_identifier_seq *kwd_attrs = p->v.MatchClass.kwd_attrs;
+
+            for (Py_ssize_t i = 0; i < asdl_seq_LEN(kwd_attrs); i++) {
+                identifier name = asdl_seq_GET(kwd_attrs, i);
+
+                if (!name) {
+                    PyErr_SetString(PyExc_ValueError,
+                                    "None disallowed in identifier list");
+                    ret = 0;
+                    break;
+                }
+                if (!validate_name(name)) {
                     ret = 0;
                     break;
                 }
@@ -889,6 +904,12 @@ validate_stmt(stmt_ty stmt)
         }
         for (Py_ssize_t i = 0; i < asdl_seq_LEN(stmt->v.Try.handlers); i++) {
             excepthandler_ty handler = asdl_seq_GET(stmt->v.Try.handlers, i);
+            if (!handler) {
+                PyErr_SetString(PyExc_ValueError,
+                                "None disallowed in exception handler list");
+                LEAVE_RECURSIVE();
+                return 0;
+            }
             VALIDATE_POSITIONS(handler);
             if ((handler->v.ExceptHandler.type &&
                  !validate_expr(handler->v.ExceptHandler.type, Load)) ||
@@ -917,6 +938,12 @@ validate_stmt(stmt_ty stmt)
         }
         for (Py_ssize_t i = 0; i < asdl_seq_LEN(stmt->v.TryStar.handlers); i++) {
             excepthandler_ty handler = asdl_seq_GET(stmt->v.TryStar.handlers, i);
+            if (!handler) {
+                PyErr_SetString(PyExc_ValueError,
+                                "None disallowed in exception handler list");
+                LEAVE_RECURSIVE();
+                return 0;
+            }
             if ((handler->v.ExceptHandler.type &&
                  !validate_expr(handler->v.ExceptHandler.type, Load)) ||
                 !validate_body(handler->v.ExceptHandler.body, "ExceptHandler"))
@@ -943,9 +970,32 @@ validate_stmt(stmt_ty stmt)
         break;
     case Global_kind:
         ret = validate_nonempty_seq(stmt->v.Global.names, "names", "Global");
+        if (ret == 0) {
+            break;
+        }
+        for (Py_ssize_t i = 0; i < asdl_seq_LEN(stmt->v.Global.names); i++) {
+            if (!asdl_seq_GET(stmt->v.Global.names, i)) {
+                PyErr_SetString(PyExc_ValueError,
+                                "None disallowed in identifier list");
+                ret = 0;
+                break;
+            }
+        }
         break;
     case Nonlocal_kind:
-        ret = validate_nonempty_seq(stmt->v.Nonlocal.names, "names", "Nonlocal");
+        ret = validate_nonempty_seq(stmt->v.Nonlocal.names,
+                                    "names", "Nonlocal");
+        if (ret == 0) {
+            break;
+        }
+        for (Py_ssize_t i = 0; i < asdl_seq_LEN(stmt->v.Nonlocal.names); i++) {
+            if (!asdl_seq_GET(stmt->v.Nonlocal.names, i)) {
+                PyErr_SetString(PyExc_ValueError,
+                                "None disallowed in identifier list");
+                ret = 0;
+                break;
+            }
+        }
         break;
     case Expr_kind:
         ret = validate_expr(stmt->v.Expr.value, Load);
@@ -1019,6 +1069,11 @@ validate_patterns(asdl_pattern_seq *patterns, int star_ok)
     assert(!PyErr_Occurred());
     for (Py_ssize_t i = 0; i < asdl_seq_LEN(patterns); i++) {
         pattern_ty pattern = asdl_seq_GET(patterns, i);
+        if (!pattern) {
+            PyErr_SetString(PyExc_ValueError,
+                            "None disallowed in pattern list");
+            return 0;
+        }
         if (!validate_pattern(pattern, star_ok)) {
             return 0;
         }
