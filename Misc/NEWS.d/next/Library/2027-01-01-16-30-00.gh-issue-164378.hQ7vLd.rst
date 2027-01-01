@@ -1,0 +1,3 @@
+The basic REPL no longer overwrites the history file if it failed to read it.
+Previously, if the :mod:`readline` module used libedit, the history written by
+the new REPL was lost.

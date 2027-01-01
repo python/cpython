@@ -934,8 +934,18 @@ def register_readline():
 
         try:
             readline_module.read_history_file(history)
-        except exceptions:
+        except FileNotFoundError:
             pass
+        except exceptions:
+            # Do not overwrite the history which we failed to read.  For
+            # example, libedit cannot read the file written by the new REPL.
+            # It also cannot read an empty file, but there is nothing to lose
+            # in that case.
+            try:
+                if os.path.getsize(history) > 0:
+                    return
+            except OSError:
+                return
 
         def write_history():
             try:
