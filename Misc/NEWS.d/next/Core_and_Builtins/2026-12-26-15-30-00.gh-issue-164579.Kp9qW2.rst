@@ -1,0 +1,5 @@
+Fix a crash on startup when Python is run with ``-X perf`` and
+built with a fortified ``memcpy()`` (for example, Alpine Linux's
+``fortify-headers``). The perf trampoline template markers are now declared as
+arrays of unknown size rather than as pointers, so the compiler no longer
+assumes they are 8 bytes.
