@@ -7,6 +7,7 @@ import socket
 import struct
 import sys
 import threading
+import time
 import warnings
 
 from . import AuthenticationError
@@ -27,6 +28,7 @@ __all__ = ['ensure_running', 'get_inherited_fds', 'connect_to_new_process',
 MAXFDS_TO_SEND = 256
 SIGNED_STRUCT = struct.Struct('q')     # large enough for pid_t
 _AUTHKEY_LEN = 32  # <= PIPEBUF so it fits a single write to an empty pipe.
+_EXIT_TIMEOUT = 1.0  # seconds that a process waits at exit for its server
 
 #
 # Forkserver class
@@ -40,6 +42,7 @@ class ForkServer(object):
         self._forkserver_alive_fd = None
         self._forkserver_pid = None
         self._inherited_fds = None
+        self._finalizer = None
         self._lock = threading.Lock()
         self._preload_modules = ['__main__']
         self._preload_on_error = 'ignore'
@@ -64,6 +67,50 @@ class ForkServer(object):
             os.unlink(self._forkserver_address)
         self._forkserver_address = None
         self._forkserver_authkey = None
+
+    def _stop_at_exit(self):
+        # gh-164613: Wait for the server, so that its resource usage and that
+        # of its children are added to the resource usage of this process.
+        with self._lock:
+            pid = self._forkserver_pid
+            if pid is None:
+                return
+            alive_fd = self._forkserver_alive_fd
+            self._forkserver_pid = None
+            self._forkserver_alive_fd = None
+            try:
+                os.close(alive_fd)
+            except OSError:
+                # The program closed it.
+                pass
+
+        # The lock is released here, because a signal handler that starts a
+        # process can run during the wait.  The server runs until every copy
+        # of the file descriptor is closed.  Another process can still hold
+        # one, so the wait has a limit.
+        deadline = time.monotonic() + _EXIT_TIMEOUT
+        try:
+            while os.waitpid(pid, os.WNOHANG)[0] == 0:
+                if time.monotonic() > deadline:
+                    break
+                time.sleep(0.001)
+        except ChildProcessError:
+            # The program reaped the server.
+            pass
+
+    def _after_fork_in_child(self):
+        # The server is not a child of this process.  Close the inherited
+        # file descriptor, so that the server can exit before this process.
+        self._lock._at_fork_reinit()
+        self._finalizer = None
+        self._forkserver_pid = None
+        if self._forkserver_alive_fd is not None:
+            alive_fd = self._forkserver_alive_fd
+            self._forkserver_alive_fd = None
+            try:
+                os.close(alive_fd)
+            except OSError:
+                pass
 
     def set_forkserver_preload(self, modules_names, *, on_error='ignore'):
         '''Set list of module names to try to load in forkserver process.
@@ -224,6 +271,13 @@ class ForkServer(object):
                 self._forkserver_address = address
                 self._forkserver_alive_fd = alive_w
                 self._forkserver_pid = pid
+                if (self._finalizer is None
+                    or not self._finalizer.still_active()):
+                    # The priority is lower than that of the temporary
+                    # directory (-100), so this runs last, after all children
+                    # are joined.
+                    self._finalizer = util.Finalize(
+                        None, self._stop_at_exit, exitpriority=-200)
 
 #
 #
@@ -451,6 +505,8 @@ def _serve_one(child_r, fds, unused_fds, handlers):
     (_forkserver._forkserver_alive_fd,
      resource_tracker._resource_tracker._fd,
      *_forkserver._inherited_fds) = fds
+    # A program that this process starts must not keep the server running.
+    os.set_inheritable(_forkserver._forkserver_alive_fd, False)
 
     # Run process object received over pipe
     parent_sentinel = os.dup(child_r)
@@ -491,3 +547,6 @@ ensure_running = _forkserver.ensure_running
 get_inherited_fds = _forkserver.get_inherited_fds
 connect_to_new_process = _forkserver.connect_to_new_process
 set_forkserver_preload = _forkserver.set_forkserver_preload
+
+if hasattr(os, 'register_at_fork'):
+    os.register_at_fork(after_in_child=_forkserver._after_fork_in_child)
