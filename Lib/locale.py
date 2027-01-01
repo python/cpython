@@ -282,7 +282,7 @@ def currency(val, symbol=True, grouping=False, international=False):
 
     # check for illegal values
     digits = conv[international and 'int_frac_digits' or 'frac_digits']
-    if digits == 127:
+    if digits == CHAR_MAX:
         raise ValueError("Currency formatting is not possible using "
                          "the 'C' locale.")
 
