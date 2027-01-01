@@ -261,6 +261,13 @@ PyAPI_FUNC(int) _PyTime_MonotonicWithInfo(
 // Export for '_datetime' shared extension.
 PyAPI_FUNC(int) _PyTime_localtime(time_t t, struct tm *tm);
 
+// Like _PyTime_localtime(), for callers that do not inspect tm_isdst.
+#ifdef MS_WINDOWS
+PyAPI_FUNC(int) _PyTime_localtime_no_dst(time_t t, struct tm *tm);
+#else
+#  define _PyTime_localtime_no_dst _PyTime_localtime
+#endif
+
 // Converts a timestamp to the Gregorian time, assuming UTC.
 // Return 0 on success, raise an exception and return -1 on error.
 // Export for '_datetime' shared extension.

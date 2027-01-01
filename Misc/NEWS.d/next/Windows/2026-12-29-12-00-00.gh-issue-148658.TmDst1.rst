@@ -1,0 +1,3 @@
+Fix the daylight saving time flag returned by :func:`time.localtime` for
+negative timestamps on Windows. This also corrects the time zone name
+returned by :meth:`datetime.datetime.astimezone` for standard time.

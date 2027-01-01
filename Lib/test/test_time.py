@@ -830,6 +830,74 @@ class TestStrftime4dyear(_TestStrftimeYear, _Test4dYear, unittest.TestCase):
 
 
 class TestPytime(unittest.TestCase):
+    @unittest.skipUnless(sys.platform == "win32", "Windows FILETIME conversion")
+    def test_negative_timestamp_dst(self):
+        import os
+        from datetime import datetime
+
+        if "TZ" in os.environ:
+            self.skipTest("TZ overrides the CRT time zone, not the Windows time zone")
+        for ts in (-1, -15897600):
+            with self.subTest(ts=ts):
+                local = time.localtime(ts)
+                # Do not compare against time.timezone/time.altzone: they
+                # describe the current CRT rule, while pre-1970 timestamps use
+                # historical Windows rules whose offsets may collide.
+                self.assertIn(local.tm_isdst, (0, 1))
+                dt = datetime.fromtimestamp(ts).astimezone()
+                # Compare names using the same formatting rules: time.tzname
+                # comes from the Windows API and can differ when TZ is set.
+                self.assertEqual(dt.tzname(), time.strftime("%Z", local))
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows FILETIME conversion")
+    def test_negative_timestamp_dst_tz_override(self):
+        import calendar
+        import json
+        import os
+        import subprocess
+
+        timestamps = [
+            calendar.timegm((1969, month, 15, 12, 0, 0))
+            for month in (1, 4, 7, 10)
+        ]
+        code = """
+import json, sys, time
+values = [int(arg) for arg in sys.argv[1:]]
+locals = []
+for value in values:
+    lt = time.localtime(value)
+    locals.append(list(lt[:6]) + [lt.tm_isdst])
+print(json.dumps({
+    "timezone": time.timezone,
+    "locals": locals,
+}))
+"""
+        args = [sys.executable, "-B", "-c", code]
+        args += [str(ts) for ts in timestamps]
+
+        env = os.environ.copy()
+        env.pop("TZ", None)
+        base = json.loads(subprocess.check_output(args, env=env, text=True))
+        for local in base["locals"]:
+            self.assertIn(local[-1], (0, 1))
+
+        # Make the CRT standard offset one hour behind the Windows standard
+        # offset, so the CRT daylight offset matches the Windows standard
+        # offset. A CRT-based tm_isdst fast path would then misclassify
+        # standard time as DST.
+        crt_std_east = -base["timezone"] - 3600
+        if crt_std_east % 60:
+            self.skipTest("use whole-minute time zone offsets")
+        west_minutes = -(crt_std_east // 60)
+        sign = "+" if west_minutes >= 0 else "-"
+        hours, minutes = divmod(abs(west_minutes), 60)
+        env["TZ"] = f"ABC{sign}{hours:02d}:{minutes:02d}DEF"
+        overridden = json.loads(
+            subprocess.check_output(args, env=env, text=True))
+        if overridden["timezone"] != west_minutes * 60:
+            self.skipTest("TZ override was not applied by the CRT")
+        self.assertEqual(overridden["locals"], base["locals"])
+
     @skip_if_buggy_ucrt_strfptime
     def test_localtime_timezone(self):
 
