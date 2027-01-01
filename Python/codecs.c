@@ -118,7 +118,7 @@ normalizestring(const char *string)
 
 /* Limit the cache size: a codec can have any number of spellings
    ("windows-1252", "windows--1252", ...). */
-#define SEARCH_CACHE_MAXSIZE 500
+#define SEARCH_CACHE_MAXSIZE 256
 
 /* Add an entry, evicting the oldest one if the cache is full. */
 static int

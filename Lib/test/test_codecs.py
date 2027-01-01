@@ -4448,7 +4448,7 @@ class CodecCacheTest(unittest.TestCase):
 
     @support.cpython_only
     def test_search_cache_bounded(self):
-        # The codec registry keeps the 500 most recently added names.
+        # The codec registry keeps the 256 most recently added names.
         searched = []
 
         def search_function(encoding):
@@ -4458,7 +4458,7 @@ class CodecCacheTest(unittest.TestCase):
         codecs.register(search_function)
         self.addCleanup(codecs.unregister, search_function)
 
-        names = [f'test.cache{i}' for i in range(501)]
+        names = [f'test.cache{i}' for i in range(257)]
         for name in names:
             codecs.lookup(name)
         self.assertEqual(searched, names)
