@@ -1596,11 +1596,10 @@ class BuiltinTest(ComplexesAreIdenticalMixin, unittest.TestCase):
         self.assertEqual(max(1, 2.0, 3), 3)
         self.assertEqual(max(1.0, 2, 3), 3)
 
-        with self.assertRaisesRegex(
-            TypeError,
-            'max expected at least 1 argument, got 0'
-        ):
-            max()
+        msg = r"max\(\) takes at least 1 positional argument \(0 given\)"
+        self.assertRaisesRegex(TypeError, msg, max)
+        self.assertRaisesRegex(TypeError, msg, max, key=int)
+        self.assertRaisesRegex(TypeError, msg, max, foo=1)
 
         self.assertRaises(TypeError, max, 42)
         with self.assertRaisesRegex(
@@ -1614,7 +1613,6 @@ class BuiltinTest(ComplexesAreIdenticalMixin, unittest.TestCase):
         self.assertRaises(ValueError, max, BadSeq())
 
         for stmt in (
-            "max(key=int)",                 # no args
             "max(default=None)",
             "max(1, 2, default=None)",      # require container for default
             "max(default=None, key=int)",
@@ -1659,11 +1657,10 @@ class BuiltinTest(ComplexesAreIdenticalMixin, unittest.TestCase):
         self.assertEqual(min(1, 2.0, 3), 1)
         self.assertEqual(min(1.0, 2, 3), 1.0)
 
-        with self.assertRaisesRegex(
-            TypeError,
-            'min expected at least 1 argument, got 0'
-        ):
-            min()
+        msg = r"min\(\) takes at least 1 positional argument \(0 given\)"
+        self.assertRaisesRegex(TypeError, msg, min)
+        self.assertRaisesRegex(TypeError, msg, min, key=int)
+        self.assertRaisesRegex(TypeError, msg, min, foo=1)
 
         self.assertRaises(TypeError, min, 42)
         with self.assertRaisesRegex(
@@ -1677,7 +1674,6 @@ class BuiltinTest(ComplexesAreIdenticalMixin, unittest.TestCase):
         self.assertRaises(ValueError, min, BadSeq())
 
         for stmt in (
-            "min(key=int)",                 # no args
             "min(default=None)",
             "min(1, 2, default=None)",      # require container for default
             "min(default=None, key=int)",
