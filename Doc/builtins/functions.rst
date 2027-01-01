@@ -2346,6 +2346,32 @@ are always available.  They are listed here in alphabetical order.
         >>> list(zip(range(3), ['fee', 'fi', 'fo', 'fum']))
         [(0, 'fee'), (1, 'fi'), (2, 'fo')]
 
+     :func:`zip` consumes its iterables from left to right.  When an iterable
+     is :term:`exhausted`, earlier iterables may have been advanced by one
+     item, while later iterables have not been advanced.  This is the default
+     behavior when ``strict=False``.  For example::
+
+        >>> a = list(range(3))
+        >>> b = iter(range(100))
+        >>> list(zip(a, b))
+        [(0, 0), (1, 1), (2, 2)]
+        >>> list(zip(a, b))
+        [(0, 3), (1, 4), (2, 5)]
+
+     Here, the longer iterable *b* comes second, so it is not advanced after
+     *a* is :term:`exhausted`.  If the longer iterable comes first, it is
+     advanced once before the shorter iterable is found to be
+     :term:`exhausted`::
+
+        >>> b = iter(range(100))
+        >>> list(zip(b, a))
+        [(0, 0), (1, 1), (2, 2)]
+        >>> list(zip(b, a))
+        [(4, 0), (5, 1), (6, 2)]
+
+     To avoid this extra consumption, put the shortest iterable first; doing so
+     is not required for correctness.
+
    * :func:`zip` is often used in cases where the iterables are assumed to be
      of equal length.  In such cases, it's recommended to use the ``strict=True``
      option. Its output is the same as regular :func:`zip`::
