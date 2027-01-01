@@ -102,9 +102,9 @@ def _unquotevalue(value):
     # Message.get_params() are both currently defined to return the tuple in
     # the face of RFC 2231 parameters.
     if isinstance(value, tuple):
-        return value[0], value[1], utils.unquote(value[2])
+        return value[0], value[1], utils._unquote_double_quotes(value[2])
     else:
-        return utils.unquote(value)
+        return utils._unquote_double_quotes(value)
 
 
 def _decode_uu(encoded):
@@ -870,7 +870,7 @@ class Message:
         parameter, and it is unquoted.
         """
         missing = object()
-        boundary = self.get_param('boundary', missing)
+        boundary = self.get_param('boundary', missing, unquote=False)
         if boundary is missing:
             return failobj
         # RFC 2046 says that boundaries may begin but not end in w/s
