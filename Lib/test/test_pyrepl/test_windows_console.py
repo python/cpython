@@ -86,16 +86,6 @@ class WindowsConsoleTests(TestCase):
     def handle_events_height_3(self, events):
         return self.handle_events(events, height=3)
 
-    def test_scroll(self):
-        console = WindowsConsole()
-        with (patch.object(wc._winapi, "_pyrepl_scroll") as scroll,
-              patch.object(console, "getheightwidth", return_value=(25, 80)) as size):
-            console._scroll(2, 99)
-            scroll.assert_called_once_with(wc.OutHandle, 0, 2, 79, 99)
-            console._scroll(3, 20, left=4, right=40)
-            scroll.assert_called_with(wc.OutHandle, 4, 3, 40, 20)
-            size.assert_called_once_with()
-
     def test_no_newline(self):
         code = "1"
         events = code_to_events(code)

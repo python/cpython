@@ -1,2 +1,0 @@
-On Windows, the interactive shell now uses a native helper to scroll the
-console screen buffer instead of calling the Windows API through :mod:`ctypes`.
