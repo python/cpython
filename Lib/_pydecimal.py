@@ -4108,7 +4108,8 @@ class Context(object):
         if unexpected:
             raise TypeError(f'__replace__() got an unexpected keyword '
                             f'argument {min(unexpected)!r}')
-        nc = self.copy()
+        nc = type(self)()
+        nc.__dict__.update(self.copy().__dict__)
         for name, value in changes.items():
             if name in ('flags', 'traps') and isinstance(value, list):
                 # As in the constructor, accept a list of signals.

@@ -1750,10 +1750,20 @@ _decimal_Context___replace___impl(PyObject *self, PyTypeObject *cls,
 {
     decimal_state *state = PyType_GetModuleState(cls);
 
-    PyObject *result = context_copy(state, self);
+    PyObject *result = PyObject_CallNoArgs((PyObject *)Py_TYPE(self));
     if (result == NULL) {
         return NULL;
     }
+    if (!PyDecContext_Check(state, result)) {
+        PyErr_Format(PyExc_TypeError,
+                     "expect %N type, but %T() returned '%T' object",
+                     state->PyDecContext_Type, self, result);
+        Py_DECREF(result);
+        return NULL;
+    }
+    *CTX(result) = *CTX(self);
+    CTX(result)->newtrap = 0;
+    CtxCaps(result) = CtxCaps(self);
     if (context_setattrs(result, prec, rounding, emin, emax, capitals,
                          clamp, status, traps) < 0)
     {

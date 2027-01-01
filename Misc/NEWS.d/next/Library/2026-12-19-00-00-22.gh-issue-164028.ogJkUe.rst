@@ -1,0 +1,3 @@
+Fix :func:`copy.replace` returning a plain :class:`decimal.Context` for an
+instance of a :class:`!decimal.Context` subclass, a bug introduced in
+:gh:`155041`.
