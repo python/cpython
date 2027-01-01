@@ -1400,6 +1400,12 @@ mimetypes
   still returns ``.vcf`` for the legacy ``text/x-vcard`` type.
   (Contributed by Charlie Lin in :gh:`146344`.)
 
+shelve
+------
+
+* Add suport for custom mode in :func:`shelve.open`.
+  (Contributed by Guilherme Crocetti in :gh:`113093`.)
+
 shutil
 ------
 
