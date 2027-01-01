@@ -2746,10 +2746,11 @@ in the format string will be pulled from the default value.
    Use separators to ensure the input is parsed as intended.
 
 .. note::
-   When used to parse partial dates lacking a year, :meth:`.datetime.strptime`
-   and :meth:`.date.strptime` raise :exc:`ValueError` if the format contains
-   ``%d``, because the default year of 1900 is *not* a leap year and February 29
-   could not be parsed.  Always add a default leap year to partial date strings
+   :meth:`.datetime.strptime` and :meth:`.date.strptime` raise
+   :exc:`ValueError` if the format contains ``%d`` without a year, because
+   the default year of 1900 is *not* a leap year and February 29 cannot be
+   parsed. ``%e`` without a year is deprecated and raises :exc:`ValueError`
+   for February 29. Always add a default leap year to partial date strings
    before parsing.
 
 .. note::
@@ -2758,21 +2759,6 @@ in the format string will be pulled from the default value.
    every directive must still match the input, but only the value of the
    last one is used. For example, parsing ``200099`` with ``%Y%y`` gives
    the year 1999. Repeating the same directive, like ``%Y%Y``, raises an error.
-
-.. testsetup::
-
-    # doctest seems to turn the warning into an error which makes it
-    # show up and require matching and prevents the actual interesting
-    # exception from being raised.
-    # Manually apply the catch_warnings context manager
-    import warnings
-    catch_warnings = warnings.catch_warnings()
-    catch_warnings.__enter__()
-    warnings.simplefilter("ignore")
-
-.. testcleanup::
-
-    catch_warnings.__exit__()
 
 .. doctest::
 
@@ -2922,9 +2908,9 @@ Notes:
 (10)
    When parsing a month and day using :meth:`~.datetime.strptime`, always
    include a year in the format.  If the value you need to parse lacks a year,
-   append an explicit dummy leap year.  Otherwise your code will raise an
-   exception when it encounters leap day because the default year used by the
-   parser (1900) is not a leap year.  Users run into that bug every leap year.
+   append an explicit dummy leap year.  Otherwise ``%d`` raises
+   :exc:`ValueError`, and so does ``%e`` when the date is February 29, because
+   the default year used by the parser (1900) is not a leap year.
 
    .. doctest::
 
