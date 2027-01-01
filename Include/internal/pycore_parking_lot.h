@@ -62,6 +62,13 @@ _PyParkingLot_Park(const void *address, const void *expected,
                    size_t address_size, PyTime_t timeout_ns,
                    void *park_arg, int detach);
 
+// Like _PyParkingLot_Park(), but if `front` is true, the thread is queued
+// ahead of the threads already waiting on `address`.
+extern int
+_PyParkingLot_ParkEx(const void *address, const void *expected,
+                     size_t address_size, PyTime_t timeout_ns,
+                     void *park_arg, int detach, int front);
+
 // Callback for _PyParkingLot_Unpark:
 //
 // `arg` is the data of the same name provided to the _PyParkingLot_Unpark()
@@ -84,6 +91,20 @@ typedef void _Py_unpark_fn_t(void *arg, void *park_arg, int has_more_waiters);
 //  _PyParkingLot_Unpark(address, &callback, arg);
 PyAPI_FUNC(void)
 _PyParkingLot_Unpark(const void *address, _Py_unpark_fn_t *fn, void *arg);
+
+// Callback for _PyParkingLot_UnparkIf. The arguments are the same as for
+// _Py_unpark_fn_t, except that `has_more_waiters` is about the waiters left
+// if this one is unparked. Returns 1 to unpark the waiter and 0 to leave it
+// parked. The return value is ignored if `park_arg` is NULL.
+typedef int _Py_unpark_if_fn_t(void *arg, void *park_arg,
+                               int has_more_waiters);
+
+// Like _PyParkingLot_Unpark(), but fn() is called with the first waiting
+// thread still parked, and it is only unparked if fn() returns 1. fn() is
+// called with the bucket lock held.
+extern void
+_PyParkingLot_UnparkIf(const void *address, _Py_unpark_if_fn_t *fn,
+                       void *arg);
 
 // Unparks all threads waiting on `address`.
 PyAPI_FUNC(void) _PyParkingLot_UnparkAll(const void *address);
