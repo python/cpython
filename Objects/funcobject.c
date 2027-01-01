@@ -72,7 +72,7 @@ handle_func_event(PyFunction_WatchEvent event, PyFunctionObject *func,
             // so we want to minimize dependency invalidation there.
             _Py_Executors_InvalidateDependency(interp, func, 1);
 #endif
-            RARE_EVENT_INTERP_INC(interp, func_modification);
+            RARE_EVENT_STAT_INC(func_modification);
             break;
         default:
             break;

@@ -301,18 +301,18 @@ static inline PyDictUnicodeEntry* DK_UNICODE_ENTRIES(PyDictKeysObject *dk) {
 
 #define DK_IS_UNICODE(dk) ((dk)->dk_kind != DICT_KEYS_GENERAL)
 
-#define DICT_VERSION_INCREMENT (1 << (DICT_MAX_WATCHERS + DICT_WATCHED_MUTATION_BITS))
 #define DICT_WATCHER_MASK ((1 << DICT_MAX_WATCHERS) - 1)
-#define DICT_WATCHER_AND_MODIFICATION_MASK ((1 << (DICT_MAX_WATCHERS + DICT_WATCHED_MUTATION_BITS)) - 1)
 #define DICT_UNIQUE_ID_SHIFT (32)
 #define DICT_UNIQUE_ID_MAX ((UINT64_C(1) << (64 - DICT_UNIQUE_ID_SHIFT)) - 1)
 
-/* The first three dict watcher IDs are reserved for CPython,
- * so we don't need to check that they haven't been used */
-#define BUILTINS_WATCHER_ID     0
-#define GLOBALS_WATCHER_ID      1
-#define MODULE_WATCHER_ID       2
-#define FIRST_AVAILABLE_WATCHER 3
+/* Reserve the first dict watcher IDs for CPython. */
+#define MODULE_WATCHER_ID       0
+#ifdef Py_STATS
+#  define BUILTINS_WATCHER_ID     1
+#  define FIRST_AVAILABLE_WATCHER 2
+#else
+#  define FIRST_AVAILABLE_WATCHER 1
+#endif
 
 
 PyAPI_FUNC(void)

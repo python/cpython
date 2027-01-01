@@ -261,8 +261,6 @@ bloom_filter_may_contain(const _PyBloomFilter *bloom, const _PyBloomFilter *hash
     return true;
 }
 
-#define _Py_MAX_ALLOWED_BUILTINS_MODIFICATIONS 3
-
 #ifdef _Py_TIER2
 PyAPI_FUNC(void) _Py_Executors_InvalidateDependency(PyInterpreterState *interp, void *obj, int is_invalidation);
 PyAPI_FUNC(void) _Py_Executors_InvalidateAll(PyInterpreterState *interp, int is_invalidation);

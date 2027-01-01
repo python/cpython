@@ -91,23 +91,6 @@ PyAPI_FUNC(PyObject*) _Py_GetSpecializationStats(void);
 #define FT_STAT_WORLD_STOP_INC()
 #endif  // !Py_STATS
 
-
-#define RARE_EVENT_INTERP_INC(interp, name) \
-    do { \
-        /* saturating add */ \
-        uint8_t val = FT_ATOMIC_LOAD_UINT8_RELAXED(interp->rare_events.name); \
-        if (val < UINT8_MAX) { \
-            FT_ATOMIC_STORE_UINT8(interp->rare_events.name, val + 1); \
-        } \
-        RARE_EVENT_STAT_INC(name); \
-    } while (0); \
-
-#define RARE_EVENT_INC(name) \
-    do { \
-        PyInterpreterState *interp = PyInterpreterState_Get(); \
-        RARE_EVENT_INTERP_INC(interp, name); \
-    } while (0); \
-
 PyStatus _PyStats_InterpInit(PyInterpreterState *);
 bool _PyStats_ThreadInit(PyInterpreterState *, _PyThreadStateImpl *);
 void _PyStats_ThreadFini(_PyThreadStateImpl *);
