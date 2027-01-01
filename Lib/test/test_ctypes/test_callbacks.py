@@ -11,7 +11,7 @@ from ctypes import (CDLL, cdll, Structure, Union, CFUNCTYPE,
                     c_byte, c_ubyte, c_char, c_char_p,
                     c_short, c_ushort, c_int, c_uint,
                     c_long, c_longlong, c_ulonglong, c_ulong,
-                    c_float, c_double, c_longdouble, py_object)
+                    c_float, c_double, c_longdouble, c_void_p, py_object)
 from ctypes.util import find_library, struct, wrap_dll_function
 from test import support
 from test.support import import_helper
@@ -584,14 +584,98 @@ class SampleCallbacksTestCase(unittest.TestCase):
         proto = CFUNCTYPE(c_int)
         ctypes_func = proto(func)
         with support.catch_unraisable_exception() as cm:
-            # don't test the result since it is an uninitialized value
-            result = ctypes_func()
+            self.assertEqual(ctypes_func(), 0)
 
             self.assertIsInstance(cm.unraisable.exc_value, TypeError)
             self.assertEqual(cm.unraisable.err_msg,
                              f"Exception ignored while converting result "
                              f"of ctypes callback function {func!r}")
             self.assertIsNone(cm.unraisable.object)
+
+    def test_error_result(self):
+        # gh-165302: The result was uninitialized if the callback failed.
+        class S(Structure):
+            _fields_ = [('a', c_longlong * 5)]
+
+        def fail():
+            raise ZeroDivisionError
+
+        for restype in (c_byte, c_ubyte, c_short, c_ushort, c_int, c_uint,
+                        c_long, c_ulong, c_longlong, c_ulonglong,
+                        c_float, c_double, c_longdouble,
+                        c_char_p, c_void_p, S):
+            with self.subTest(restype=restype):
+                func = CFUNCTYPE(restype)(fail)
+                # The result of the previous call could be left in memory.
+                func2 = CFUNCTYPE(c_longlong)(lambda: -1)
+                for _ in range(3):
+                    func2()
+                    with support.catch_unraisable_exception() as cm:
+                        result = func()
+                        self.assertIsInstance(cm.unraisable.exc_value,
+                                              ZeroDivisionError)
+                    if restype is S:
+                        self.assertEqual(result.a[:], [0] * 5)
+                    else:
+                        self.assertEqual(result, restype().value)
+
+    def test_return_simple_instance(self):
+        # gh-71020: Callbacks can return instances of the result type.
+        def check(restype, value, expected):
+            with self.subTest(restype=restype, value=value):
+                func = CFUNCTYPE(restype)(lambda: value)
+                result = func()
+                if isinstance(result, restype):
+                    result = result.value
+                self.assertEqual(result, expected)
+
+        for typ, x in [(c_byte, -5), (c_ubyte, 200), (c_short, -5),
+                       (c_ushort, 50000), (c_int, -5), (c_uint, 2**32-5),
+                       (c_longlong, -5), (c_ulonglong, 2**64-5),
+                       (c_float, 1.5), (c_double, 1.5), (c_longdouble, 1.5),
+                       (c_char, b'x'), (c_void_p, 12345)]:
+            class Sub(typ):
+                pass
+            check(typ, typ(x), x)
+            check(typ, Sub(x), x)
+            check(Sub, Sub(x), x)
+            check(Sub, x, x)
+
+        s = b'abc'
+        check(c_char_p, c_char_p(s), s)
+
+    def test_return_simple_instance_identity(self):
+        class Sub(c_int):
+            pass
+        func = CFUNCTYPE(Sub, Sub)(lambda x: x)
+        self.assertEqual(func(Sub(-5)).value, -5)
+
+    def test_return_simple_instance_widened(self):
+        dll = CDLL(_ctypes_test.__file__)
+        CALLBACK = CFUNCTYPE(c_int)
+        func = dll._testfunc_callback_int_to_longlong
+        func.argtypes = [CALLBACK]
+        func.restype = c_longlong
+        self.assertEqual(func(CALLBACK(lambda: c_int(-1))), -1)
+
+    def test_return_wrong_simple_instance(self):
+        class Other(c_longlong):
+            _type_ = 'b'
+        class Sub(c_longlong):
+            pass
+        for restype, value in [(c_longlong, c_byte(1)),
+                               (c_longlong, c_double(1)),
+                               (c_longlong, Other(1)),
+                               (Sub, c_longlong(1))]:
+            with self.subTest(restype=restype, value=value):
+                func = CFUNCTYPE(restype)(lambda: value)
+                with support.catch_unraisable_exception() as cm:
+                    func()
+                    self.assertIsInstance(cm.unraisable.exc_value, TypeError)
+
+    def test_return_py_object(self):
+        x = py_object([1])
+        self.assertIs(CFUNCTYPE(py_object)(lambda: x)(), x)
 
     def test_narrow_int_return_widened(self):
         # gh-156933: Narrow integers were not widened on s390x

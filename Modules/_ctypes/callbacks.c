@@ -109,6 +109,28 @@ is_narrow_int_ffi_type(int type)
     }
 }
 
+/* Return 1 if the callback result is an instance of the simple result type
+   (or of its subclass) which can be copied by value, 0 if it should be
+   converted by setfunc, and -1 on error. */
+static int
+is_simple_result(ctypes_state *st, PyObject *result,
+                 PyObject *restype_obj, SETFUNC setfunc)
+{
+    if (setfunc == _ctypes_get_fielddesc("O")->setfunc) {
+        /* A py_object instance is itself a valid result. */
+        return 0;
+    }
+    if (!PyObject_TypeCheck(result, (PyTypeObject *)restype_obj)) {
+        return 0;
+    }
+    StgInfo *info;
+    if (PyStgInfo_FromObject(st, result, &info) < 0) {
+        return -1;
+    }
+    /* A subclass can have different _type_. */
+    return info != NULL && info->setfunc == setfunc;
+}
+
 /******************************************************************************
  *
  * Call the python object with all arguments
@@ -130,6 +152,15 @@ static void _CallPythonObject(ctypes_state *st,
     Py_ssize_t i = 0, j = 0, nargs = 0;
     PyObject *error_object = NULL;
     int *space;
+    /* libffi's closure contract requires integral results narrower
+       than ffi_arg to fill a whole register. */
+    int narrow = restype->size < sizeof(ffi_arg) &&
+                 is_narrow_int_ffi_type(restype->type);
+
+    if (restype != &ffi_type_void) {
+        /* The result is zero if an error occurs. */
+        memset(mem, 0, narrow ? sizeof(ffi_arg) : restype->size);
+    }
 
     assert(PyTuple_Check(converters));
     nargs = PyTuple_GET_SIZE(converters);
@@ -241,8 +272,7 @@ static void _CallPythonObject(ctypes_state *st,
 
     if (restype != &ffi_type_void && result) {
 
-        /* libffi's closure contract requires integral results narrower
-           than ffi_arg to fill a whole register, sign-extended if signed;
+        /* Narrow integral results must be sign-extended if signed;
            setfunc() only writes restype->size bytes. Structs and unions
            are never narrow integers, so they always write to mem directly. */
         union {
@@ -254,8 +284,6 @@ static void _CallPythonObject(ctypes_state *st,
             int32_t s32;
             uint32_t u32;
         } narrow_res = {0};
-        int narrow = restype->size < sizeof(ffi_arg) &&
-                     is_narrow_int_ffi_type(restype->type);
         void *resmem = narrow ? (void *)&narrow_res : mem;
 
         if (setfunc == NULL) {
@@ -297,7 +325,18 @@ static void _CallPythonObject(ctypes_state *st,
                be the result.  EXCEPT when restype is py_object - Python
                itself knows how to manage the refcount of these objects.
             */
-            PyObject *keep = setfunc(resmem, result, restype->size);
+            PyObject *keep = NULL;
+            int simple = is_simple_result(st, result, restype_obj, setfunc);
+            if (simple > 0) {
+                CDataObject *cd = (CDataObject *)result;
+                Py_BEGIN_CRITICAL_SECTION(cd);
+                memcpy(resmem, cd->b_ptr, restype->size);
+                Py_END_CRITICAL_SECTION();
+                keep = Py_None;
+            }
+            else if (simple == 0) {
+                keep = setfunc(resmem, result, restype->size);
+            }
 
             if (narrow && keep != NULL) {
                 ffi_arg widened;
