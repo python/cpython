@@ -511,44 +511,48 @@ class ModifiedInterpreter(InteractiveInterpreter):
         if self.restarting:
             return self.rpcclt
         self.restarting = True
-        # close only the subprocess debugger
-        debug = self.getdebugger()
-        if debug:
-            try:
-                # Only close subprocess debugger, don't unregister gui_adap!
-                debugger_r.close_subprocess_debugger(self.rpcclt)
-            except:
-                pass
-        # Kill subprocess, spawn a new one, accept connection.
-        self.rpcclt.close()
-        self.terminate_subprocess()
-        console = self.tkconsole
-        console.executing = False
-        self.spawn_subprocess()
         try:
-            self.rpcclt.accept()
-        except TimeoutError:
-            self.display_no_subprocess_error()
-            return None
-        self.transfer_path(with_cwd=with_cwd)
-        console.stop_readline()
-        # annotate restart in shell window and mark it
-        console.text.delete("iomark", "end-1c")
-        console.write('\n')
-        console.write(restart_line(console.width, filename))
-        console.text.mark_set("restart", "end-1c")
-        console.text.mark_gravity("restart", "left")
-        if not filename:
-            console.showprompt()
-        # restart subprocess debugger
-        if debug:
-            # Restarted debugger connects to current instance of debug GUI
-            debugger_r.restart_subprocess_debugger(self.rpcclt)
-            # reload remote debugger breakpoints for all PyShellEditWindows
-            debug.load_breakpoints()
-        self.compile.compiler.flags = self.original_compiler_flags
-        self.restarting = False
-        return self.rpcclt
+            # close only the subprocess debugger
+            debug = self.getdebugger()
+            if debug:
+                try:
+                    # Only close subprocess debugger, don't unregister
+                    # gui_adap!
+                    debugger_r.close_subprocess_debugger(self.rpcclt)
+                except:
+                    pass
+            # Kill subprocess, spawn a new one, accept connection.
+            self.rpcclt.close()
+            self.terminate_subprocess()
+            console = self.tkconsole
+            console.executing = False
+            self.spawn_subprocess()
+            try:
+                self.rpcclt.accept()
+            except TimeoutError:
+                self.terminate_subprocess()
+                self.display_no_subprocess_error()
+                return None
+            self.transfer_path(with_cwd=with_cwd)
+            console.stop_readline()
+            # annotate restart in shell window and mark it
+            console.text.delete("iomark", "end-1c")
+            console.write('\n')
+            console.write(restart_line(console.width, filename))
+            console.text.mark_set("restart", "end-1c")
+            console.text.mark_gravity("restart", "left")
+            if not filename:
+                console.showprompt()
+            # restart subprocess debugger
+            if debug:
+                # Restarted debugger connects to current instance of debug GUI
+                debugger_r.restart_subprocess_debugger(self.rpcclt)
+                # reload remote debugger breakpoints for all PyShellEditWindows
+                debug.load_breakpoints()
+            self.compile.compiler.flags = self.original_compiler_flags
+            return self.rpcclt
+        finally:
+            self.restarting = False
 
     def __request_interrupt(self):
         self.rpcclt.remotecall("exec", "interrupt_the_server", (), {})

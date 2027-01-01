@@ -59,6 +59,21 @@ class FunctionTest(unittest.TestCase):
         self.assertEqual(args[-1], '1234')
 
 
+class ModifiedInterpreterTest(unittest.TestCase):
+
+    def test_restart_timeout_allows_retry(self):
+        # gh-164572: a failed restart must not leave the interpreter stuck.
+        interp = mock.Mock()
+        interp.restarting = False
+        interp.getdebugger.return_value = None
+        interp.rpcclt.accept.side_effect = TimeoutError
+        result = pyshell.ModifiedInterpreter.restart_subprocess(interp)
+        self.assertIsNone(result)
+        self.assertFalse(interp.restarting)
+        interp.display_no_subprocess_error.assert_called_once_with()
+        self.assertEqual(interp.terminate_subprocess.call_count, 2)
+
+
 class PyShellFileListTest(unittest.TestCase):
 
     @classmethod
