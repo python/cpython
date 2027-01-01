@@ -1,0 +1,4 @@
+:mod:`hashlib`: the deprecated *string* keyword parameter of hash object
+constructors is no longer part of their signature, so that calls built with
+:meth:`inspect.BoundArguments.apply_defaults` are valid.
+Patch by Bénédikt Tran.
