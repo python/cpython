@@ -370,6 +370,38 @@ class TestAsyncCase(unittest.TestCase):
             test.debug()
         self.assertEqual(events, ['test', 'asyncTearDown'])
 
+    def test_tear_down_with_subtest_and_failfast(self):
+        # An earlier failure or skip should not stop tearDown() after
+        # a successful subtest.
+        class Test(unittest.IsolatedAsyncioTestCase):
+            async def asyncSetUp(self):
+                if fail_in == 'asyncSetUp':
+                    raise exc
+
+            async def test_func(self):
+                pass
+
+            async def asyncTearDown(self):
+                if fail_in == 'asyncTearDown':
+                    raise exc
+
+            def tearDown(self):
+                with self.subTest():
+                    events.append('subtest')
+                events.append('tearDown')
+
+        for fail_in in 'asyncSetUp', 'asyncTearDown':
+            for exc in MyException('error'), unittest.SkipTest('reason'):
+                with self.subTest(fail_in=fail_in, exc=exc):
+                    events = []
+                    result = unittest.TestResult()
+                    result.failfast = True
+                    Test("test_func").run(result)
+                    self.assertEqual(events, ['subtest', 'tearDown'])
+                    is_skip = isinstance(exc, unittest.SkipTest)
+                    self.assertEqual(len(result.skipped), int(is_skip))
+                    self.assertEqual(len(result.errors), int(not is_skip))
+
     @force_not_colorized
     def test_exception_in_tear_clean_up(self):
         class Test(unittest.IsolatedAsyncioTestCase):
