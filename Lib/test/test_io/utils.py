@@ -4,7 +4,6 @@ import time
 import unittest
 
 import io  # C implementation of io
-import _pyio as pyio # Python implementation of io
 
 
 try:
@@ -85,9 +84,6 @@ class MockRawIOWithoutRead:
 class CMockRawIOWithoutRead(MockRawIOWithoutRead, io.RawIOBase):
     pass
 
-class PyMockRawIOWithoutRead(MockRawIOWithoutRead, pyio.RawIOBase):
-    pass
-
 
 class MockRawIO(MockRawIOWithoutRead):
 
@@ -100,9 +96,6 @@ class MockRawIO(MockRawIOWithoutRead):
             return b""
 
 class CMockRawIO(MockRawIO, io.RawIOBase):
-    pass
-
-class PyMockRawIO(MockRawIO, pyio.RawIOBase):
     pass
 
 
@@ -126,9 +119,6 @@ class MisbehavedRawIO(MockRawIO):
 class CMisbehavedRawIO(MisbehavedRawIO, io.RawIOBase):
     pass
 
-class PyMisbehavedRawIO(MisbehavedRawIO, pyio.RawIOBase):
-    pass
-
 
 class SlowFlushRawIO(MockRawIO):
     def __init__(self):
@@ -142,9 +132,6 @@ class SlowFlushRawIO(MockRawIO):
 class CSlowFlushRawIO(SlowFlushRawIO, io.RawIOBase):
     pass
 
-class PySlowFlushRawIO(SlowFlushRawIO, pyio.RawIOBase):
-    pass
-
 
 class CloseFailureIO(MockRawIO):
     closed = 0
@@ -155,9 +142,6 @@ class CloseFailureIO(MockRawIO):
             raise OSError
 
 class CCloseFailureIO(CloseFailureIO, io.RawIOBase):
-    pass
-
-class PyCloseFailureIO(CloseFailureIO, pyio.RawIOBase):
     pass
 
 
@@ -180,9 +164,6 @@ class MockFileIO:
 class CMockFileIO(MockFileIO, io.BytesIO):
     pass
 
-class PyMockFileIO(MockFileIO, pyio.BytesIO):
-    pass
-
 
 class MockUnseekableIO:
     def seekable(self):
@@ -200,9 +181,6 @@ class MockUnseekableIO:
 class CMockUnseekableIO(MockUnseekableIO, io.BytesIO):
     UnsupportedOperation = io.UnsupportedOperation
 
-class PyMockUnseekableIO(MockUnseekableIO, pyio.BytesIO):
-    UnsupportedOperation = pyio.UnsupportedOperation
-
 
 class MockCharPseudoDevFileIO(MockFileIO):
     # GH-95782
@@ -219,9 +197,6 @@ class MockCharPseudoDevFileIO(MockFileIO):
         return 0
 
 class CMockCharPseudoDevFileIO(MockCharPseudoDevFileIO, io.BytesIO):
-    pass
-
-class PyMockCharPseudoDevFileIO(MockCharPseudoDevFileIO, pyio.BytesIO):
     pass
 
 
@@ -276,14 +251,9 @@ class MockNonBlockWriterIO:
 class CMockNonBlockWriterIO(MockNonBlockWriterIO, io.RawIOBase):
     BlockingIOError = io.BlockingIOError
 
-class PyMockNonBlockWriterIO(MockNonBlockWriterIO, pyio.RawIOBase):
-    BlockingIOError = pyio.BlockingIOError
 
-
-# Build classes which point to all the right mocks per io implementation
 class CTestCase(unittest.TestCase):
     io = io
-    is_C = True
 
     MockRawIO = CMockRawIO
     MisbehavedRawIO = CMisbehavedRawIO
@@ -298,22 +268,3 @@ class CTestCase(unittest.TestCase):
     # Use the class as a proxy to the io module members.
     def __getattr__(self, name):
         return getattr(io, name)
-
-
-class PyTestCase(unittest.TestCase):
-    io = pyio
-    is_C = False
-
-    MockRawIO = PyMockRawIO
-    MisbehavedRawIO = PyMisbehavedRawIO
-    MockFileIO = PyMockFileIO
-    CloseFailureIO = PyCloseFailureIO
-    MockNonBlockWriterIO = PyMockNonBlockWriterIO
-    MockUnseekableIO = PyMockUnseekableIO
-    MockRawIOWithoutRead = PyMockRawIOWithoutRead
-    SlowFlushRawIO = PySlowFlushRawIO
-    MockCharPseudoDevFileIO = PyMockCharPseudoDevFileIO
-
-    # Use the class as a proxy to the _pyio module members.
-    def __getattr__(self, name):
-        return getattr(pyio, name)

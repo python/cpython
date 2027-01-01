@@ -35,7 +35,8 @@ There are some tools that must be available to successfully build.
 1. C compiler
 2. `make`
 3. WASI SDK
-4. Wasmtime (or some other WASI runtime configured via `--host-runner`)
+4. Wasmtime 51 or newer (or some other WASI runtime configured via
+   `--host-runner`)
 
 The default runner requires Wasmtime be on `PATH`.
 
@@ -132,7 +133,7 @@ python3 Platforms/WASI build --quiet --logdir cross-build/logs
 ```
 
 
-### Packaging
+### Releasing
 
 The `package` command is used to gather all the files necessary to make a
 release and place them in an archive:
@@ -157,6 +158,16 @@ Both `package` and `gather` require a completed build and delete the entire
 existing `dist/` directory before gathering files.
 
 There is no command just to archive the gathered files.
+
+To do a release build from `build` to `package`, you can use the `release`
+command:
+
+```shell
+python3 Platforms/WASI release
+```
+
+Any release-specific build flags will be set via `release`. It will also run
+`clean`.
 
 
 ### Paths
@@ -189,7 +200,47 @@ python3 Platforms/WASI clean
 
 ### Testing
 
-To find out where the WASI build directory is, you can run:
+After building, you can run the CI tests with:
+
+```shell
+python3 Platforms/WASI test
+```
+
+The mutually exclusive CI flags to select which tests to run:
+
+- `--fast-ci` (the default): `make test`
+- `--slow-ci`: `make buildbottest`
+
+The `--target` flag selects the files to test:
+
+- `build` (the default): the WASI build in `cross-build/`.
+- `dist`: the distribution files gathered in `dist/`.
+- `archive`: the contents of the release archive, unpacked into `dist/`.
+
+To thoroughly test the contents of the release archive, use:
+
+```shell
+python3 Platforms/WASI test --slow-ci --target archive
+```
+
+This requires an archive created by `package` or `release`. It deletes the
+selected versioned distribution directory inside `dist/`, then restores it
+from the matching `.tar.xz` archive before running the tests.
+The archive and other distributions in `dist/` are left untouched.
+
+Any trailing `NAME=value` arguments after `--` are passed to `make` as variable
+assignments, e.g. to pass extra arguments to the test runner:
+
+```shell
+python3 Platforms/WASI test --slow-ci -- "EXTRATESTOPTS=-u-cpu -j2" TESTTIMEOUT=1200
+```
+
+For the `dist` and `archive` targets, `TESTPYTHON`, `TESTOPTS`, and
+`TESTRUNNER` are used to select the interpreter to test, so they cannot be set;
+use `EXTRATESTOPTS` and `TESTPYTHONOPTS` instead.
+
+You can also run tests more directly. To find out where the WASI build directory
+is, you can run:
 
 ```shell
 python3 Platforms/WASI path
@@ -279,10 +330,16 @@ posix.uname_result(
 
 ### C code
 
-WASI SDK defines several built-in macros. You can dump a full list of built-ins
-with ``/path/to/wasi-sdk/bin/clang -dM -E - < /dev/null``.
+The following built-in macros identify WebAssembly targets and environments.
+For WASI SDK, you can dump a full list of built-ins with
+`/path/to/wasi-sdk/bin/clang -dM -E - < /dev/null`.
 
-* WebAssembly ``__wasm__`` (also ``__wasm``)
-* wasm32 ``__wasm32__`` (also ``__wasm32``)
-* wasm64 ``__wasm64__``
-* WASI ``__wasi__``
+#### Shared with Emscripten
+
+- WebAssembly target: `__wasm__` (also `__wasm`)
+- wasm32 target: `__wasm32__` (also `__wasm32`)
+- wasm64 target: `__wasm64__`
+
+#### Unique to WASI
+
+- WASI environment: `__wasi__`

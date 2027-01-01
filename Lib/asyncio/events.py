@@ -17,14 +17,15 @@ __all__ = (
     "_get_running_loop",
 )
 
+import atexit
 import contextvars
 import os
 import signal
 import socket
-import subprocess
 import sys
 import threading
 
+from . import constants
 from . import format_helpers
 
 
@@ -104,6 +105,7 @@ class Handle:
             if self._source_traceback:
                 context['source_traceback'] = self._source_traceback
             self._loop.call_exception_handler(context)
+            context = None  # Needed to break cycles with the exception.
         self = None  # Needed to break cycles when an exception occurs.
 
 # _ThreadSafeHandle is used for callbacks scheduled with call_soon_threadsafe
@@ -567,16 +569,16 @@ class AbstractEventLoop:
         raise NotImplementedError
 
     async def subprocess_shell(self, protocol_factory, cmd, *,
-                               stdin=subprocess.PIPE,
-                               stdout=subprocess.PIPE,
-                               stderr=subprocess.PIPE,
+                               stdin=constants.SUBPROCESS_PIPE,
+                               stdout=constants.SUBPROCESS_PIPE,
+                               stderr=constants.SUBPROCESS_PIPE,
                                **kwargs):
         raise NotImplementedError
 
     async def subprocess_exec(self, protocol_factory, *args,
-                              stdin=subprocess.PIPE,
-                              stdout=subprocess.PIPE,
-                              stderr=subprocess.PIPE,
+                              stdin=constants.SUBPROCESS_PIPE,
+                              stdout=constants.SUBPROCESS_PIPE,
+                              stderr=constants.SUBPROCESS_PIPE,
                               **kwargs):
         raise NotImplementedError
 
@@ -754,6 +756,16 @@ def set_event_loop(loop):
     if loop is not None and not isinstance(loop, AbstractEventLoop):
         raise TypeError(f"loop must be an instance of AbstractEventLoop or None, not '{type(loop).__name__}'")
     _local._loop = loop
+
+
+def _unset_event_loop():
+    # gh-141262: The current event loop would otherwise stay alive until the
+    # module globals are cleared, which is too late for an unclosed loop to
+    # emit its ResourceWarning.
+    _local._loop = None
+
+
+atexit.register(_unset_event_loop)
 
 
 def new_event_loop():

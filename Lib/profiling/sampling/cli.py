@@ -13,7 +13,13 @@ import time
 import webbrowser
 from contextlib import nullcontext
 
-from .errors import SamplingUnknownProcessError, SamplingModuleNotFoundError, SamplingScriptNotFoundError
+from .errors import (
+    SamplingUnknownProcessError,
+    SamplingModuleNotFoundError,
+    SamplingScriptNotFoundError,
+    SamplingControlError,
+    SamplingControlAddressError,
+)
 from .sample import sample, sample_live, dump_stack, _is_process_running
 from .dump import print_stack_dump
 from .pstats_collector import PstatsCollector
@@ -23,6 +29,7 @@ from .gecko_collector import GeckoCollector
 from .jsonl_collector import JsonlCollector
 from .binary_collector import BinaryCollector
 from .binary_reader import BinaryReader
+from ._control import open_control
 from .constants import (
     MICROSECONDS_PER_SECOND,
     PROFILING_MODE_ALL,
@@ -213,6 +220,15 @@ def _parse_mode(mode_string):
     return mode_map[mode_string]
 
 
+def _skip_idle_for_mode(mode):
+    """Return whether collectors should discard idle threads for a mode."""
+    return mode not in (
+        PROFILING_MODE_WALL,
+        PROFILING_MODE_ALL,
+        PROFILING_MODE_EXCEPTION,
+    )
+
+
 def _check_process_died(process):
     """Check if process died and raise an error with stderr if available."""
     if process.poll() is None:
@@ -231,6 +247,18 @@ def _check_process_died(process):
     raise RuntimeError(f"Process exited with code {process.returncode}")
 
 
+def _terminate_process(process):
+    if process.poll() is not None:
+        return
+
+    process.terminate()
+    try:
+        process.wait(timeout=_PROCESS_KILL_TIMEOUT_SEC)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait()
+
+
 def _wait_for_ready_signal(sync_sock, process, timeout):
     """Wait for the ready signal from the subprocess, checking for early death."""
     deadline = time.monotonic() + timeout
@@ -243,7 +271,7 @@ def _wait_for_ready_signal(sync_sock, process, timeout):
 
             remaining = deadline - time.monotonic()
             if remaining <= 0:
-                raise socket.timeout("timed out")
+                raise TimeoutError("timed out")
 
             if not sel.select(timeout=min(0.1, remaining)):
                 continue
@@ -300,15 +328,10 @@ def _run_with_sync(original_cmd, suppress_output=False):
 
         try:
             _wait_for_ready_signal(sync_sock, process, _SYNC_TIMEOUT_SEC)
-        except socket.timeout:
-            # If we timeout, kill the process and raise an error
-            if process.poll() is None:
-                process.terminate()
-                try:
-                    process.wait(timeout=_PROCESS_KILL_TIMEOUT_SEC)
-                except subprocess.TimeoutExpired:
-                    process.kill()
-                    process.wait()
+        except (TimeoutError, SystemExit) as exc:
+            _terminate_process(process)
+            if isinstance(exc, SystemExit):
+                raise
             raise RuntimeError(
                 "Process failed to signal readiness within timeout"
             )
@@ -416,10 +439,16 @@ def _add_sampling_options(parser):
         action="store_true",
         help="Enable async-aware profiling (uses task-based stack reconstruction)",
     )
-    sampling_group.add_argument(
+    exclusive = sampling_group.add_mutually_exclusive_group()
+    exclusive.add_argument(
         "--subprocesses",
         action="store_true",
         help="Also profile subprocesses. Each subprocess gets its own profiler and output file.",
+    )
+    exclusive.add_argument(
+        "--control", metavar="ADDRESS",
+        help="Control sampling over a Unix socket (unix:PATH) "
+             "or a Windows named pipe (pipe:NAME).",
     )
     sampling_group.add_argument(
         "--blocking",
@@ -1163,10 +1192,16 @@ Examples:
 
     # Execute the appropriate command
     handler = command_handlers.get(args.command)
-    if handler:
-        handler(args)
-    else:
+    if handler is None:
         parser.error(f"Unknown command: {args.command}")
+    try:
+        with open_control(getattr(args, "control", None)) as server:
+            args.control_server = server
+            handler(args)
+    except SamplingControlAddressError as exc:
+        parser.error(f"argument --control: {exc}")
+    except SamplingControlError as exc:
+        sys.exit(f"Error: {exc}")
 
 
 def _handle_attach(args):
@@ -1186,9 +1221,7 @@ def _handle_attach(args):
     )
 
     # Determine skip_idle based on mode
-    skip_idle = (
-        mode != PROFILING_MODE_WALL if mode != PROFILING_MODE_ALL else False
-    )
+    skip_idle = _skip_idle_for_mode(mode)
 
     output_file = None
     if args.format == "binary":
@@ -1216,6 +1249,7 @@ def _handle_attach(args):
             gc=args.gc,
             opcodes=args.opcodes,
             blocking=args.blocking,
+            control_server=args.control_server,
         )
         _handle_output(collector, args, args.pid, mode)
 
@@ -1294,9 +1328,7 @@ def _handle_run(args):
     )
 
     # Determine skip_idle based on mode
-    skip_idle = (
-        mode != PROFILING_MODE_WALL if mode != PROFILING_MODE_ALL else False
-    )
+    skip_idle = _skip_idle_for_mode(mode)
 
     output_file = None
     if args.format == "binary":
@@ -1325,18 +1357,11 @@ def _handle_run(args):
                 gc=args.gc,
                 opcodes=args.opcodes,
                 blocking=args.blocking,
+                control_server=args.control_server,
             )
             _handle_output(collector, args, process.pid, mode)
         finally:
-            # Terminate the main subprocess - child profilers finish when their
-            # target processes exit
-            if process.poll() is None:
-                process.terminate()
-                try:
-                    process.wait(timeout=_PROCESS_KILL_TIMEOUT_SEC)
-                except subprocess.TimeoutExpired:
-                    process.kill()
-                    process.wait()
+            _terminate_process(process)
 
 
 def _handle_live_attach(args, pid):
@@ -1344,7 +1369,7 @@ def _handle_live_attach(args, pid):
     mode = _parse_mode(args.mode)
 
     # Determine skip_idle based on mode
-    skip_idle = mode != PROFILING_MODE_WALL
+    skip_idle = _skip_idle_for_mode(mode)
 
     # Create live collector with default settings
     collector = LiveStatsCollector(
@@ -1371,6 +1396,7 @@ def _handle_live_attach(args, pid):
         gc=args.gc,
         opcodes=args.opcodes,
         blocking=args.blocking,
+        control_server=args.control_server,
     )
 
 
@@ -1391,7 +1417,7 @@ def _handle_live_run(args):
     mode = _parse_mode(args.mode)
 
     # Determine skip_idle based on mode
-    skip_idle = mode != PROFILING_MODE_WALL
+    skip_idle = _skip_idle_for_mode(mode)
 
     # Create live collector with default settings
     collector = LiveStatsCollector(
@@ -1419,20 +1445,10 @@ def _handle_live_run(args):
             gc=args.gc,
             opcodes=args.opcodes,
             blocking=args.blocking,
+            control_server=args.control_server,
         )
     finally:
-        # Clean up the subprocess and get any error output
-        returncode = process.poll()
-        if returncode is None:
-            # Process still running - terminate it
-            process.terminate()
-            try:
-                process.wait(timeout=_PROCESS_KILL_TIMEOUT_SEC)
-            except subprocess.TimeoutExpired:
-                process.kill()
-        # Ensure process is fully terminated
-        process.wait()
-        # Read any stderr output (tracebacks, errors, etc.)
+        _terminate_process(process)
         if process.stderr:
             with process.stderr:
                 try:

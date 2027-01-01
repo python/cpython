@@ -295,7 +295,7 @@ def _is_local_static_mutex(decl):
     return (vartype.typespec == 'PyMutex') and (decl.storage == 'static')
 
 def _has_other_supported_type(decl):
-    if hasattr(decl, 'file') and decl.file.filename.endswith('.c.h'):
+    if hasattr(decl, 'file') and decl.file.filename.endswith(('.c.h', '.cpp.h')):
         assert 'clinic' in decl.file.filename, (decl,)
         if decl.name == '_kwtuple':
             return True

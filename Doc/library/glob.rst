@@ -102,7 +102,7 @@ The :mod:`!glob` module defines the following functions:
 .. function:: iglob(pathname, *, root_dir=None, dir_fd=None, recursive=False, \
                     include_hidden=False)
 
-   Return an :term:`iterator` which yields the same values as :func:`glob`
+   Return an :term:`iterator` which yields the same values as :func:`~glob.glob`
    without actually storing them all simultaneously.
 
    .. audit-event:: glob.glob pathname,recursive glob.iglob
@@ -138,9 +138,9 @@ The :mod:`!glob` module defines the following functions:
    .. versionadded:: 3.4
 
 
-.. function:: translate(pathname, *, recursive=False, include_hidden=False, seps=None)
+.. function:: translate(pat, *, recursive=False, include_hidden=False, seps=None)
 
-   Convert the given path specification to a regular expression for use with
+   Convert path specification *pat* to a regular expression for use with
    :func:`re.prefixmatch`. The path specification can contain shell-style
    wildcards.
 
@@ -182,7 +182,7 @@ Examples
 
 Consider a directory containing the following files:
 :file:`1.gif`, :file:`2.txt`, :file:`card.gif` and a subdirectory :file:`sub`
-which contains only the file :file:`3.txt`.  :func:`glob` will produce
+which contains only the file :file:`3.txt`.  :func:`~glob.glob` will produce
 the following results.  Notice how any leading components of the path are
 preserved. ::
 

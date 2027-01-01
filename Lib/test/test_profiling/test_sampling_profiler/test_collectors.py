@@ -39,7 +39,7 @@ except ImportError:
         "Test only runs when _remote_debugging is available"
     )
 
-from test.support import captured_stdout, captured_stderr
+from test.support import captured_stdout, captured_stderr, force_not_colorized
 
 from .mocks import (
     MockAwaitedInfo,
@@ -467,6 +467,24 @@ class TestSampleProfilerComponents(unittest.TestCase):
         self.assertIn(stack1_expected, lines)
         self.assertIn(stack2_expected, lines)
 
+    def test_collapsed_stack_collector_export_synthetic_frames(self):
+        collapsed_out = tempfile.NamedTemporaryFile(delete=False)
+        self.addCleanup(close_and_unlink, collapsed_out)
+
+        for name in ("<GC>", "<native>", "<unreadable frame>"):
+            with self.subTest(name=name):
+                collector = CollapsedStackCollector(1000)
+                collector.collect([
+                    MockInterpreterInfo(0, [MockThreadInfo(1, [
+                        _remote_debugging.FrameInfo(("~", None, name, None)),
+                        MockFrameInfo("app.py", 10, "main"),
+                    ])])
+                ])
+                with captured_stdout():
+                    collector.export(collapsed_out.name)
+                with open(collapsed_out.name, encoding="utf-8") as f:
+                    self.assertEqual(f.read(), f"tid:1;app.py:main:10;{name} 1\n")
+
     def test_collapsed_stack_collector_export_non_ascii_names(self):
         # gh-156810: frame names are written verbatim, so the output must be
         # opened with an encoding that can represent non-ASCII and
@@ -596,6 +614,47 @@ class TestSampleProfilerComponents(unittest.TestCase):
         self.assertIn('"sample_interval_usec": 10000', content)
         self.assertIn("samples * data.stats.sample_interval_usec / 1000", content)
 
+    def test_flamegraph_escapes_special_chars_in_funcname(self):
+        # Function names with <, >, & must be escaped in the HTML.
+        flamegraph_out = tempfile.NamedTemporaryFile(
+            suffix=".html", delete=False
+        )
+        self.addCleanup(close_and_unlink, flamegraph_out)
+
+        collector = FlamegraphCollector(1000)
+        frames = [
+            MockInterpreterInfo(
+                0,
+                [MockThreadInfo(
+                    1,
+                    [MockFrameInfo("test.py", 1, "root"),
+                     MockFrameInfo("test.py", 2, '</script><lambda>&')]
+                )],
+            )
+        ]
+        collector.collect(frames)
+
+        with captured_stdout(), captured_stderr():
+            export_ok = collector.export(flamegraph_out.name)
+        self.assertTrue(export_ok)
+
+        with open(flamegraph_out.name, "r", encoding="utf-8") as f:
+            content = f.read()
+
+        # The funcname's </script> must be escaped in the embedded data so it
+        # cannot close the inline <script> block; the raw form must be absent.
+        self.assertIn(
+            r"\u003c/script\u003e\u003clambda\u003e\u0026", content
+        )
+        self.assertNotIn("</script><lambda>", content)
+
+        # The tooltip inserts the function name as HTML after resolving it.
+        self.assertIn(
+            "const funcname = escapeHtml("
+            'resolveString(d.data.funcname) || resolveString(d.data.name) || "");',
+            content,
+        )
+
     def test_flamegraph_collector_empty_export_fails(self):
         """Test empty flamegraph export reports no output."""
         flamegraph_out = tempfile.NamedTemporaryFile(
@@ -643,6 +702,21 @@ class TestSampleProfilerComponents(unittest.TestCase):
             with self.assertRaises(TypeError):
                 collector.export(None)
             self.assertEqual(sys.getrecursionlimit(), 500)
+
+    def test_gecko_function_and_frame_lines(self):
+        collector = GeckoCollector(sample_interval_usec=1000)
+        self.addCleanup(collector._cleanup_spills)
+        for start, line in [(4, 9), (4, 7), (12, 15), (None, 20)]:
+            fields = ("test.py", (line, line, 0, 1), "<lambda>", None)
+            frame = _remote_debugging.FrameInfo(fields, {"firstlineno": start})
+            sample = MockThreadInfo(1, [frame], status=THREAD_STATUS_HAS_GIL)
+            collector.collect([MockInterpreterInfo(0, [sample])])
+
+        thread = collector._build_profile()["threads"][0]
+
+        self.assertEqual(thread["funcTable"]["lineNumber"], [4, 12, None])
+        self.assertEqual(thread["frameTable"]["func"], [0, 0, 1, 2])
+        self.assertEqual(thread["frameTable"]["line"], [9, 7, 15, 20])
 
     def test_gecko_collector_basic(self):
         """Test basic GeckoCollector functionality."""
@@ -740,6 +814,173 @@ class TestSampleProfilerComponents(unittest.TestCase):
         stack_table = thread_data["stackTable"]
         self.assertGreater(stack_table["length"], 0)
         self.assertGreater(len(stack_table["frame"]), 0)
+
+    def test_gecko_collector_resource_module_names(self):
+        """Test that GeckoCollector resolves resources to module names and
+        distinguishes files with the same basename in different packages."""
+        collector = GeckoCollector(1000)
+
+        # 1. Package __init__.py files
+        file_pkg_a = "pkg_a/__init__.py"
+        file_pkg_b = "pkg_b/__init__.py"
+
+        # 2. Submodule names
+        file_submod = "pkg_a/utils.py"
+
+        # 3. Standard library file (using collector._path_info)
+        stdlib_dir = collector._path_info.get("stdlib")
+        file_stdlib = (
+            str(stdlib_dir / "os.py")
+            if stdlib_dir
+            else "/usr/lib/python3.15/os.py"
+        )
+
+        # 4. Synthetic files
+        file_stdin = "<stdin>"
+        file_string = "<string>"
+
+        # 5. Unresolved external paths (absolute paths outside sys.path)
+        file_ext_pkg = "/opt/external/deep/pkg_x/__init__.py"
+        file_ext_tool = "/opt/external/deep/pkg_x/tool.py"
+        file_root_tool = "/root_tool.py"
+
+        # 6. Windows-style backslash paths (relative and absolute)
+        file_win_pkg = r"pkg_w\__init__.py"
+        file_win_tool = r"pkg_w\utils.py"
+        file_win_ext_pkg = r"C:\external\pkg_x\__init__.py"
+        file_win_ext_tool = r"C:\external\pkg_x\tool.py"
+        file_win_root_tool = r"C:\tool.py"
+
+        test_cases = [
+            (file_pkg_a, 10, "func_pkg_a"),
+            (file_pkg_b, 20, "func_pkg_b"),
+            (file_submod, 30, "func_submod"),
+            (file_stdlib, 40, "func_stdlib"),
+            (file_stdin, 1, "func_stdin"),
+            (file_string, 2, "func_string"),
+            (file_ext_pkg, 10, "func_ext_pkg"),
+            (file_ext_tool, 20, "func_ext_tool"),
+            (file_root_tool, 30, "func_root_tool"),
+            (file_win_pkg, 10, "func_win_pkg"),
+            (file_win_tool, 20, "func_win_tool"),
+            (file_win_ext_pkg, 10, "func_win_ext_pkg"),
+            (file_win_ext_tool, 20, "func_win_ext_tool"),
+            (file_win_root_tool, 30, "func_win_root_tool"),
+        ]
+
+        frames = [MockFrameInfo(fn, line, name) for fn, line, name in test_cases]
+        test_frames = [
+            MockInterpreterInfo(
+                0,
+                [
+                    MockThreadInfo(
+                        1,
+                        frames,
+                        status=THREAD_STATUS_MAIN_THREAD,
+                    )
+                ],
+            )
+        ]
+        collector.collect(test_frames)
+        profile_data = collector._build_profile()
+
+        string_array = profile_data["shared"]["stringArray"]
+        thread_data = profile_data["threads"][0]
+        func_table = thread_data["funcTable"]
+        resource_table = thread_data["resourceTable"]
+
+        self.assertEqual(resource_table["length"], len(resource_table["name"]))
+        for r_type in resource_table["type"]:
+            self.assertEqual(r_type, gecko_collector.RESOURCE_TYPE_LIBRARY)
+
+        funcs_by_name = {
+            string_array[func_table["name"][i]]: (
+                func_table["resource"][i],
+                string_array[
+                    resource_table["name"][func_table["resource"][i]]
+                ],
+            )
+            for i in range(func_table["length"])
+        }
+
+        # 1. Distinct resource table entries and names for duplicate packages
+        res_idx_a, res_name_a = funcs_by_name["func_pkg_a"]
+        res_idx_b, res_name_b = funcs_by_name["func_pkg_b"]
+        self.assertNotEqual(res_idx_a, res_idx_b)
+        self.assertEqual(res_name_a, "pkg_a")
+        self.assertEqual(res_name_b, "pkg_b")
+        name_idx_a = resource_table["name"][res_idx_a]
+        name_idx_b = resource_table["name"][res_idx_b]
+        self.assertNotEqual(name_idx_a, name_idx_b)
+        self.assertEqual(string_array[name_idx_a], "pkg_a")
+        self.assertEqual(string_array[name_idx_b], "pkg_b")
+
+        # 2. Submodule names resolve to dotted names
+        self.assertEqual(funcs_by_name["func_submod"][1], "pkg_a.utils")
+
+        # 3. Standard library resolves to exact module name
+        self.assertEqual(funcs_by_name["func_stdlib"][1], "os")
+
+        # 4. Synthetic files preserve sensible names
+        self.assertEqual(funcs_by_name["func_stdin"][1], "<stdin>")
+        self.assertEqual(funcs_by_name["func_string"][1], "<string>")
+
+        # 5. Unresolved external paths provide readable fallbacks
+        self.assertEqual(funcs_by_name["func_ext_pkg"][1], "pkg_x")
+        self.assertEqual(funcs_by_name["func_ext_tool"][1], "pkg_x/tool.py")
+        self.assertEqual(funcs_by_name["func_root_tool"][1], "root_tool.py")
+
+        # 6. Windows-style paths resolve platform-independently
+        self.assertEqual(funcs_by_name["func_win_pkg"][1], "pkg_w")
+        self.assertEqual(funcs_by_name["func_win_tool"][1], "pkg_w.utils")
+        self.assertEqual(funcs_by_name["func_win_ext_pkg"][1], "pkg_x")
+        self.assertEqual(funcs_by_name["func_win_ext_tool"][1], "pkg_x/tool.py")
+        self.assertEqual(funcs_by_name["func_win_root_tool"][1], "tool.py")
+
+    def test_gecko_collector_preserves_source_file_paths(self):
+        """Test that GeckoCollector preserves source file paths and distinguishes
+        files with the same basename in different directories."""
+        collector = GeckoCollector(1000)
+        file_a = os.path.join("pkg_a", "__init__.py")
+        file_b = os.path.join("pkg_b", "__init__.py")
+
+        test_frames = [
+            MockInterpreterInfo(
+                0,
+                [
+                    MockThreadInfo(
+                        1,
+                        [
+                            MockFrameInfo(file_a, 10, "func_a"),
+                            MockFrameInfo(file_b, 20, "func_b"),
+                        ],
+                        status=THREAD_STATUS_MAIN_THREAD,
+                    )
+                ],
+            )
+        ]
+        collector.collect(test_frames)
+        profile_data = collector._build_profile()
+
+        string_array = profile_data["shared"]["stringArray"]
+        func_table = profile_data["threads"][0]["funcTable"]
+
+        self.assertEqual(func_table["length"], 2)
+
+        funcs_by_name = {
+            string_array[func_table["name"][i]]: (
+                func_table["fileName"][i],
+                string_array[func_table["fileName"][i]],
+            )
+            for i in range(func_table["length"])
+        }
+
+        file_idx_a, resolved_file_a = funcs_by_name["func_a"]
+        file_idx_b, resolved_file_b = funcs_by_name["func_b"]
+
+        self.assertEqual(resolved_file_a, file_a)
+        self.assertEqual(resolved_file_b, file_b)
+        self.assertNotEqual(file_idx_a, file_idx_b)
 
     def test_gecko_collector_async_aware(self):
         collector = GeckoCollector(1000)
@@ -1071,6 +1312,36 @@ class TestSampleProfilerComponents(unittest.TestCase):
                 0,
                 f"Marker {i} should have valid category",
             )
+
+    def test_gecko_collector_replay_out_of_order_batches(self):
+        """Open markers are closed at the latest replayed sample."""
+        collector = GeckoCollector(1000)
+        # Binary replay can send thread 2's last batch after thread 1's later
+        # samples
+        batches = [
+            (1, [1000], THREAD_STATUS_ON_CPU),
+            (2, [1500], 0),
+            (1, [2000], THREAD_STATUS_ON_CPU),
+            (1, [3000, 4000], 0),
+            (2, [2500], 0),
+        ]
+        for tid, timestamps, status in batches:
+            frames = [MockFrameInfo(f"t{tid}.py", 10, f"func{tid}")]
+            collector.collect(
+                [MockInterpreterInfo(0, [MockThreadInfo(tid, frames, status=status)])],
+                timestamps_us=timestamps,
+            )
+
+        profile_data = collector._build_profile()
+
+        end_times = []
+        for thread_data in profile_data["threads"]:
+            markers = thread_data["markers"]
+            for start_time, end_time in zip(markers["startTime"],
+                                            markers["endTime"]):
+                self.assertLessEqual(start_time, end_time)
+                end_times.append(end_time)
+        self.assertEqual(max(end_times), 3.0)
 
     def test_pstats_collector_export(self):
         collector = PstatsCollector(
@@ -2411,7 +2682,8 @@ class TestSampleProfilerComponents(unittest.TestCase):
         collector.collect(test_frames2)
         collector.collect(test_frames3)
 
-        collector.export(jsonl_out.name)
+        with captured_stdout(), captured_stderr():
+            collector.export(jsonl_out.name)
 
         with open(jsonl_out.name, "r", encoding="utf-8") as f:
             content = f.read()
@@ -2444,7 +2716,8 @@ class TestSampleProfilerComponents(unittest.TestCase):
                 )
             ]
         )
-        collector.export(jsonl_out.name)
+        with captured_stdout(), captured_stderr():
+            collector.export(jsonl_out.name)
 
         with open(jsonl_out.name, "r", encoding="utf-8") as f:
             records = [json.loads(line) for line in f]
@@ -2460,7 +2733,8 @@ class TestSampleProfilerComponents(unittest.TestCase):
 
         collector = JsonlCollector(1000)
         collector.run_id = "run-123"
-        collector.export(jsonl_out.name)
+        with captured_stdout(), captured_stderr():
+            collector.export(jsonl_out.name)
 
         with open(jsonl_out.name, "r", encoding="utf-8") as f:
             records = [json.loads(line) for line in f]
@@ -2501,7 +2775,8 @@ class TestSampleProfilerComponents(unittest.TestCase):
                 )
             ]
         )
-        collector.export(jsonl_out.name)
+        with captured_stdout(), captured_stderr():
+            collector.export(jsonl_out.name)
 
         with open(jsonl_out.name, "r", encoding="utf-8") as f:
             records = [json.loads(line) for line in f]
@@ -2552,7 +2827,8 @@ class TestSampleProfilerComponents(unittest.TestCase):
         def export_summary(skip_idle):
             collector = JsonlCollector(1000, skip_idle=skip_idle)
             collector.collect(frames)
-            collector.export(jsonl_out.name)
+            with captured_stdout(), captured_stderr():
+                collector.export(jsonl_out.name)
 
             with open(jsonl_out.name, "r", encoding="utf-8") as f:
                 records = [json.loads(line) for line in f]
@@ -2597,7 +2873,8 @@ class TestSampleProfilerComponents(unittest.TestCase):
                 ]
             )
 
-        collector.export(jsonl_out.name)
+        with captured_stdout(), captured_stderr():
+            collector.export(jsonl_out.name)
 
         with open(jsonl_out.name, "r", encoding="utf-8") as f:
             records = [json.loads(line) for line in f]
@@ -2642,7 +2919,8 @@ class TestSampleProfilerComponents(unittest.TestCase):
         non_leaf = MockFrameInfo("file.py", 20, "non_leaf")
 
         collector.process_frames([leaf, non_leaf], _thread_id=1, weight=5)
-        collector.export(jsonl_out.name)
+        with captured_stdout(), captured_stderr():
+            collector.export(jsonl_out.name)
 
         with open(jsonl_out.name, "r", encoding="utf-8") as f:
             records = [json.loads(line) for line in f]
@@ -2668,7 +2946,8 @@ class TestSampleProfilerComponents(unittest.TestCase):
         recursive = MockFrameInfo("rec.py", 10, "f")
 
         collector.process_frames([recursive] * 3, _thread_id=1, weight=3)
-        collector.export(jsonl_out.name)
+        with captured_stdout(), captured_stderr():
+            collector.export(jsonl_out.name)
 
         with open(jsonl_out.name, "r", encoding="utf-8") as f:
             records = [json.loads(line) for line in f]
@@ -2693,7 +2972,8 @@ class TestSampleProfilerComponents(unittest.TestCase):
             )
         ]
         collector.collect(frames)
-        collector.export(jsonl_out.name)
+        with captured_stdout(), captured_stderr():
+            collector.export(jsonl_out.name)
 
         with open(jsonl_out.name, "r", encoding="utf-8") as f:
             records = [json.loads(line) for line in f]
@@ -2740,7 +3020,8 @@ class TestSampleProfilerComponents(unittest.TestCase):
                     )
                 ]
                 collector.collect(frames)
-                collector.export(jsonl_out.name)
+                with captured_stdout(), captured_stderr():
+                    collector.export(jsonl_out.name)
 
                 with open(jsonl_out.name, "r", encoding="utf-8") as f:
                     records = [json.loads(line) for line in f]
@@ -2939,6 +3220,43 @@ class TestRecursiveFunctionHandling(unittest.TestCase):
         self.assertEqual(collector.result[("test.py", 12, "func")]["cumulative_calls"], 1)
         self.assertEqual(collector.result[("test.py", 10, "func")]["cumulative_calls"], 1)
 
+    @force_not_colorized
+    def test_pstats_collector_summary_counts_recursive_function_once(self):
+        # gh-159175
+        collector = PstatsCollector(sample_interval_usec=1000)
+        frames = [
+            MockInterpreterInfo(
+                0,
+                [
+                    MockThreadInfo(
+                        1,
+                        [
+                            MockFrameInfo("/src/test.py", 7, "f"),
+                            MockFrameInfo("/src/test.py", 5, "f"),
+                            MockFrameInfo("/src/test.py", 3, "f"),
+                            MockFrameInfo("/src/test.py", 9, "main"),
+                        ],
+                    )
+                ],
+            )
+        ]
+        for _ in range(2):
+            collector.collect(frames, timestamps_us=[0] * 5)
+
+        with captured_stdout() as stdout:
+            collector.print_stats(limit=1)
+        output = stdout.getvalue()
+
+        self.assertIn(
+            "1.000 direct/cumulative ratio, 100.0% direct samples: test.py:(f)",
+            output,
+        )
+        self.assertEqual(output.count("test.py:(f)"), 1)
+        self.assertIn(
+            "10 indirect calls, 100.0% total stack presence: test.py:(main)",
+            output,
+        )
+
 
 class TestLocationHelpers(unittest.TestCase):
     """Tests for location handling helper functions."""
@@ -2956,20 +3274,6 @@ class TestLocationHelpers(unittest.TestCase):
     def test_extract_lineno_from_none(self):
         """Test extracting lineno from None (synthetic frames)."""
         self.assertEqual(extract_lineno(None), 0)
-
-    def test_extract_lineno_from_int(self):
-        """Test extracting lineno from a bare integer line number.
-
-        Mirrors normalize_location's int contract so callers like the
-        collapsed/flamegraph collectors do not crash on a bare-int location.
-        """
-        self.assertEqual(extract_lineno(42), 42)
-        self.assertEqual(extract_lineno(0), 0)
-
-    def test_normalize_location_with_int(self):
-        """Test normalize_location expands a legacy integer line number."""
-        result = normalize_location(42)
-        self.assertEqual(result, (42, 42, -1, -1))
 
     def test_normalize_location_with_location_info(self):
         """Test normalize_location passes through LocationInfo."""
@@ -3177,7 +3481,8 @@ class TestLocationInCollectors(unittest.TestCase):
         ]
         collector.collect(frames)
 
-        collector.export(jsonl_out.name)
+        with captured_stdout(), captured_stderr():
+            collector.export(jsonl_out.name)
 
         with open(jsonl_out.name, "r", encoding="utf-8") as f:
             records = [json.loads(line) for line in f]
@@ -3218,7 +3523,8 @@ class TestLocationInCollectors(unittest.TestCase):
         ]
         collector.collect(frames)
 
-        collector.export(jsonl_out.name)
+        with captured_stdout(), captured_stderr():
+            collector.export(jsonl_out.name)
 
         with open(jsonl_out.name, "r", encoding="utf-8") as f:
             records = [json.loads(line) for line in f]
@@ -3486,7 +3792,8 @@ class TestCollectorFrameFormat(unittest.TestCase):
 
         with tempfile.NamedTemporaryFile(delete=False) as f:
             self.addClassCleanup(close_and_unlink, f)
-            collector.export(f.name)
+            with captured_stdout(), captured_stderr():
+                collector.export(f.name)
 
         with open(f.name, "r", encoding="utf-8") as fp:
             records = [json.loads(line) for line in fp]
@@ -3653,7 +3960,8 @@ class TestInternalFrameFiltering(unittest.TestCase):
 
         collector = JsonlCollector(sample_interval_usec=1000)
         collector.collect(frames)
-        collector.export(jsonl_out.name)
+        with captured_stdout(), captured_stderr():
+            collector.export(jsonl_out.name)
 
         with open(jsonl_out.name, "r", encoding="utf-8") as f:
             records = [json.loads(line) for line in f]
