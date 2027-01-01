@@ -155,6 +155,16 @@ class ZipAppTest(unittest.TestCase):
         expected_target = self.tmpdir / 'source.pyz'
         self.assertTrue(expected_target.is_file())
 
+    def test_create_archive_default_target_with_suffix(self):
+        for dirname in ('app.v1', 'already.pyz'):
+            with self.subTest(dirname=dirname):
+                source = self.tmpdir / dirname
+                source.mkdir()
+                (source / '__main__.py').touch()
+                zipapp.create_archive(source)
+                target = self.tmpdir / (dirname + '.pyz')
+                self.assertTrue(target.is_file())
+
     @requires_zlib()
     def test_create_archive_with_compression(self):
         # Test packing a directory into a compressed archive.

@@ -127,7 +127,7 @@ def create_archive(source, target=None, interpreter=None, main=None,
         main_py = MAIN_TEMPLATE.format(module=mod, fn=fn)
 
     if target is None:
-        target = source.with_suffix('.pyz')
+        target = source.with_name(source.name + '.pyz')
     elif not hasattr(target, 'write'):
         target = pathlib.Path(target)
 

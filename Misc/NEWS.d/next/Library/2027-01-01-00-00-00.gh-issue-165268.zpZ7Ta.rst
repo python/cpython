@@ -1,0 +1,2 @@
+Append the :file:`.pyz` extension to the full source directory name when
+:mod:`zipapp` chooses the default output path.
