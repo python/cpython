@@ -320,6 +320,18 @@ class HeaderTests(TestCase):
         conn.request('GET', '/foo')
         self.assertStartsWith(sock.data, expected)
 
+    def test_percent_encoded_netloc(self):
+        # gh-158182: a "%" outside an IPv6 zone id must not be treated as one.
+        for netloc, host in (
+            ('user%40x@example.com', 'user%40x@example.com'),
+            ('ex%41mple.com', 'ex%41mple.com'),
+        ):
+            with self.subTest(netloc=netloc):
+                conn = client.HTTPConnection('proxy.example')
+                conn.sock = sock = FakeSocket('')
+                conn.request('GET', f'http://{netloc}/foo')
+                self.assertIn(f'\r\nHost: {host}\r\n'.encode(), sock.data)
+
     def test_malformed_headers_coped_with(self):
         # Issue 19996
         body = "HTTP/1.1 200 OK\r\nFirst: val\r\n: nval\r\nSecond: val\r\n\r\n"
