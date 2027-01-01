@@ -1351,7 +1351,7 @@ class Manager(object):
         Initialize the manager with the root node of the logger hierarchy.
         """
         self.root = rootnode
-        self.disable = 0
+        self._disable = 0
         self.emittedNoHandlerWarning = False
         self.loggerDict = {}
         self.loggerClass = None
@@ -1364,6 +1364,7 @@ class Manager(object):
     @disable.setter
     def disable(self, value):
         self._disable = _checkLevel(value)
+        self._clear_cache()
 
     def getLogger(self, name):
         """
@@ -1471,8 +1472,8 @@ class Manager(object):
         with _lock:
             for logger in self.loggerDict.values():
                 if isinstance(logger, Logger):
-                    logger._cache.clear()
-            self.root._cache.clear()
+                    logger._min_level = None
+            self.root._min_level = None
 
 #---------------------------------------------------------------------------
 #   Logger classes and functions
@@ -1504,7 +1505,7 @@ class Logger(Filterer):
         self.propagate = True
         self.handlers = []
         self.disabled = False
-        self._cache = {}
+        self._min_level = None
 
     def setLevel(self, level):
         """
@@ -1795,17 +1796,17 @@ class Logger(Filterer):
         if self.disabled:
             return False
 
-        try:
-            return self._cache[level]
-        except KeyError:
+        min_level = self._min_level
+        if min_level is None:
             with _lock:
-                if self.manager.disable >= level:
-                    is_enabled = self._cache[level] = False
-                else:
-                    is_enabled = self._cache[level] = (
-                        level >= self.getEffectiveLevel()
+                min_level = self._min_level
+                if min_level is None:
+                    min_level = max(
+                        self.manager.disable + 1,
+                        self.getEffectiveLevel(),
                     )
-            return is_enabled
+                    self._min_level = min_level
+        return level >= min_level
 
     def getChild(self, suffix):
         """
@@ -2264,7 +2265,6 @@ def disable(level=CRITICAL):
     Disable all logging calls of severity 'level' and below.
     """
     root.manager.disable = level
-    root.manager._clear_cache()
 
 def shutdown(handlerList=_handlerList):
     """

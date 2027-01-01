@@ -1,0 +1,3 @@
+Improve multi-threaded scaling of :meth:`logging.Logger.isEnabledFor` on
+free-threaded builds by caching an integer threshold instead of a
+dictionary.
