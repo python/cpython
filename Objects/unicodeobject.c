@@ -14327,7 +14327,7 @@ unicode_subscript(PyObject* self, PyObject* item)
         assert(_PyUnicode_CheckConsistency(result, 1));
         return result;
     } else {
-        PyErr_Format(PyExc_TypeError, "string indices must be integers, not '%.200s'",
+        PyErr_Format(PyExc_TypeError, "string indices must be integers or slices, not '%.200s'",
                      Py_TYPE(item)->tp_name);
         return NULL;
     }
