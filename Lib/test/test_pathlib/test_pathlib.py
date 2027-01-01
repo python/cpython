@@ -719,6 +719,7 @@ class PurePathTest(unittest.TestCase):
         check('//./c:',              '\\\\.\\c:', '', [])
         check('//?/c:/',             '\\\\?\\c:', '\\', [])
         check('//?/c:/a',            '\\\\?\\c:', '\\', ['a'])
+        check('//?./x',              '\\\\?.\\x', '\\', [])
         # Extended UNC paths (format is "\\?\UNC\server\share").
         check('//?',                 '\\\\?', '', [])
         check('//?/',                '\\\\?\\', '', [])
