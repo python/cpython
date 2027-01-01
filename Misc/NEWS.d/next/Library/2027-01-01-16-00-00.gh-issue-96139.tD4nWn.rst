@@ -1,0 +1,5 @@
+Call :meth:`~unittest.TestCase.tearDown` in
+:class:`unittest.IsolatedAsyncioTestCase` if
+:meth:`~unittest.TestCase.setUp` succeeded, even if
+:meth:`~unittest.IsolatedAsyncioTestCase.asyncSetUp` or
+:meth:`~unittest.IsolatedAsyncioTestCase.asyncTearDown` failed.
