@@ -167,7 +167,7 @@ PyAPI_FUNC(PyObject *) PyCodec_NameReplaceErrors(PyObject *exc);
 #endif
 
 #ifndef Py_LIMITED_API
-PyAPI_DATA(const char *) Py_hexdigits;
+PyAPI_DATA(const char * const) Py_hexdigits;
 #endif
 
 #ifdef __cplusplus

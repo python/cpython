@@ -26,7 +26,7 @@ static const char *codecs_builtin_error_handlers[] = {
     "surrogatepass", "surrogateescape",
 };
 
-const char *Py_hexdigits = "0123456789abcdef";
+const char * const Py_hexdigits = "0123456789abcdef";
 
 /* --- Codec Registry ----------------------------------------------------- */
 

@@ -1,0 +1,1 @@
+:c:var:`Py_hexdigits` is now a constant pointer and can no longer be modified.

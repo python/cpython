@@ -134,7 +134,7 @@ Registry API for Unicode encoding error handlers
 Codec utility variables
 -----------------------
 
-.. c:var:: const char *Py_hexdigits
+.. c:var:: const char * const Py_hexdigits
 
    A string constant containing the lowercase hexadecimal digits: ``"0123456789abcdef"``.
 
