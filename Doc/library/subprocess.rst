@@ -487,12 +487,21 @@ functions.
    - negative bufsize (the default) means the system default of
      io.DEFAULT_BUFFER_SIZE will be used.
 
+   Unbuffered pipes are not read ahead, so that :func:`select.select`
+   and similar functions can be used to wait for more data after reading
+   a line, but reading a line then needs one system call per byte.
+   Use ``1`` or the default to read lines efficiently.
+
    .. versionchanged:: 3.3.1
       *bufsize* now defaults to -1 to enable buffering by default to match the
       behavior that most code expects.  In versions prior to Python 3.2.4 and
       3.3.1 it incorrectly defaulted to ``0`` which was unbuffered
       and allowed short reads.  This was unintentional and did not match the
       behavior of Python 2 as most code expected.
+
+   .. versionchanged:: next
+      In text mode, ``bufsize=0`` no longer reads ahead
+      from the standard output and error pipes.
 
    The *executable* argument specifies a replacement program to execute.   It
    is very seldom needed.  When ``shell=False``, *executable* replaces the

@@ -2,3 +2,5 @@
 no longer reads ahead from the pipes of the standard output and error,
 so that :func:`select.select` and similar functions can be used
 to wait for more data after reading a line.
+As in binary mode, reading a line then needs one system call per byte;
+use ``bufsize=1`` or the default to read lines efficiently.
