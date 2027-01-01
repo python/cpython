@@ -406,6 +406,57 @@ class TestStringFormat(unittest.TestCase):
         self.assertIsNone(interp.conversion)
         self.assertEqual(interp.format_spec, "")
 
+    def test_evaluated_template_in_forwardref(self):
+        def make_template():
+            secret = 42
+            return t"val={secret}"
+
+        evaluated = make_template()
+        constructed = Template(Interpolation(int, ""))
+
+        def f(x: undef[evaluated], y: undef[constructed]): pass
+
+        annos = get_annotations(f, format=Format.FORWARDREF)
+        for name, templ in (("x", evaluated), ("y", constructed)):
+            with self.subTest(name=name):
+                fwdref = annos[name]
+                self.assertIsInstance(fwdref, ForwardRef)
+                # The template is passed through as is, not rebuilt from its
+                # expressions in the evaluation namespace.
+                for ns in ({"undef": list}, {"undef": list, "secret": "wrong"}):
+                    value = fwdref.evaluate(globals=ns)
+                    self.assertIs(value.__args__[0], templ)
+
+        # A template that refers to an undefined name, even inside a
+        # container, is still rebuilt and evaluated.
+        def g(x: undef[t"{[undefined]}"]): pass
+
+        fwdref = get_annotations(g, format=Format.FORWARDREF)["x"]
+        value = fwdref.evaluate(globals={"undef": list, "undefined": 5})
+        self.assertEqual(value.__args__[0].values, ([5],))
+
+        # The same goes for a name inside a generic alias or a union.
+        def h(
+            a: undef[t"{list[undefined]}"],
+            b: undef[t"{typing.List[undefined]}"],
+            c: undef[t"{int | list[undefined]}"],
+            d: undef[t"{typing.Callable[[undefined], int]}"],
+        ): pass
+
+        expected = {
+            "a": list[str],
+            "b": typing.List[str],
+            "c": int | list[str],
+            "d": typing.Callable[[str], int],
+        }
+        annos = get_annotations(h, format=Format.FORWARDREF)
+        for name, alias in expected.items():
+            with self.subTest(name=name):
+                value = annos[name].evaluate(globals={
+                    "undef": list, "undefined": str, "typing": typing,
+                })
+                self.assertEqual(value.__args__[0].values, (alias,))
+
     def test_getitem(self):
         def f(x: undef1[str, undef2]):
             pass
