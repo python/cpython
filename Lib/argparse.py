@@ -461,10 +461,14 @@ class HelpFormatter(object):
                     action_groups[action] = group
         # positional arguments keep their position
         positionals = []
+        prev_group = None
         for action in actions:
             if not action.option_strings:
                 group = action_groups.pop(action)
-                if group:
+                if group and group is prev_group:
+                    # consecutive positional arguments in the same group
+                    positionals[-1][1].append(action)
+                elif group:
                     group_actions = [
                         action2 for action2 in group._group_actions
                         if action2.option_strings and
@@ -473,6 +477,7 @@ class HelpFormatter(object):
                     positionals.append((group.required, group_actions))
                 else:
                     positionals.append((None, [action]))
+                prev_group = group
         # the remaining optional arguments are sorted by the position of
         # the first option in the group
         optionals = []

@@ -1,0 +1,2 @@
+Fix usage formatting in :mod:`argparse` for mutually exclusive groups
+containing more than one positional argument.
