@@ -708,6 +708,76 @@ class TypeParameterDefaultsTests(BaseTestCase):
         self.assertEqual(A[int, str, range].__args__, (int, str, range))
         self.assertEqual(A[int, str, *tuple[int, ...]].__args__, (int, str, *tuple[int, ...]))
 
+    def test_typevar_default_referencing_other_typevar(self):
+        # gh-140665: a type parameter default that references an earlier type
+        # parameter is substituted when the generic is parameterized.
+        T = TypeVar("T")
+        S = TypeVar("S", default=T)
+        class A(Generic[T, S]): ...
+        self.assertEqual(A[int].__args__, (int, int))
+        self.assertEqual(A[str].__args__, (str, str))
+        # an explicit argument is not overridden by the default
+        self.assertEqual(A[int, str].__args__, (int, str))
+        self.assertEqual(A[int, T].__args__, (int, T))
+
+        # PEP 695 syntax
+        class B[T, S = T]: ...
+        self.assertEqual(B[int].__args__, (int, int))
+        self.assertEqual(B[int, str].__args__, (int, str))
+
+        # a default that contains an earlier type parameter
+        class C[T, S = list[T]]: ...
+        self.assertEqual(C[int].__args__, (int, list[int]))
+        self.assertEqual(C[int, str].__args__, (int, str))
+
+        # chained defaults
+        class D[T, S = T, U = S]: ...
+        self.assertEqual(D[int].__args__, (int, int, int))
+        self.assertEqual(D[int, str].__args__, (int, str, str))
+
+        # a concrete default is unaffected
+        class E[T, S = int]: ...
+        self.assertEqual(E[str].__args__, (str, int))
+
+    def test_default_with_free_typevartuple(self):
+        T = TypeVar("T")
+        Ts = TypeVarTuple("Ts")
+        S = TypeVar("S", default=tuple[Unpack[Ts]])
+        class A(Generic[T, S]): ...
+        self.assertEqual(A[int].__args__, (int, tuple[Unpack[Ts]]))
+
+    def test_subclass_with_referencing_default(self):
+        class Bar[T, S = T]: ...
+        class Baz[U](Bar[U]): ...
+        self.assertEqual(Baz.__orig_bases__[0].__args__, (Baz.__parameters__[0],) * 2)
+        self.assertEqual(Baz[int].__args__, (int,))
+
+    def test_paramspec_default_referencing_typevar(self):
+        T = TypeVar("T")
+        P = ParamSpec("P", default=[T, list[T]])
+        class A(Generic[T, P]): ...
+        self.assertEqual(A[int].__args__, (int, (int, list[int])))
+        self.assertEqual(A[int, [str]].__args__, (int, (str,)))
+        S = TypeVar("S", default=T)
+        Q = ParamSpec("Q", default=[S])
+        class B(Generic[T, S, Q]): ...
+        self.assertEqual(B[int].__args__, (int, int, (int,)))
+
+    def test_typevartuple_default_referencing_typevar(self):
+        T = TypeVar("T")
+        Ts = TypeVarTuple("Ts", default=Unpack[tuple[T, list[T]]])
+        class A(Generic[T, Unpack[Ts]]): ...
+        self.assertEqual(A[int].__args__, (int, int, list[int]))
+        self.assertEqual(A[int, str].__args__, (int, str))
+
+    def test_alias_default_referencing_typevar(self):
+        T = TypeVar("T")
+        U = TypeVar("U", default=T)
+        self.assertEqual(Union[T, U][int], int)
+        self.assertEqual(tuple[T, U][int].__args__, (int, int))
+        self.assertEqual(List[tuple[T, U]][int], List[tuple[int, int]])
+        self.assertEqual(tuple[T, U][int, str].__args__, (int, str))
+
     def test_no_default_after_typevar_tuple(self):
         T = TypeVar("T", default=int)
         Ts = TypeVarTuple("Ts")
