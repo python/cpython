@@ -72,6 +72,39 @@ static PyObject _dummy_struct;
 typedef int (*compare_func)(PySetObject *so, setentry *table, setentry *ep,
                             PyObject *key, Py_hash_t hash);
 
+// Check if the table should be resized when growing a set.
+// No resize needed if fill < mask * 3/5 (load factor of 0.6).
+static inline Py_ssize_t
+set_need_grow(Py_ssize_t fill, size_t mask)
+{
+    assert(fill >= 0);
+    return ((size_t)fill * 5 >= mask * 3);
+}
+
+// Check if the table should be resized when shrinking a set.
+// If more than 1/4th are dummies, then resize them away.
+static inline Py_ssize_t
+set_need_shrink(PySetObject *so)
+{
+    return ((size_t)(so->fill - so->used) > (size_t)so->mask / 4);
+}
+
+// Allocation strategy used by set.add(key). Allocate a table larger than
+// set_table_size_update() to have less hash collisions.
+static inline Py_ssize_t
+set_table_size_add(Py_ssize_t used)
+{
+    return (used > 50000) ? used * 2 : used * 4;
+}
+
+// Allocation strategy used by set.update(set) and set.update(dict). Allocate
+// a table smaller than set_table_size_add() to reduce the memory usage.
+static inline Py_ssize_t
+set_table_size_update(Py_ssize_t used)
+{
+    return used * 2;
+}
+
 // Check if it's safe to modify a set or a frozenset.
 // Similar to ASSERT_SET_LOCKED(), but stricter on frozenset.
 static inline void
@@ -380,9 +413,10 @@ set_add_entry_takeref(PySetObject *so, PyObject *key, Py_hash_t hash)
     FT_ATOMIC_STORE_SSIZE_RELAXED(so->used, so->used + 1);
     FT_ATOMIC_STORE_SSIZE_RELAXED(entry->hash, hash);
     FT_ATOMIC_STORE_PTR_RELEASE(entry->key, key);
-    if ((size_t)so->fill*5 < mask*3)
+    if (!set_need_grow(so->fill, (Py_ssize_t)mask)) {
         return 0;
-    return set_table_resize(so, so->used>50000 ? so->used*2 : so->used*4);
+    }
+    return set_table_resize(so, set_table_size_add(so->used));
 
   found_active:
     Py_DECREF(key);
@@ -910,9 +944,11 @@ set_merge_lock_held(PySetObject *so, PyObject *otherset)
      * incrementally resizing as we insert new keys.  Expect
      * that there will be no (or few) overlapping keys.
      */
-    if ((so->fill + other->used)*5 >= so->mask*3) {
-        if (set_table_resize(so, (so->used + other->used)*2) != 0)
+    if (set_need_grow(so->fill + other->used, so->mask)) {
+        Py_ssize_t table_size = set_table_size_update(so->used + other->used);
+        if (set_table_resize(so, table_size) != 0) {
             return -1;
+        }
     }
     so_entry = so->table;
     other_entry = other->table;
@@ -1298,8 +1334,9 @@ set_update_dict_lock_held(PySetObject *so, PyObject *other)
     * that there will be no (or few) overlapping keys.
     */
     Py_ssize_t dictsize = PyDict_GET_SIZE(other);
-    if ((so->fill + dictsize)*5 >= so->mask*3) {
-        if (set_table_resize(so, (so->used + dictsize)*2) != 0) {
+    if (set_need_grow(so->fill + dictsize, so->mask)) {
+        Py_ssize_t table_size = set_table_size_update(so->used + dictsize);
+        if (set_table_resize(so, table_size) != 0) {
             return -1;
         }
     }
@@ -2142,10 +2179,10 @@ set_difference_update_internal(PySetObject *so, PyObject *other)
         if (PyErr_Occurred())
             return -1;
     }
-    /* If more than 1/4th are dummies, then resize them away. */
-    if ((size_t)(so->fill - so->used) <= (size_t)so->mask / 4)
+    if (!set_need_shrink(so)) {
         return 0;
-    return set_table_resize(so, so->used>50000 ? so->used*2 : so->used*4);
+    }
+    return set_table_resize(so, set_table_size_add(so->used));
 }
 
 /*[clinic input]
