@@ -1,0 +1,2 @@
+Speed up :func:`shutil.copyfile` by reusing file information from the
+same-file check when checking for special files.
