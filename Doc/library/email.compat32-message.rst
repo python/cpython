@@ -290,15 +290,11 @@ Here are the methods of the :class:`Message` class:
 
    The following methods implement a mapping-like interface for accessing the
    message's :rfc:`2822` headers.  Note that there are some semantic differences
-   between these methods and a normal mapping (i.e. dictionary) interface.  For
-   example, in a dictionary there are no duplicate keys, but here there may be
-   duplicate message headers.  Also, in dictionaries there is no guaranteed
-   order to the keys returned by :meth:`keys`, but in a :class:`Message` object,
-   headers are always returned in the order they appeared in the original
-   message, or were added to the message later.  Any header deleted and then
-   re-added are always appended to the end of the header list.
+   between these methods and a normal mapping (i.e. dictionary) interface;
+   notably, in a dictionary there are no duplicate keys, but here there may be
+   duplicate message headers.
 
-   These semantic differences are intentional and are biased toward maximal
+   Such semantic differences are intentional and are biased toward maximal
    convenience.
 
    Note that in all cases, any envelope header present in the message is not
