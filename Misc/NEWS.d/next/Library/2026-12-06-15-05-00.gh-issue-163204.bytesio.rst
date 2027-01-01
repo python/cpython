@@ -1,0 +1,6 @@
+Fix a race in :class:`io.BytesIO` on the :term:`free-threaded build` where
+detaching or replacing a shared internal bytes buffer could suspend the active
+critical section, causing buffer overflows or crashes. Also fix a data race in
+:class:`io.BytesIO` on the :term:`free-threaded build` when releasing an
+exported buffer (:meth:`~io.BytesIO.getbuffer` / memoryview) concurrently with
+resizing or altering the buffer.
