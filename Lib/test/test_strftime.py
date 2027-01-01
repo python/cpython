@@ -194,14 +194,49 @@ class Y1900Tests(unittest.TestCase):
     a date before 1900 is passed with a format string containing "%y"
     """
 
-    def test_y_before_1900(self):
+    def check_before_1900(self, fmt, expected):
+        t = (1899, 7, 3, 0, 0, 0, 0, 184, 0)
+        with self.subTest(fmt=fmt):
+            try:
+                result = time.strftime(fmt, t)
+            except ValueError:
+                # Not supported on AIX and Solaris, but supported on illumos.
+                if not sys.platform.startswith(("aix", "sunos")):
+                    raise
+            else:
+                self.assertEqual(result, expected)
+
+    def test_year_without_century_before_1900(self):
         # Issue #13674, #19634
-        t = (1899, 1, 1, 0, 0, 0, 0, 0, 0)
-        if sys.platform.startswith(("aix", "sunos", "solaris")):
-            with self.assertRaises(ValueError):
-                time.strftime("%y", t)
-        else:
-            self.assertEqual(time.strftime("%y", t), "99")
+        self.check_before_1900("%y", "99")
+        self.check_before_1900("%g", "99")
+        self.check_before_1900("%D", "07/03/99")
+        self.check_before_1900("%Y %y", "1899 99")
+        self.check_before_1900("%%%y", "%99")
+
+    @support.run_with_locale("LC_TIME", "C")
+    def test_locale_formats_before_1900(self):
+        self.check_before_1900("%Ey", "99")
+        self.check_before_1900("%Oy", "99")
+        self.check_before_1900("%x", "07/03/99")
+
+    def test_other_formats_before_1900(self):
+        t = (1899, 7, 3, 0, 0, 0, 0, 184, 0)
+        self.assertEqual(time.strftime("%Y-%m-%d", t), "1899-07-03")
+        # Escaped "%".
+        self.assertEqual(time.strftime("%%y %%D", t), "%y %D")
+
+    @support.run_with_locale("LC_TIME",
+                             "fr_FR", "fr_FR.UTF-8", "de_DE", "de_DE.UTF-8",
+                             "es_ES", "es_ES.UTF-8", "en_US", "en_US.UTF-8")
+    def test_date_with_century_before_1900(self):
+        # %x is supported if it contains a year with century.
+        t = (7, 3, 0, 0, 0, 0, 184, 0)
+        expected = time.strftime("%x", (1999, *t))
+        if "1999" not in expected:
+            self.skipTest("requires a locale with a year with century in %x")
+        self.assertEqual(time.strftime("%x", (1899, *t)),
+                         expected.replace("1999", "1899"))
 
     def test_y_1900(self):
         self.assertEqual(

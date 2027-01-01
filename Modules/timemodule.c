@@ -9,6 +9,9 @@
 #include "pycore_time.h"          // _PyTimeFraction
 
 #include <time.h>                 // clock()
+#ifdef HAVE_LANGINFO_H
+#  include <langinfo.h>           // nl_langinfo()
+#endif
 #ifdef HAVE_SYS_TIMES_H
 #  include <sys/times.h>          // times()
 #endif
@@ -798,6 +801,45 @@ the C library strftime function.\n"
 #define time_strlen strlen
 #endif
 
+#if (defined(_AIX) \
+     || (defined(__sun) && defined(__SVR4) && !defined(__illumos__))) \
+    && defined(HAVE_WCSFTIME)
+#define STRFTIME_NEEDS_YEAR_CHECK
+
+/* gh-63833, gh-165222: On AIX and Solaris, wcsftime() returns garbage for
+   a year without century if the year is before 1900, for example "0/"
+   instead of "99" for 1899.
+
+   Return the first conversion specifier which outputs such year, or 0.
+   The output of %c and %x depends on the locale. */
+static wchar_t
+find_year_without_century(const wchar_t *format, int check_locale)
+{
+    const wchar_t *f = format;
+    while ((f = wcschr(f, L'%')) != NULL) {
+        f++;
+        /* skip flags, width and modifiers */
+        f += wcsspn(f, L"-_0123456789EO");
+        if (*f == L'\0') {
+            break;
+        }
+        if (*f == L'D' || *f == L'g' || *f == L'y') {
+            return *f;
+        }
+        if (check_locale && (*f == L'c' || *f == L'x')) {
+            wchar_t buf[256];
+            size_t n = mbstowcs(buf, nl_langinfo(*f == L'c' ? D_T_FMT : D_FMT),
+                                Py_ARRAY_LENGTH(buf));
+            if (n < Py_ARRAY_LENGTH(buf) && find_year_without_century(buf, 0)) {
+                return *f;
+            }
+        }
+        f++;
+    }
+    return 0;
+}
+#endif
+
 static PyObject *
 time_strftime1(time_char **outbuf, size_t *bufsize,
                time_char *format, size_t fmtlen,
@@ -820,18 +862,13 @@ time_strftime1(time_char **outbuf, size_t *bufsize,
             return NULL;
         }
     }
-#elif (defined(_AIX) || (defined(__sun) && defined(__SVR4))) && defined(HAVE_WCSFTIME)
-    for (const time_char *f = wcschr(format, '%');
-        f != NULL;
-        f = wcschr(f + 2, '%'))
-    {
-        if (f[1] == L'\0')
-            break;
-        /* Issue #19634: On AIX, wcsftime("y", (1899, 1, 1, 0, 0, 0, 0, 0, 0))
-           returns "0/" instead of "99" */
-        if (f[1] == L'y' && tm->tm_year < 0) {
-            PyErr_SetString(PyExc_ValueError,
-                            "format %y requires year >= 1900 on AIX");
+#elif defined(STRFTIME_NEEDS_YEAR_CHECK)
+    if (tm->tm_year < 0) {
+        wchar_t c = find_year_without_century(format, 1);
+        if (c) {
+            PyErr_Format(PyExc_ValueError,
+                         "format %%%c requires year >= 1900 on AIX and Solaris",
+                         (int)c);
             return NULL;
         }
     }

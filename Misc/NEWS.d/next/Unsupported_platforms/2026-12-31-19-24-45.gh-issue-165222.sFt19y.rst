@@ -1,0 +1,5 @@
+:func:`time.strftime` now raises :exc:`ValueError` on AIX and Solaris
+for all formats which contain a year without century, not only for ``%y``,
+if the year is before 1900.
+Previously, it returned garbage.
+``%y`` is now supported for such years on illumos.
