@@ -1,5 +1,6 @@
 # Author: Paul Kippes <kippesp@gmail.com>
 
+import sqlite3
 import unittest
 
 from .util import memory_database
@@ -224,6 +225,43 @@ class DumpTests(MemoryDatabaseMixin, unittest.TestCase):
         actual = list(self.cx.iterdump())
         self.assertEqual(expected, actual)
         self.assertEqual(self.cx.row_factory, dict_factory)
+
+    def test_dump_null_character(self):
+        # gh-164657: text used to be cut at the first null character.
+        values = [
+            "left\0right",
+            "\0",
+            "it's\0(0)\0(1)",
+            "a\0" * 2000,
+            "plain",
+            b"blob\0",
+            None,
+        ]
+        self.cu.execute('CREATE TABLE t(a, "b""c" TEXT)')
+        self.cu.executemany("INSERT INTO t VALUES(?1, ?1)",
+                            [(value,) for value in values])
+
+        dump = list(self.cx.iterdump())
+        self.assertIn(
+            """INSERT INTO "t" VALUES("""
+            """replace('left(0)right','(0)',char(0)),"""
+            """replace('left(0)right','(0)',char(0)));""",
+            dump)
+        self.assertIn("""INSERT INTO "t" VALUES('plain','plain');""", dump)
+        with memory_database() as cx2:
+            cx2.executescript("\n".join(dump))
+            self.assertEqual(cx2.execute("SELECT * FROM t").fetchall(),
+                             [(value, value) for value in values])
+
+    def test_dump_parse_colnames(self):
+        # gh-164657: converters must not be applied to the dumped values.
+        sqlite3.register_converter("upper", lambda b: b.decode().upper())
+        self.addCleanup(sqlite3.converters.pop, "UPPER", None)
+        with memory_database(detect_types=sqlite3.PARSE_COLNAMES) as cx:
+            cx.execute('CREATE TABLE t("a [unknown]", "b [upper]")')
+            cx.execute("INSERT INTO t VALUES('a', 'b')")
+            self.assertIn("""INSERT INTO "t" VALUES('a','b');""",
+                          list(cx.iterdump()))
 
     @requires_virtual_table("fts4")
     def test_dump_virtual_tables(self):
