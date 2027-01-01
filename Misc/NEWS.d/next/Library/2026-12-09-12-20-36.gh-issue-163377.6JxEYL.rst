@@ -1,0 +1,3 @@
+Add :meth:`json.JSONEncoder.encode_to` to write large JSON files
+incrementally.
+Patch by Wannes Boeykens.
