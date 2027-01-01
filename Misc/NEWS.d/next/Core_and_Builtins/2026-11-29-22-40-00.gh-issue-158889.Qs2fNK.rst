@@ -1,0 +1,2 @@
+Fix a recursive lookup after clearing the codec cache when the filesystem
+encoding is provided by the ``iconv()`` fallback.
