@@ -73,6 +73,21 @@ def create_string_buffer(init, size=None):
 # Alias to create_string_buffer() for backward compatibility
 c_buffer = create_string_buffer
 
+def _make_functype(factory, restype, argtypes, flags):
+    args = [getattr(t, '__name__', None) or repr(t)
+            for t in (restype, *argtypes)]
+    if flags & _FUNCFLAG_USE_ERRNO:
+        args.append('use_errno=True')
+    if flags & _FUNCFLAG_USE_LASTERROR:
+        args.append('use_last_error=True')
+    name = f"{factory}({', '.join(args)})"
+    return type(_CFuncPtr)(name, (_CFuncPtr,), {
+        '__module__': __name__,
+        '_argtypes_': argtypes,
+        '_restype_': restype,
+        '_flags_': flags,
+    })
+
 _c_functype_cache = {}
 def CFUNCTYPE(restype, *argtypes, **kw):
     """CFUNCTYPE(restype, *argtypes,
@@ -103,12 +118,9 @@ def CFUNCTYPE(restype, *argtypes, **kw):
     except KeyError:
         pass
 
-    class CFunctionType(_CFuncPtr):
-        _argtypes_ = argtypes
-        _restype_ = restype
-        _flags_ = flags
-    _c_functype_cache[(restype, argtypes, flags)] = CFunctionType
-    return CFunctionType
+    functype = _make_functype('CFUNCTYPE', restype, argtypes, flags)
+    _c_functype_cache[(restype, argtypes, flags)] = functype
+    return functype
 
 if _os.name == "nt":
     from _ctypes import LoadLibrary as _LoadLibrary
@@ -130,12 +142,9 @@ if _os.name == "nt":
         except KeyError:
             pass
 
-        class WinFunctionType(_CFuncPtr):
-            _argtypes_ = argtypes
-            _restype_ = restype
-            _flags_ = flags
-        _win_functype_cache[(restype, argtypes, flags)] = WinFunctionType
-        return WinFunctionType
+        functype = _make_functype('WINFUNCTYPE', restype, argtypes, flags)
+        _win_functype_cache[(restype, argtypes, flags)] = functype
+        return functype
     if WINFUNCTYPE.__doc__:
         WINFUNCTYPE.__doc__ = CFUNCTYPE.__doc__.replace("CFUNCTYPE", "WINFUNCTYPE")
 
@@ -603,11 +612,8 @@ memmove = CFUNCTYPE(c_void_p, c_void_p, c_void_p, c_size_t)(_memmove_addr)
 memset = CFUNCTYPE(c_void_p, c_void_p, c_int, c_size_t)(_memset_addr)
 
 def PYFUNCTYPE(restype, *argtypes):
-    class CFunctionType(_CFuncPtr):
-        _argtypes_ = argtypes
-        _restype_ = restype
-        _flags_ = _FUNCFLAG_CDECL | _FUNCFLAG_PYTHONAPI
-    return CFunctionType
+    return _make_functype('PYFUNCTYPE', restype, argtypes,
+                          _FUNCFLAG_CDECL | _FUNCFLAG_PYTHONAPI)
 
 _cast = PYFUNCTYPE(py_object, c_void_p, py_object, py_object)(_cast_addr)
 def cast(obj, typ):

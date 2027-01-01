@@ -1,3 +1,4 @@
+import re
 import unittest
 from collections.abc import Hashable
 from ctypes import Structure, CFUNCTYPE, c_int, _SimpleCData, POINTER
@@ -38,7 +39,7 @@ class Test(unittest.TestCase):
                 obj = cls()
                 self.assertNotIsInstance(obj, Hashable)
                 with self.assertRaisesRegex(TypeError,
-                                            f"unhashable type: '{cls.__name__}'"):
+                                            re.escape(f"unhashable type: '{cls.__name__}'")):
                     hash(obj)
 
         # Subclasses can still opt in to hashing.
