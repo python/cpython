@@ -198,7 +198,7 @@ class Pool(object):
         # The _change_notifier queue exist to wake up self._handle_workers()
         # when the cache (self._cache) is empty or when there is a change in
         # the _state variable of the thread that runs _handle_workers.
-        self._change_notifier = self._ctx.SimpleQueue()
+        self._change_notifier = self._make_change_notifier()
         self._cache = _PoolCache(notifier=self._change_notifier)
         self._maxtasksperchild = maxtasksperchild
         self._initializer = initializer
@@ -281,6 +281,9 @@ class Pool(object):
         return (f'<{cls.__module__}.{cls.__qualname__} '
                 f'state={self._state} '
                 f'pool_size={len(self._pool)}>')
+
+    def _make_change_notifier(self):
+        return self._ctx.SimpleQueue()
 
     def _get_sentinels(self):
         task_queue_sentinels = [self._outqueue._reader]
@@ -533,9 +536,14 @@ class Pool(object):
                                outqueue, initializer, initargs,
                                maxtasksperchild, wrap_exception)
 
-            current_sentinels = [*cls._get_worker_sentinels(pool), *sentinels]
-
-            cls._wait_for_updates(current_sentinels, change_notifier)
+            if sentinels:
+                current_sentinels = [*cls._get_worker_sentinels(pool),
+                                     *sentinels]
+                cls._wait_for_updates(current_sentinels, change_notifier)
+            else:
+                # ThreadPool: there are no handles to wait on, and only
+                # the notifier can wake us up.
+                change_notifier.get()
         # send sentinel to stop workers
         taskqueue.put(None)
         util.debug('worker handler exiting')
@@ -1005,11 +1013,10 @@ class ThreadPool(Pool):
         self._quick_put = self._inqueue.put
         self._quick_get = self._outqueue.get
 
-    def _get_sentinels(self):
-        return [self._change_notifier._reader]
+    def _make_change_notifier(self):
+        return queue.SimpleQueue()
 
-    @staticmethod
-    def _get_worker_sentinels(workers):
+    def _get_sentinels(self):
         return []
 
     @staticmethod
@@ -1022,6 +1029,3 @@ class ThreadPool(Pool):
             pass
         for i in range(size):
             inqueue.put(None)
-
-    def _wait_for_updates(self, sentinels, change_notifier, timeout):
-        time.sleep(timeout)
