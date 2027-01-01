@@ -110,6 +110,14 @@ class MiscTest(unittest.TestCase):
                     b = array.array(typecode, [nan])
                     self.assertEqual(b.tobytes(), data)
 
+    @support.cpython_only
+    def test_deleting_slice_does_not_grow_buffer(self):
+        a = array.array('i', [0]) * 1024
+        size = sys.getsizeof(a)
+        del a[-16:]
+        self.assertEqual(len(a), 1008)
+        self.assertLessEqual(sys.getsizeof(a), size)
+
     def test_fromlist_reentrant_index_mutation(self):
 
         class Evil:

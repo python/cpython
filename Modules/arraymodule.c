@@ -185,6 +185,11 @@ array_resize(arrayobject *self, Py_ssize_t newsize)
      */
 
     _new_size = (newsize >> 4) + (Py_SIZE(self) < 8 ? 3 : 7) + newsize;
+    /* Don't grow the buffer when deleting items. */
+    if (newsize < Py_SIZE(self) && _new_size >= (size_t)self->allocated) {
+        Py_SET_SIZE(self, newsize);
+        return 0;
+    }
     items = self->ob_item;
     /* XXX The following multiplication and division does not optimize away
        like it does for lists since the size is not known at compile time */
