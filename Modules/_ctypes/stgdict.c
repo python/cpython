@@ -223,6 +223,9 @@ _replace_ffi_elements(ctypes_state *st, PyObject *layout_fields,
                       Py_ssize_t ffi_ofs, StgInfo *baseinfo, StgInfo *stginfo,
                       bool replace_arrays, bool replace_bitfields);
 
+static int
+replace_union_elements(StgInfo *stginfo);
+
 /*
   Retrieve the (optional) _pack_ attribute from a type, the _fields_ attribute,
   and initialize StgInfo.  Used for Structure and Union subclasses.
@@ -482,6 +485,9 @@ PyCStructUnionType_update_stginfo(PyObject *type, PyObject *fields, int isStruct
     if (stginfo_get_dict_final(stginfo) == 1) {
         PyErr_SetString(PyExc_AttributeError,
                         "Structure or union cannot contain itself");
+        goto error;
+    }
+    if (!isStruct && replace_union_elements(stginfo) < 0) {
         goto error;
     }
     stginfo_set_dict_final_lock_held(stginfo);
@@ -829,4 +835,147 @@ _replace_ffi_elements(ctypes_state *st, PyObject *layout_fields,
 error:
     PyMem_Free(type_block);
     return -1;
+}
+
+/* Larger structures and unions are never passed in registers. */
+#define MAX_MERGED_SIZE 64
+
+/* What the members of a union contain. */
+struct merged_types {
+    size_t end;             /* the end of the last scalar */
+    ffi_type *float_type;   /* the first floating-point type */
+    bool same_type;         /* all scalars have the type float_type */
+    bool has_longdouble;
+    bool has_integer[MAX_MERGED_SIZE / 4];  /* for every 4 bytes */
+};
+
+/* Add all scalars of the type placed at the specified offset. */
+static void
+merge_ffi_type(struct merged_types *merged, ffi_type *type, size_t offset)
+{
+    if (type->type == FFI_TYPE_STRUCT) {
+        if (type->elements == NULL) {
+            return;
+        }
+        for (ffi_type **p = type->elements; *p != NULL; p++) {
+            offset = _Py_SIZE_ROUND_UP(offset, (*p)->alignment);
+            merge_ffi_type(merged, *p, offset);
+            offset += (*p)->size;
+        }
+        return;
+    }
+#if defined(_Py_FFI_SUPPORT_C_COMPLEX)
+    if (type->type == FFI_TYPE_COMPLEX) {
+        merge_ffi_type(merged, type->elements[0], offset);
+        merge_ffi_type(merged, type->elements[0], offset + type->size / 2);
+        return;
+    }
+#endif
+
+    size_t end = Py_MIN(offset + type->size, (size_t)MAX_MERGED_SIZE);
+    merged->end = Py_MAX(merged->end, end);
+    if (type->type == FFI_TYPE_FLOAT
+        || type->type == FFI_TYPE_DOUBLE
+        || type->type == FFI_TYPE_LONGDOUBLE)
+    {
+        if (merged->float_type == NULL) {
+            merged->float_type = type;
+        }
+        else if (merged->float_type->type != type->type) {
+            merged->same_type = false;
+        }
+        if (type->type != FFI_TYPE_FLOAT && type->type != FFI_TYPE_DOUBLE) {
+            merged->has_longdouble = true;
+        }
+    }
+    else {
+        merged->same_type = false;
+        for (size_t i = offset / 4; i * 4 < end; i++) {
+            merged->has_integer[i] = true;
+        }
+    }
+}
+
+/*
+  libffi does not support unions (see gh-60779).  If the members of the union
+  were its elements, libffi would place them one after another.  Replace them
+  with a single struct which is passed in the same way as the union.
+  Return -1 if error occurred.
+*/
+static int
+replace_union_elements(StgInfo *stginfo)
+{
+    ffi_type **members = stginfo->ffi_type_pointer.elements;
+    if (stginfo->size > MAX_MERGED_SIZE || members[0] == NULL) {
+        return 0;
+    }
+
+    struct merged_types merged = {.same_type = true};
+    for (ffi_type **p = members; *p != NULL; p++) {
+        merge_ffi_type(&merged, *p, 0);
+    }
+    if (merged.end == 0) {
+        return 0;
+    }
+#if defined(__x86_64__)
+    if (merged.has_longdouble && !merged.same_type) {
+        /* It is passed in memory, but there is no equivalent struct. */
+        return 0;
+    }
+#endif
+
+    /* The elements of the union, the elements of the struct,
+     * and the struct itself. */
+    Py_ssize_t length = stginfo->length;
+    size_t alloc_size = (length + 1 + merged.end + 1) * sizeof(ffi_type *)
+                        + sizeof(ffi_type);
+    ffi_type **elements = PyMem_Calloc(1, alloc_size);
+    if (elements == NULL) {
+        PyErr_NoMemory();
+        return -1;
+    }
+    ffi_type **merged_elements = &elements[length + 1];
+    ffi_type *merged_struct = (ffi_type *)&merged_elements[merged.end + 1];
+    merged_struct->size = stginfo->ffi_type_pointer.size;
+    merged_struct->alignment = stginfo->ffi_type_pointer.alignment;
+    merged_struct->type = FFI_TYPE_STRUCT;
+    merged_struct->elements = merged_elements;
+    elements[0] = merged_struct;
+
+    size_t offset = 0;
+#if defined(__x86_64__) || defined(__aarch64__) || defined(_M_ARM64) \
+    || defined(__arm__) || (defined(__powerpc64__) && _CALL_ELF == 2)
+    /* A union which only contains scalars of the same floating-point type
+     * is passed in floating-point registers. */
+    if (merged.same_type) {
+        for (; offset < merged.end; offset += merged.float_type->size) {
+            *merged_elements++ = merged.float_type;
+        }
+    }
+#endif
+#if defined(__x86_64__)
+    /* Every 8 bytes are passed in a floating-point register if they only
+     * contain floating-point data, and in an integer register otherwise.
+     * But the union can be at offset 4 in the containing structure. */
+    while (offset < merged.end) {
+        if (!merged.has_integer[offset / 4]) {
+            *merged_elements++ = &ffi_type_float;
+            offset += 4;
+        }
+        else {
+            do {
+                *merged_elements++ = &ffi_type_uint8;
+                offset++;
+            } while (offset < merged.end && offset % 4);
+        }
+    }
+#endif
+    /* Otherwise it is passed as integers, regardless of the members. */
+    for (; offset < merged.end; offset++) {
+        *merged_elements++ = &ffi_type_uint8;
+    }
+
+    PyMem_Free(members);
+    stginfo->ffi_type_pointer.elements = elements;
+    return 0;
 }

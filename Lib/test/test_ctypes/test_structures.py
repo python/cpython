@@ -724,7 +724,6 @@ class StructureTestCase(unittest.TestCase, StructCheckMixin):
             self.assertEqual(f2, [0x4567, 0x0123, 0xcdef, 0x89ab,
                                   0x3210, 0x7654, 0xba98, 0xfedc])
 
-    @unittest.skipIf(True, 'Test disabled for now - see gh-60779/gh-60780')
     def test_union_by_value(self):
         # See gh-60779
 
@@ -742,7 +741,7 @@ class StructureTestCase(unittest.TestCase, StructCheckMixin):
                 ('a_long', c_long),
                 ('a_struct', Nested1),
             ]
-        self.check_struct(Test4)
+        self.check_union(Test4)
 
         class Nested2(Structure):
             _fields_ = [
@@ -760,22 +759,26 @@ class StructureTestCase(unittest.TestCase, StructCheckMixin):
         self.check_struct(Test5)
 
         test4 = Test4()
+        test4.a_struct.an_int = 1
+        test4.a_struct.another_int = 0
         dll = CDLL(_ctypes_test.__file__)
-        with self.assertRaises(TypeError) as ctx:
-            func = dll._testfunc_union_by_value1
-            func.restype = c_long
-            func.argtypes = (Test4,)
-            result = func(test4)
-        self.assertEqual(ctx.exception.args[0], 'item 1 in _argtypes_ passes '
-                         'a union by value, which is unsupported.')
+        func = dll._testfunc_union_by_value1
+        func.restype = c_long
+        func.argtypes = (Test4,)
+        result = func(test4)
+        self.assertEqual(result, test4.a_long + 1)
+        self.assertEqual(test4.a_struct.an_int, 1)
+
         test5 = Test5()
-        with self.assertRaises(TypeError) as ctx:
-            func = dll._testfunc_union_by_value2
-            func.restype = c_long
-            func.argtypes = (Test5,)
-            result = func(test5)
-        self.assertEqual(ctx.exception.args[0], 'item 1 in _argtypes_ passes '
-                         'a union by value, which is unsupported.')
+        test5.an_int = 1000
+        test5.nested.an_int = 200
+        func = dll._testfunc_union_by_value2
+        func.restype = c_long
+        func.argtypes = (Test5,)
+        result = func(test5)
+        self.assertEqual(result, 1200)
+        self.assertEqual(test5.an_int, 1000)
+        self.assertEqual(test5.nested.an_int, 200)
 
         # passing by reference should be OK
         test4.a_long = 12345;
@@ -820,13 +823,110 @@ class StructureTestCase(unittest.TestCase, StructCheckMixin):
         self.check_union(Test8)
 
         test8 = Test8()
-        with self.assertRaises(TypeError) as ctx:
-            func = dll._testfunc_bitfield_by_value2
-            func.restype = c_long
-            func.argtypes = (Test8,)
-            result = func(test8)
-        self.assertEqual(ctx.exception.args[0], 'item 1 in _argtypes_ passes '
-                         'a union by value, which is unsupported.')
+        test8.C = -3
+        func = dll._testfunc_bitfield_by_value2
+        func.restype = c_long
+        func.argtypes = (Test8,)
+        result = func(test8)
+        self.assertEqual(result, test8.A + test8.B + test8.C + test8.D)
+        self.assertEqual(test8.C, -3)
+
+    def check_by_value(self, cls, name):
+        # Pass cls to a C function and return it from a C function.
+        dll = CDLL(_ctypes_test.__file__)
+        # No padding in these types, except in DoubleInt,
+        # which shares it with a member of Doubles.
+        data = bytes(range(1, sizeof(cls) + 1))
+        arg = cls.from_buffer_copy(data)
+        out = cls()
+        func = dll[f'_testfunc_{name}']
+        func.restype = c_double
+        func.argtypes = (cls, c_double, POINTER(cls))
+        self.assertEqual(func(arg, 1.5, byref(out)), 1.5)
+        self.assertEqual(bytes(out), data)
+
+        func = dll[f'_testfunc_ret_{name}']
+        func.restype = cls
+        func.argtypes = (POINTER(cls),)
+        self.assertEqual(bytes(func(byref(arg))), data)
+
+    def test_union_by_value_registers(self):
+        # See gh-60779.  The used registers depend on all members.
+
+        # These should mirror the unions in Modules/_ctypes/_ctypes_test.c
+
+        class Doubles(Structure):
+            _fields_ = [('x', c_double), ('y', c_double)]
+
+        class DoubleInt(Structure):
+            _fields_ = [('x', c_double), ('y', c_int)]
+
+        class union_double_int(Union):
+            _fields_ = [('a', c_double), ('b', c_int)]
+
+        class union_float_double(Union):
+            _fields_ = [('a', c_float), ('b', c_double)]
+
+        class union_float_floats(Union):
+            _fields_ = [('a', c_float), ('b', c_float * 3)]
+
+        class union_int_floats(Union):
+            _fields_ = [('a', c_int), ('b', c_float * 2)]
+
+        class union_doubles(Union):
+            _fields_ = [('a', c_double * 2), ('b', Doubles)]
+
+        class union_double_ints(Union):
+            _fields_ = [('a', Doubles), ('b', DoubleInt)]
+
+        class union_large(Union):
+            _fields_ = [('a', c_double * 5), ('b', c_int)]
+
+        class Base(Union):
+            _fields_ = [('b', c_int)]
+
+        class Derived(Base):
+            _fields_ = [('a', c_double)]
+
+        class Sub(union_double_int):
+            pass
+
+        for cls, name in [
+            (union_double_int, 'union_double_int'),
+            (Derived, 'union_double_int'),
+            (Sub, 'union_double_int'),
+            (union_float_double, 'union_float_double'),
+            (union_float_floats, 'union_float_floats'),
+            (union_int_floats, 'union_int_floats'),
+            (union_doubles, 'union_doubles'),
+            (union_double_ints, 'union_double_ints'),
+            (union_large, 'union_large'),
+        ]:
+            with self.subTest(cls=cls.__name__):
+                self.check_by_value(cls, name)
+
+    # libffi 3.2 aborts if a nested structure is not aligned to 8 bytes.
+    @unittest.skipIf(sys.platform == 'sunos5', 'requires newer libffi')
+    def test_struct_with_union_by_value(self):
+        # See gh-60779.  The union is not aligned to 8 bytes.
+
+        # These should mirror the types in Modules/_ctypes/_ctypes_test.c
+
+        class union_float_floats(Union):
+            _fields_ = [('a', c_float), ('b', c_float * 3)]
+
+        class union_int_floats(Union):
+            _fields_ = [('a', c_int), ('b', c_float * 2)]
+
+        class struct_with_union1(Structure):
+            _fields_ = [('x', c_float), ('u', union_float_floats)]
+
+        class struct_with_union2(Structure):
+            _fields_ = [('x', c_float), ('u', union_int_floats)]
+
+        for cls in struct_with_union1, struct_with_union2:
+            with self.subTest(cls=cls.__name__):
+                self.check_by_value(cls, cls.__name__)
 
     def test_bitfield_by_value(self):
         # See gh-60780

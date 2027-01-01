@@ -1,0 +1,3 @@
+Fix passing :mod:`ctypes` unions and structures containing unions
+to functions by value and returning them from functions.
+Previously, this could crash or corrupt the arguments on some platforms.

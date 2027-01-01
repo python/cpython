@@ -501,6 +501,44 @@ _testfunc_bitfield_by_value5(Test12 in, int *sum) {
     return in.base.x;
 }
 
+#define DEFINE_BY_VALUE(KIND, NAME, FIRST, SECOND)      \
+    typedef KIND {                                      \
+        FIRST;                                          \
+        SECOND;                                         \
+    } NAME;                                             \
+                                                        \
+    EXPORT(double)                                      \
+    _testfunc_ ## NAME(NAME in, double x, NAME *out) {  \
+        *out = in;                                      \
+        return x;                                       \
+    }                                                   \
+                                                        \
+    EXPORT(NAME)                                        \
+    _testfunc_ret_ ## NAME(NAME *in) {                  \
+        return *in;                                     \
+    }
+
+#define UNION_BY_VALUE(NAME, FIRST, SECOND) \
+    DEFINE_BY_VALUE(union, NAME, FIRST, SECOND)
+#define STRUCT_BY_VALUE(NAME, FIRST, SECOND) \
+    DEFINE_BY_VALUE(struct, NAME, FIRST, SECOND)
+
+UNION_BY_VALUE(union_double_int, double a, int b)
+UNION_BY_VALUE(union_float_double, float a, double b)
+UNION_BY_VALUE(union_float_floats, float a, float b[3])
+UNION_BY_VALUE(union_int_floats, int a, float b[2])
+UNION_BY_VALUE(union_doubles, double a[2], struct { double x; double y; } b)
+UNION_BY_VALUE(union_double_ints,
+               struct { double x; double y; } a,
+               struct { double x; int y; } b)
+UNION_BY_VALUE(union_large, double a[5], int b)
+
+/* The union is not aligned to 8 bytes. */
+STRUCT_BY_VALUE(struct_with_union1,
+               float x, union_float_floats u)
+STRUCT_BY_VALUE(struct_with_union2,
+               float x, union_int_floats u)
+
 EXPORT(void)testfunc_array(int values[4])
 {
     printf("testfunc_array %d %d %d %d\n",
