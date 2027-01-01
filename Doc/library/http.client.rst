@@ -425,7 +425,7 @@ HTTPConnection Objects
    the CONNECT request. Non-string header values are converted to strings via
    :func:`str`.
 
-   As HTTP/1.1 is used for HTTP CONNECT tunnelling request, `as per the RFC
+   As HTTP/1.1 is used for HTTP CONNECT tunnelling requests, `as per the RFC
    <https://datatracker.ietf.org/doc/html/rfc7231#section-4.3.6>`_, an HTTP ``Host:``
    header must be provided, matching the authority-form of the request target
    provided as the destination for the CONNECT request. If an HTTP ``Host:``
