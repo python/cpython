@@ -248,13 +248,12 @@ read_py_long(
         return -1;
     }
 
-    uintptr_t lv_tag = GET_MEMBER(uintptr_t, long_obj, unwinder->debug_offsets.long_object.lv_tag);
-    int negative = (lv_tag & 3) == 2;
-    Py_ssize_t size = lv_tag >> 3;
-
-    if (size == 0) {
+    uint16_t lv_tag = GET_MEMBER(uint16_t, long_obj, unwinder->debug_offsets.long_object.lv_tag);
+    if ((lv_tag & 3) == 1) {
         return 0;
     }
+    int negative = (lv_tag & 3) == 2;
+    Py_ssize_t size = GET_MEMBER(Py_ssize_t, long_obj, unwinder->debug_offsets.long_object.ob_size);
 
     // Validate size: reject garbage (negative or unreasonably large)
     if (size < 0 || size > MAX_LONG_DIGITS) {

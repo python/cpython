@@ -64,13 +64,14 @@ typedef long stwodigits; /* signed variant of twodigits */
 /* Long integer representation.
 
    Long integers are made up of a number of 30- or 15-bit digits, depending on
-   the platform. The number of digits (ndigits) is stored in the high bits of
-   the lv_tag field (lvtag >> _PyLong_NON_SIZE_BITS).
+   the platform. The number of digits (ndigits) is stored in the ob_size field,
+   which is 1 for zero (ob_digit[0] is 0), so Py_SIZE() is always the number
+   of allocated digits.
 
    The absolute value of a number is equal to
         SUM(for i=0 through ndigits-1) ob_digit[i] * 2**(PyLong_SHIFT*i)
 
-   The sign of the value is stored in the lower 2 bits of lv_tag.
+   The sign of the value is stored in the lower 2 bits of the lv_tag field.
 
     - 0: Positive
     - 1: Zero
@@ -86,17 +87,16 @@ typedef long stwodigits; /* signed variant of twodigits */
    The allocation function takes care of allocating extra memory
    so that ob_digit[0] ... ob_digit[ndigits-1] are actually available.
    We always allocate memory for at least one digit, so accessing ob_digit[0]
-   is always safe. However, in the case ndigits == 0, the contents of
-   ob_digit[0] may be undefined.
+   is always safe.
 */
 
 typedef struct _PyLongValue {
-    uintptr_t lv_tag; /* Number of digits, sign and flags */
+    uint16_t lv_tag; /* Sign and flags */
     digit ob_digit[1];
 } _PyLongValue;
 
 struct _longobject {
-    PyObject_HEAD
+    PyObject_VAR_HEAD
     _PyLongValue long_value;
 };
 
@@ -115,13 +115,13 @@ Py_DEPRECATED(3.14) PyAPI_FUNC(PyLongObject*) _PyLong_FromDigits(
  * if user code didn't need them inlined. */
 
 #define _PyLong_SIGN_MASK 3
-#define _PyLong_NON_SIZE_BITS 3
 
 
 static inline int
 _PyLong_IsCompact(const PyLongObject* op) {
-    assert(PyType_HasFeature(op->ob_base.ob_type, Py_TPFLAGS_LONG_SUBCLASS));
-    return op->long_value.lv_tag < (2 << _PyLong_NON_SIZE_BITS);
+    assert(PyType_HasFeature(op->ob_base.ob_base.ob_type,
+                             Py_TPFLAGS_LONG_SUBCLASS));
+    return op->ob_base.ob_size <= 1;
 }
 
 #define PyUnstable_Long_IsCompact _PyLong_IsCompact
@@ -130,7 +130,8 @@ static inline Py_ssize_t
 _PyLong_CompactValue(const PyLongObject *op)
 {
     Py_ssize_t sign;
-    assert(PyType_HasFeature(op->ob_base.ob_type, Py_TPFLAGS_LONG_SUBCLASS));
+    assert(PyType_HasFeature(op->ob_base.ob_base.ob_type,
+                             Py_TPFLAGS_LONG_SUBCLASS));
     assert(PyUnstable_Long_IsCompact(op));
     sign = 1 - (op->long_value.lv_tag & _PyLong_SIGN_MASK);
     if (sign == 0) {

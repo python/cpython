@@ -167,12 +167,12 @@ PyAPI_FUNC(int) _PyLong_UInt64_Converter(PyObject *, void *);
 /* Long value tag bits:
  * 0-1: Sign bits value = (1-sign), ie. negative=2, positive=0, zero=1.
  * 2: Set to 1 for the small ints
- * 3+ Unsigned digit count
+ *
+ * The number of digits is stored in ob_size (1 for zero).
  */
 #define SIGN_MASK 3
 #define SIGN_ZERO 1
 #define SIGN_NEGATIVE 2
-#define NON_SIZE_BITS 3
 #define IMMORTALITY_BIT_MASK (1 << 2)
 
 /* The functions _PyLong_IsCompact and _PyLong_CompactValue are defined
@@ -190,9 +190,6 @@ PyAPI_FUNC(int) _PyLong_UInt64_Converter(PyObject *, void *);
 #if SIGN_MASK != _PyLong_SIGN_MASK
 #  error "SIGN_MASK does not match _PyLong_SIGN_MASK"
 #endif
-#if NON_SIZE_BITS != _PyLong_NON_SIZE_BITS
-#  error "NON_SIZE_BITS does not match _PyLong_NON_SIZE_BITS"
-#endif
 
 /* All *compact" values are guaranteed to fit into
  * a Py_ssize_t with at least one bit to spare.
@@ -204,7 +201,8 @@ PyAPI_FUNC(int) _PyLong_UInt64_Converter(PyObject *, void *);
 static inline int
 _PyLong_IsNonNegativeCompact(const PyLongObject* op) {
     assert(PyLong_Check(op));
-    return ((op->long_value.lv_tag & ~IMMORTALITY_BIT_MASK) <= (1 << NON_SIZE_BITS));
+    return (op->ob_base.ob_size <= 1
+            && (op->long_value.lv_tag & SIGN_NEGATIVE) == 0);
 }
 
 
@@ -212,7 +210,8 @@ static inline int
 _PyLong_BothAreCompact(const PyLongObject* a, const PyLongObject* b) {
     assert(PyLong_Check(a));
     assert(PyLong_Check(b));
-    return (a->long_value.lv_tag | b->long_value.lv_tag) < (2 << NON_SIZE_BITS);
+    /* ob_size is at least 1 */
+    return (a->ob_base.ob_size | b->ob_base.ob_size) == 1;
 }
 static inline bool
 _PyLong_IsZero(const PyLongObject *op)
@@ -251,7 +250,8 @@ static inline Py_ssize_t
 _PyLong_DigitCount(const PyLongObject *op)
 {
     assert(PyLong_Check(op));
-    return (Py_ssize_t)(op->long_value.lv_tag >> NON_SIZE_BITS);
+    /* ob_size is 1 for zero */
+    return op->ob_base.ob_size - _PyLong_IsZero(op);
 }
 
 /* Equivalent to _PyLong_DigitCount(op) * _PyLong_NonCompactSign(op) */
@@ -260,7 +260,7 @@ _PyLong_SignedDigitCount(const PyLongObject *op)
 {
     assert(PyLong_Check(op));
     Py_ssize_t sign = 1 - (op->long_value.lv_tag & SIGN_MASK);
-    return sign * (Py_ssize_t)(op->long_value.lv_tag >> NON_SIZE_BITS);
+    return sign * op->ob_base.ob_size;
 }
 
 static inline int
@@ -292,10 +292,10 @@ _PyLong_InitTag(PyLongObject *op)
 {
     assert(PyLong_Check(op));
     op->long_value.lv_tag = SIGN_ZERO; /* non-immortal zero */
+    op->ob_base.ob_size = 1;
 }
 
-#define TAG_FROM_SIGN_AND_SIZE(sign, size) \
-    ((uintptr_t)(1 - (sign)) | ((uintptr_t)(size) << NON_SIZE_BITS))
+#define TAG_FROM_SIGN(sign) ((uint16_t)(1 - (sign)))
 
 static inline void
 _PyLong_SetSignAndDigitCount(PyLongObject *op, int sign, Py_ssize_t size)
@@ -304,41 +304,42 @@ _PyLong_SetSignAndDigitCount(PyLongObject *op, int sign, Py_ssize_t size)
     assert(-1 <= sign && sign <= 1);
     assert(sign != 0 || size == 0);
     assert(!_PyLong_IsSmallInt(op));
-    op->long_value.lv_tag = TAG_FROM_SIGN_AND_SIZE(sign, size);
+    op->long_value.lv_tag = TAG_FROM_SIGN(sign);
+    op->ob_base.ob_size = size ? size : 1;
 }
 
 static inline void
 _PyLong_SetDigitCount(PyLongObject *op, Py_ssize_t size)
 {
-    assert(size >= 0);
+    assert(size > 0);
+    assert(!_PyLong_IsZero(op));
     assert(!_PyLong_IsSmallInt(op));
-    op->long_value.lv_tag = (((size_t)size) << NON_SIZE_BITS) | (op->long_value.lv_tag & SIGN_MASK);
+    op->ob_base.ob_size = size;
 }
-
-#define NON_SIZE_MASK ~(uintptr_t)((1 << NON_SIZE_BITS) - 1)
 
 static inline void
 _PyLong_FlipSign(PyLongObject *op)
 {
     assert(!_PyLong_IsSmallInt(op));
     unsigned int flipped_sign = 2 - (op->long_value.lv_tag & SIGN_MASK);
-    op->long_value.lv_tag &= NON_SIZE_MASK;
-    op->long_value.lv_tag |= flipped_sign;
+    op->long_value.lv_tag = flipped_sign;
 }
 
 #define _PyLong_DIGIT_INIT(val) \
     { \
-        .ob_base = _PyObject_HEAD_INIT(&PyLong_Type), \
+        .ob_base = { \
+            .ob_base = _PyObject_HEAD_INIT(&PyLong_Type), \
+            .ob_size = 1, \
+        }, \
         .long_value  = { \
-            .lv_tag = TAG_FROM_SIGN_AND_SIZE( \
-                (val) == 0 ? 0 : ((val) < 0 ? -1 : 1), \
-                (val) == 0 ? 0 : 1) | IMMORTALITY_BIT_MASK, \
+            .lv_tag = TAG_FROM_SIGN( \
+                (val) == 0 ? 0 : ((val) < 0 ? -1 : 1)) | IMMORTALITY_BIT_MASK, \
             { ((val) >= 0 ? (val) : -(val)) }, \
         } \
     }
 
-#define _PyLong_FALSE_TAG TAG_FROM_SIGN_AND_SIZE(0, 0)
-#define _PyLong_TRUE_TAG TAG_FROM_SIGN_AND_SIZE(1, 1)
+#define _PyLong_FALSE_TAG TAG_FROM_SIGN(0)
+#define _PyLong_TRUE_TAG TAG_FROM_SIGN(1)
 
 static inline int
 _PyLong_CheckExactAndCompact(PyObject *op)
