@@ -1,0 +1,2 @@
+Symlink ``abi3t-compat`` DLLs (such as ``python3t.dll``) when creating a
+virtual environment with ``--symlinks`` on Windows.
