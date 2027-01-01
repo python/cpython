@@ -1456,6 +1456,9 @@ encodings.
 |                    |         | ``errors='strict'`` is    |
 |                    |         | supported.                |
 |                    |         |                           |
+|                    |         | The decoder accepts some  |
+|                    |         | non-canonical forms.      |
+|                    |         |                           |
 |                    |         | .. versionadded:: next    |
 +--------------------+---------+---------------------------+
 

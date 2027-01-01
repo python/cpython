@@ -1,0 +1,2 @@
+The ``utf-7-imap`` codec now rejects shift sequences with non-zero padding
+bits, such as ``b'&AOl-'``, when decoding, as the ``utf-7`` codec does.

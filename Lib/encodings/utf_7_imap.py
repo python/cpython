@@ -81,7 +81,8 @@ def utf_7_imap_decode(input, errors='strict', final=True):
                 b64 = input[i + 1:j]
                 try:
                     data = binascii.a2b_base64(b64, alphabet=_alphabet,
-                                               strict_mode=True, padded=False)
+                                               strict_mode=True, padded=False,
+                                               canonical=True)
                 except binascii.Error:
                     data = b''
                 if not data or len(data) % 2:
