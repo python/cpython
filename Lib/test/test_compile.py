@@ -3937,5 +3937,172 @@ class TestInstructionSequence(unittest.TestCase):
             self.assertEqual(t.__static_attributes__, attributes)
 
 
+class TestCompileScopeMap(unittest.TestCase):
+    """Regression tests for _PyST_ScopeMap and scope-slot isolation."""
+
+    def test_type_param_slot_separation(self):
+        code = textwrap.dedent("""
+            def fn[T: (lambda: 'bound') = (lambda: 'default'),
+                   *Ts = (lambda: ('ts',)),
+                   **P = (lambda: ('p',))](
+                x: T
+            ) -> tuple[T, Ts, P]:
+                return x
+
+            async def afn[T: (lambda: 'abound') = (lambda: 'adefault')](
+                x: T
+            ) -> T:
+                return x
+
+            class Box[T: (lambda: 'cbound') = (lambda: 'cdefault')]:
+                attr: T
+
+            type Alias[T: (lambda: 'tbound') = (lambda: 'tdefault')] = list[T]
+        """)
+        ns = run_code(code)
+
+        t, ts, p = ns["fn"].__type_params__
+        self.assertEqual(t.__bound__(), "bound")
+        self.assertEqual(t.__default__(), "default")
+        self.assertEqual(ts.__default__(), ("ts",))
+        self.assertEqual(p.__default__(), ("p",))
+        self.assertEqual(ns["fn"].__annotate__.__qualname__, "fn.__annotate__")
+
+        at, = ns["afn"].__type_params__
+        self.assertEqual(at.__bound__(), "abound")
+        self.assertEqual(at.__default__(), "adefault")
+        self.assertEqual(ns["afn"].__annotate__.__qualname__, "afn.__annotate__")
+
+        ct, = ns["Box"].__type_params__
+        self.assertEqual(ct.__bound__(), "cbound")
+        self.assertEqual(ct.__default__(), "cdefault")
+        self.assertEqual(ns["Box"].__annotate__(1), {"attr": ct})
+
+        tt, = ns["Alias"].__type_params__
+        self.assertEqual(tt.__bound__(), "tbound")
+        self.assertEqual(tt.__default__(), "tdefault")
+        self.assertEqual(ns["Alias"].__value__, list[tt])
+
+        if _testinternalcapi is not None:
+            tree = ast.parse(code, "<test>", "exec")
+            seq, md = _testinternalcapi.compiler_codegen(tree, "<test>", 0)
+            self.assertIn("consts", md)
+            self.assertGreater(len(seq.get_instructions()), 0)
+
+    def test_function_body_annotations_unused_scopes(self):
+        code = textwrap.dedent("""
+            def outer(flag):
+                if flag:
+                    local_ann: [x for x in range(2)] = [1]
+                    nested_ann: (lambda: [y for y in range(2)]) = 2
+                    return local_ann, nested_ann
+                def inner(a: int) -> str:
+                    inner_ann: dict[str, int]
+                    return str(a)
+                return inner
+        """)
+        ns = run_code(code)
+        self.assertEqual(ns["outer"](True), ([1], 2))
+        self.assertEqual(ns["outer"](False)(3), "3")
+
+    def test_inlined_comprehension_class_and_local_isolation(self):
+        code = textwrap.dedent("""
+            x = "module_x"
+            class C:
+                x = "class_x"
+                direct = [x for _ in range(1)]
+                nested = [[x for _ in range(1)] for _ in range(1)]
+
+            def with_cell_and_exc():
+                item = "outer"
+                def capture():
+                    return item
+                try:
+                    _ = [1 / 0 for item in range(1)]
+                except ZeroDivisionError:
+                    pass
+                return capture()
+        """)
+        ns = run_code(code)
+        self.assertEqual(ns["C"].direct, ["module_x"])
+        self.assertEqual(ns["C"].nested, [["module_x"]])
+        self.assertEqual(ns["with_cell_and_exc"](), "outer")
+
+    def test_class_inlined_comp_cell_and_enclosing_freevar(self):
+        code = textwrap.dedent("""
+            def outer_no_class_var():
+                x = "outer"
+                class C:
+                    funcs = [lambda: x for x in [1, 2]]
+                    def m():
+                        return x
+                return C
+
+            def outer_with_class_var():
+                x = "outer"
+                class C:
+                    x = "class_x"
+                    funcs = [lambda: x for x in [1, 2]]
+                    def m(self):
+                        return x
+                return C
+
+            class Base:
+                def f(self):
+                    return "base"
+
+            class Sub(Base):
+                makers = [lambda self: super().f() for _ in (1,)]
+        """)
+        ns = run_code(code)
+        c1 = ns["outer_no_class_var"]()
+        self.assertEqual([fn() for fn in c1.funcs], [2, 2])
+        self.assertEqual(c1.m(), "outer")
+
+        c2 = ns["outer_with_class_var"]()
+        self.assertEqual([fn() for fn in c2.funcs], [2, 2])
+        self.assertEqual(c2().m(), "outer")
+
+        sub = ns["Sub"]()
+        self.assertEqual([maker(sub) for maker in sub.makers], ["base"])
+
+    def test_inlined_comp_cell_shadowing_enclosing_freevar(self):
+        code = textwrap.dedent("""
+            def outer():
+                x = "outer_local"
+                def inner():
+                    before = x
+                    res = [[(x, (lambda: x)()) for _ in (1,)] for x in (10, 20)]
+                    return before, res, x
+                return inner(), x
+        """)
+        ns = run_code(code)
+        self.assertEqual(
+            ns["outer"](),
+            (("outer_local", [[(10, 10)], [(20, 20)]], "outer_local"), "outer_local"),
+        )
+
+    def test_symtable_and_compile_isolation(self):
+        import symtable
+
+        code = textwrap.dedent("""
+            def plain_generic[T](x: T, /) -> T:
+                return x
+
+            def default_generic[T](x: T = 1) -> T:
+                return x
+        """)
+        st_before = symtable.symtable(code, "<test>", "exec")
+        ns = run_code(code)
+        st_after = symtable.symtable(code, "<test>", "exec")
+
+        self.assertEqual(ns["plain_generic"](42), 42)
+        self.assertEqual(ns["default_generic"](), 1)
+        self.assertEqual(
+            [c.get_identifiers() for c in st_before.get_children()],
+            [c.get_identifiers() for c in st_after.get_children()],
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

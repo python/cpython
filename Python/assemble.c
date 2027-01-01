@@ -5,6 +5,7 @@
 #include "pycore_opcode_utils.h"    // IS_BACKWARDS_JUMP_OPCODE
 #include "pycore_opcode_metadata.h" // is_pseudo_target, _PyOpcode_Caches
 #include "pycore_pystate.h"         // _PyInterpreterState_GET()
+#include "pycore_runtime.h"         // _Py_ID()
 #include "pycore_symtable.h"        // _Py_SourceLocation
 #include "pycore_tuple.h"           // _PyTuple_ITEMS()
 #include "pycore_unicodeobject.h"   // _PyUnicode_InternImmortal()
@@ -575,7 +576,14 @@ compute_localsplus_info(_PyCompile_CodeUnitMetadata *umd, int nlocalsplus,
                 kind |= CO_FAST_CELL;
             }
 
-            _Py_set_localsplus_info(offset, k, kind, names, kinds);
+            /* Annotation-like scopes bind slot 0 as ".format" in the symtable
+             * so user code can still reference "format", while exposing slot 0
+             * as "format" in co_localsplusnames for inspect.signature(). */
+            PyObject *display_name =
+                (offset == 0 && umd->u_rename_slot0_format)
+                ? &_Py_ID(format)
+                : k;
+            _Py_set_localsplus_info(offset, display_name, kind, names, kinds);
         }
     }
     int nlocals = (int)PyDict_GET_SIZE(umd->u_varnames);

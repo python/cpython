@@ -1,0 +1,3 @@
+Internal compiler refactoring: introduce ``_PyST_ScopeMap`` and
+``_PyST_BuildScopeMap()`` to decouple bytecode compilation from
+``struct symtable`` and free the symbol table before code generation begins.
