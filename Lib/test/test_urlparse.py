@@ -1590,6 +1590,80 @@ class UrlParseTestCase(unittest.TestCase):
                           encoding='utf-8')
         self.assertRaises(TypeError, urllib.parse.quote, b'foo', errors='strict')
 
+    def test_quote_ascii_fastpath(self):
+        all_ascii = ''.join(chr(i) for i in range(128))
+        all_ascii_bytes = bytes(range(128))
+
+        # Verify quote() and quote_plus() match quote_from_bytes() across all
+        # 128 ASCII characters and custom safe values.
+        for safe in ('/', '', ' ', '+', ' /?=&', '~_-.'):
+            expected_quote = urllib.parse.quote_from_bytes(all_ascii_bytes, safe)
+            self.assertEqual(urllib.parse.quote(all_ascii, safe=safe),
+                             expected_quote)
+
+            expected_plus = urllib.parse.quote_from_bytes(
+                all_ascii_bytes, safe + ' '
+            ).replace(' ', '+')
+            self.assertEqual(urllib.parse.quote_plus(all_ascii, safe=safe),
+                             expected_plus)
+
+        # Every individual ASCII char as safe
+        for i in range(128):
+            ch = chr(i)
+            expected = urllib.parse.quote_from_bytes(all_ascii_bytes, ch)
+            self.assertEqual(urllib.parse.quote(all_ascii, safe=ch), expected)
+            expected_plus = urllib.parse.quote_from_bytes(
+                all_ascii_bytes, ch + ' '
+            ).replace(' ', '+')
+            self.assertEqual(urllib.parse.quote_plus(all_ascii, safe=ch),
+                             expected_plus)
+
+        # safe=' ' in quote_plus still encodes spaces as '+'
+        self.assertEqual(urllib.parse.quote_plus('a b+c', safe=' '), 'a+b%2Bc')
+        self.assertEqual(urllib.parse.quote_plus('a b+c', safe='+'), 'a+b+c')
+
+        # Non-ASCII safe characters are ignored
+        self.assertEqual(urllib.parse.quote('a/b c', safe='é/'), 'a/b%20c')
+        self.assertEqual(urllib.parse.quote_plus('a/b c', safe='é/'), 'a/b+c')
+
+        # Non-ASCII string fallback
+        self.assertEqual(urllib.parse.quote('café /a'), 'caf%C3%A9%20/a')
+        self.assertEqual(urllib.parse.quote_plus('café /a'), 'caf%C3%A9+%2Fa')
+
+        # Encodings: ASCII-compatible and non-ASCII-compatible
+        for enc in (None, 'utf-8', 'ascii', 'latin-1'):
+            self.assertEqual(urllib.parse.quote('a b/c', encoding=enc),
+                             'a%20b/c')
+            self.assertEqual(urllib.parse.quote_plus('a b/c', encoding=enc),
+                             'a+b%2Fc')
+        self.assertEqual(
+            urllib.parse.quote('abc', encoding='utf-16'),
+            urllib.parse.quote_from_bytes('abc'.encode('utf-16'), '/'),
+        )
+        self.assertEqual(
+            urllib.parse.quote_plus('a b', encoding='utf-16'),
+            urllib.parse.quote_from_bytes('a b'.encode('utf-16'), ' ').replace(' ', '+'),
+        )
+
+        # bytes inputs and bytes safe
+        self.assertEqual(urllib.parse.quote(b'a b/c'), 'a%20b/c')
+        self.assertEqual(urllib.parse.quote('a b/c', safe=b'/'), 'a%20b/c')
+        self.assertEqual(urllib.parse.quote_plus(b'a b/c'), 'a+b%2Fc')
+        self.assertEqual(urllib.parse.quote_plus('a b/c', safe=b'/'), 'a+b/c')
+
+    def test_quote_str_subclass(self):
+        class SubStr(str):
+            pass
+
+        empty = SubStr('')
+        self.assertIs(urllib.parse.quote(empty), empty)
+        self.assertIs(urllib.parse.quote_plus(empty), empty)
+
+        for s in (SubStr('abc'), SubStr('a b/c')):
+            self.assertEqual(urllib.parse.quote(s), urllib.parse.quote(str(s)))
+            self.assertEqual(urllib.parse.quote_plus(s),
+                             urllib.parse.quote_plus(str(s)))
+
     def test_issue14072(self):
         p1 = urllib.parse.urlsplit('tel:+31-641044153')
         self.assertEqual(p1.scheme, 'tel')
@@ -1710,7 +1784,17 @@ class UrlParseTestCase(unittest.TestCase):
         self.assertIn('Quoter', repr(quoter))
 
     def test_clear_cache_for_code_coverage(self):
+        urllib.parse.quote('a b/c')
+        urllib.parse.quote('a b/c', safe='')
+        urllib.parse.quote('a b/c', safe=':')
+        urllib.parse.quote_plus('a b/c')
+        urllib.parse.quote_plus('a b/c', safe=':')
+        self.assertGreater(urllib.parse._str_quoter.cache_info().currsize, 0)
         urllib.parse.clear_cache()
+        self.assertEqual(urllib.parse._str_quoter.cache_info().currsize, 0)
+        # Re-populating after clear_cache works identically
+        self.assertEqual(urllib.parse.quote('a b/c'), 'a%20b/c')
+        self.assertEqual(urllib.parse.quote_plus('a b/c'), 'a+b%2Fc')
 
     def test_urllib_parse_getattr_failure(self):
         """Test that urllib.parse.__getattr__() fails correctly."""

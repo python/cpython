@@ -95,6 +95,7 @@ def clear_cache():
     """Clear internal performance caches. Undocumented; some tests want it."""
     urlsplit.cache_clear()
     _byte_quoter_factory.cache_clear()
+    _str_quoter.cache_clear()
 
 # Helpers for bytes handling
 # We deliberately require applications that
@@ -1018,6 +1019,33 @@ _ALWAYS_SAFE = frozenset(b'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
 _ALWAYS_SAFE_BYTES = bytes(_ALWAYS_SAFE)
 
 
+_ALWAYS_SAFE_STR = ('ABCDEFGHIJKLMNOPQRSTUVWXYZ'
+                    'abcdefghijklmnopqrstuvwxyz'
+                    '0123456789'
+                    '_.-~')
+_ASCII_ENCODINGS = (None, 'utf-8', 'ascii', 'latin-1')
+
+@functools.lru_cache
+def _str_quoter(safe, plus=False):
+    safe_set = set(_ALWAYS_SAFE_STR) | set(safe)
+    if plus:
+        safe_set.discard(' ')
+    table = {b: f'%{b:02X}' for b in range(128) if chr(b) not in safe_set}
+    if plus:
+        table[32] = '+'
+    safe_chars = ''.join(c for c in safe_set if ord(c) < 128)
+    return safe_chars, table
+
+def _quote_ascii(string, safe, encoding, plus=False):
+    if (isinstance(string, str) and string.isascii() and
+        isinstance(safe, str) and encoding in _ASCII_ENCODINGS):
+        safe_chars, table = _str_quoter(safe, plus)
+        if not string.rstrip(safe_chars):
+            return string
+        return string.translate(table)
+    return None
+
+
 class _Quoter(dict):
     """A mapping from bytes numbers (in range(0,256)) to strings.
 
@@ -1081,6 +1109,8 @@ def quote(string, safe='/', encoding=None, errors=None):
     if isinstance(string, str):
         if not string:
             return string
+        if (res := _quote_ascii(string, safe, encoding)) is not None:
+            return res
         if encoding is None:
             encoding = 'utf-8'
         if errors is None:
@@ -1098,6 +1128,8 @@ def quote_plus(string, safe='', encoding=None, errors=None):
     HTML form values. Plus signs in the original string are escaped unless
     they are included in safe. It also does not have safe default to '/'.
     """
+    if string and (res := _quote_ascii(string, safe, encoding, plus=True)) is not None:
+        return res
     # Check if ' ' in string, where string may either be a str or bytes.  If
     # there are no spaces, the regular quote will produce the right answer.
     if ((isinstance(string, str) and ' ' not in string) or

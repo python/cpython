@@ -1,0 +1,2 @@
+Speed up :func:`urllib.parse.quote`, :func:`urllib.parse.quote_plus`, and
+:func:`urllib.parse.urlencode` for ASCII :class:`str` inputs.
