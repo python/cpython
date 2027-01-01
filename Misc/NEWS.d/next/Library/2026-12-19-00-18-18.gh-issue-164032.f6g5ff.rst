@@ -1,0 +1,3 @@
+Serializing nested elements with mixed content or ``xml:space="preserve"``
+in :mod:`xml.dom.minidom` no longer takes quadratic time in the nesting depth,
+a regression from :gh:`44376`.

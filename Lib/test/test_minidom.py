@@ -806,6 +806,37 @@ class MinidomTest(unittest.TestCase):
             parseString('<C xml:space="default"><B>A</B></C>').toprettyxml(),
             decl + '<C xml:space="default">\n\t<B>A</B>\n</C>\n')
 
+    def test_toxml_mixed_content_no_quadratic_complexity(self):
+        # gh-164032: serializing nested mixed content should be linear
+        # in the depth.
+        def work(depth):
+            doc = parseString('<a>text' * depth + '</a>' * depth)
+            total_calls = 0
+
+            # Count attribute accesses as a proxy for work done
+            def getattribute_counter(self, attr):
+                nonlocal total_calls
+                total_calls += 1
+                return object.__getattribute__(self, attr)
+
+            with support.swap_attr(Element, "__getattribute__",
+                                   getattribute_counter):
+                doc.toxml()
+            return total_calls
+
+        # Doubling the depth should not ~quadruple the work.
+        w1 = work(100)
+        w2 = work(200)
+        w3 = work(400)
+
+        self.assertGreater(w1, 0)
+        r1 = w2 / w1
+        r2 = w3 / w2
+        self.assertLess(
+            max(r1, r2), 3.2,
+            msg=f"Possible quadratic behavior: work={w1,w2,w3} ratios={r1,r2}"
+        )
+
     def test_toprettyxml_with_non_xml_whitespace(self):
         # only " \t\r\n" are whitespace in XML (see XML 1.0, 2.3)
         decl = '<?xml version="1.0" ?>\n'
