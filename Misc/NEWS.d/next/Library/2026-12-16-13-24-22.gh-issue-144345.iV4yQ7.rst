@@ -1,0 +1,2 @@
+:class:`sqlite3.Connection` objects no longer have a reference cycle, so they
+are deterministically cleaned up when they go out of scope.

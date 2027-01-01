@@ -6,8 +6,43 @@ preserve
 #  include "pycore_gc.h"          // PyGC_Head
 #  include "pycore_runtime.h"     // _Py_ID()
 #endif
-#include "pycore_modsupport.h"    // _PyArg_UnpackKeywords()
+#include "pycore_modsupport.h"    // _PyArg_CheckPositional()
 #include "pycore_unicodeobject.h" // _PyUnicode_AsUTF8NoNUL()
+
+PyDoc_STRVAR(pysqlite_compile_stmt__doc__,
+"_compile_stmt($module, connection_wr, sql, /)\n"
+"--\n"
+"\n"
+"Compile an SQL statement for the given connection");
+
+#define PYSQLITE_COMPILE_STMT_METHODDEF    \
+    {"_compile_stmt", _PyCFunction_CAST(pysqlite_compile_stmt), METH_FASTCALL, pysqlite_compile_stmt__doc__},
+
+static PyObject *
+pysqlite_compile_stmt_impl(PyObject *module, PyObject *connection_wr,
+                           PyObject *sql);
+
+static PyObject *
+pysqlite_compile_stmt(PyObject *module, PyObject *const *args, Py_ssize_t nargs)
+{
+    PyObject *return_value = NULL;
+    PyObject *connection_wr;
+    PyObject *sql;
+
+    if (!_PyArg_CheckPositional("_compile_stmt", nargs, 2, 2)) {
+        goto exit;
+    }
+    connection_wr = args[0];
+    if (!PyUnicode_Check(args[1])) {
+        _PyArg_BadArgument("_compile_stmt", "argument 2", "str", args[1]);
+        goto exit;
+    }
+    sql = args[1];
+    return_value = pysqlite_compile_stmt_impl(module, connection_wr, sql);
+
+exit:
+    return return_value;
+}
 
 static int
 pysqlite_connection_init_impl(pysqlite_Connection *self, PyObject *database,
@@ -1601,4 +1636,4 @@ exit:
 #ifndef DESERIALIZE_METHODDEF
     #define DESERIALIZE_METHODDEF
 #endif /* !defined(DESERIALIZE_METHODDEF) */
-/*[clinic end generated code: output=faee86c7feaa0937 input=a9049054013a1b77]*/
+/*[clinic end generated code: output=5f7e8d7faaba3a93 input=a9049054013a1b77]*/
