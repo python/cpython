@@ -343,6 +343,7 @@ get_awaited_coro_address(
 static int
 parse_coro_chain(
     RemoteUnwinderObject *unwinder,
+    uintptr_t task_address,
     uintptr_t coro_address,
     PyObject *render_to
 ) {
@@ -403,6 +404,17 @@ parse_coro_chain(
         Py_DECREF(name);
 
         if (frame_state == FRAME_EXECUTING && unwinder->walked_thread_addr) {
+            // An eager task and its parent can both have executing frames
+            uintptr_t running_task_addr;
+            if (find_running_task_in_thread(unwinder,
+                                            unwinder->walked_thread_addr,
+                                            &running_task_addr) < 0) {
+                return -1;
+            }
+            if (task_address != running_task_addr) {
+                return 0;
+            }
+
             // gh-158443: a running coroutine keeps its inner frames on the thread stack
             if (parse_async_frame_chain(unwinder, render_to,
                                         unwinder->walked_thread_addr,
@@ -464,7 +476,8 @@ create_task_result(
         uintptr_t coro_addr = GET_MEMBER_NO_TAG(uintptr_t, task_obj, unwinder->async_debug_offsets.asyncio_task_object.task_coro);
 
         if ((void*)coro_addr != NULL) {
-            if (parse_coro_chain(unwinder, coro_addr, call_stack) < 0) {
+            if (parse_coro_chain(unwinder, task_address,
+                                 coro_addr, call_stack) < 0) {
                 set_exception_cause(unwinder, PyExc_RuntimeError, "Failed to parse coroutine chain");
                 goto error;
             }

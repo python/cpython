@@ -554,6 +554,20 @@ class TestSelfStackTrace(RemoteInspectionTestBase):
 
         self.assertEqual(asyncio.run(main()), [["inner", "middle", "main"]])
 
+    def test_running_eager_task_stack(self):
+        # gh-158443
+        async def child():
+            return RemoteUnwinder(os.getpid()).get_all_awaited_by()
+
+        async def main():
+            asyncio.current_task().set_name("parent")
+            return await asyncio.create_task(
+                child(), name="child", eager_start=True)
+
+        stacks = self._extract_coroutine_funcnames(asyncio.run(main()))
+        self.assertEqual(stacks["parent"], ["main"])
+        self.assertEqual(stacks["child"], ["child"])
+
     @skip_if_not_supported
     @requires_subinterpreters
     def test_all_awaited_by_covers_every_interpreter(self):
