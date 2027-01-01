@@ -128,7 +128,8 @@ class PrettyPrintTests(DebuggerTests):
         # Python.
         stdout, stderr = run_gdb(
             '--eval-command',
-            'python import gdb; print(gdb.host_charset())')
+            'python import gdb; print(gdb.host_charset() '
+            'if hasattr(gdb, "host_charset") else "ascii")')
 
         encoding = stdout.strip()
         if not encoding:
