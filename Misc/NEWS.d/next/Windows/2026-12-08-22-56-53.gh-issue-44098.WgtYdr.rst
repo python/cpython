@@ -1,0 +1,2 @@
+:class:`mmap.mmap` now releases the GIL while creating the file mapping and
+mapping its view.
