@@ -3281,19 +3281,24 @@ f'''__{
 
     def test_tabs(self):
 
-        self.check_tokenize('@staticmethod\ndef foo(x,y): pass', """\
-    AT         '@'           (1, 0) (1, 1)
-    NAME       'staticmethod' (1, 1) (1, 13)
-    NEWLINE    ''            (1, 13) (1, 13)
-    NAME       'def'         (2, 0) (2, 3)
-    NAME       'foo'         (2, 4) (2, 7)
-    LPAR       '('           (2, 7) (2, 8)
-    NAME       'x'           (2, 8) (2, 9)
-    COMMA      ','           (2, 9) (2, 10)
-    NAME       'y'           (2, 10) (2, 11)
-    RPAR       ')'           (2, 11) (2, 12)
-    COLON      ':'           (2, 12) (2, 13)
-    NAME       'pass'        (2, 14) (2, 18)
+        # Evil tabs
+        self.check_tokenize("def f():\n"
+                            "\tif x\n"
+                            "        \tpass", """\
+    NAME       'def'         (1, 0) (1, 3)
+    NAME       'f'           (1, 4) (1, 5)
+    LPAR       '('           (1, 5) (1, 6)
+    RPAR       ')'           (1, 6) (1, 7)
+    COLON      ':'           (1, 7) (1, 8)
+    NEWLINE    ''            (1, 8) (1, 8)
+    INDENT     ''            (2, -1) (2, -1)
+    NAME       'if'          (2, 1) (2, 3)
+    NAME       'x'           (2, 4) (2, 5)
+    NEWLINE    ''            (2, 5) (2, 5)
+    INDENT     ''            (3, -1) (3, -1)
+    NAME       'pass'        (3, 9) (3, 13)
+    DEDENT     ''            (3, -1) (3, -1)
+    DEDENT     ''            (3, -1) (3, -1)
     """)
 
     def test_async(self):

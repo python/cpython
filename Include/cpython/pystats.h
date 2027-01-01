@@ -151,15 +151,6 @@ typedef struct _optimization_stats {
     uint64_t unsupported_opcode[256];
     uint64_t trace_length_hist[_Py_UOP_HIST_SIZE];
     uint64_t trace_run_length_hist[_Py_UOP_HIST_SIZE];
-    uint64_t optimized_trace_length_hist[_Py_UOP_HIST_SIZE];
-    uint64_t optimizer_attempts;
-    uint64_t optimizer_successes;
-    uint64_t optimizer_contradiction;
-    uint64_t optimizer_frame_overflow;
-    uint64_t optimizer_failure_reason_no_memory;
-    uint64_t remove_globals_builtins_changed;
-    uint64_t remove_globals_incorrect_keys;
-    uint64_t error_in_opcode[PYSTATS_MAX_UOP_ID + 1];
     // JIT memory stats
     uint64_t jit_total_memory_size;
     uint64_t jit_code_size;
@@ -184,7 +175,6 @@ typedef struct _rare_event_stats {
     uint64_t func_modification;
     /* Modifying a dict that is being watched */
     uint64_t watched_dict_modification;
-    uint64_t watched_globals_modification;
 } RareEventStats;
 
 typedef struct _stats {

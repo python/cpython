@@ -1,0 +1,3 @@
+Fix :meth:`subprocess.Popen.poll` returning ``None`` for an exited child
+when another thread is blocked in :meth:`~subprocess.Popen.wait`
+on POSIX platforms with :func:`os.waitid`.

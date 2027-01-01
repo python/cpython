@@ -86,6 +86,7 @@ class DateTimeTests(unittest.TestCase):
             with self.subTest(dtstr=dtstr):
                 self.assertRaises(ValueError, utils.parsedate_to_datetime, dtstr)
 
+
 class LocaltimeTests(unittest.TestCase):
 
     def test_localtime_is_tz_aware_daylight_true(self):
@@ -164,17 +165,12 @@ class LocaltimeTests(unittest.TestCase):
     def test_variable_tzname(self):
         t0 = datetime.datetime(1984, 1, 1, tzinfo=datetime.timezone.utc)
         t1 = utils.localtime(t0)
-        if t1.tzname() in ('Europe', 'UTC'):
-            self.skipTest("Can't find a Kyiv timezone database")
         self.assertEqual(t1.tzname(), 'MSK')
         t0 = datetime.datetime(1994, 1, 1, tzinfo=datetime.timezone.utc)
         t1 = utils.localtime(t0)
         self.assertEqual(t1.tzname(), 'EET')
 
 
-# Issue #24836: The timezone files are out of date (pre 2011k)
-# on Mac OS X Snow Leopard.
-@test.support.requires_mac_ver(10, 7)
 class FormatDateTests(unittest.TestCase):
 
     @test.support.run_with_tz('Europe/Minsk')

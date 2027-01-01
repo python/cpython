@@ -2,7 +2,9 @@
    Roger E. Masse
 """
 
+import cmath
 import collections.abc
+import math
 import unittest
 from test import support
 from test.support import import_helper, script_helper
@@ -88,6 +90,26 @@ class MiscTest(unittest.TestCase):
         a += a
         self.assertEqual(len(a), 0)
 
+    def test_nan_round_trip(self):
+        # gh-164039: Reading a quiet NaN must preserve its sign and payload.
+        _testcapi = import_helper.import_module('_testcapi')
+        quiet_bit = 0 if _testcapi.nan_msb_is_signaling else 1 << 22
+        real = struct.pack('I', 0xff812345 | quiet_bit)
+        imag = struct.pack('I', 0x7f80007b | quiet_bit)
+        for typecode, data, isnan in (
+            ('f', real, math.isnan),
+            ('Zf', real + imag, cmath.isnan)
+        ):
+            a = array.array(typecode, data)
+            for obj in (a, memoryview(a)):
+                with self.subTest(typecode=typecode, container=type(obj)):
+                    nan = obj[0]
+                    self.assertTrue(isnan(nan), nan)
+                    self.assertEqual(struct.pack(typecode, nan), data)
+
+                    b = array.array(typecode, [nan])
+                    self.assertEqual(b.tobytes(), data)
+
     def test_fromlist_reentrant_index_mutation(self):
 
         class Evil:
@@ -104,6 +126,19 @@ class MiscTest(unittest.TestCase):
                 a = array.array(typecode)
                 with self.assertRaises(TypeError):
                     a.fromlist(lst)
+
+    @subTests("typecode", ["i", "l", "q", "e", "f", "d", "Zf", "Zd"])
+    def test_setitem_conversion_error(self, typecode):
+        class BadNumber:
+            def __float__(self):
+                raise ValueError("conversion failed")
+
+            __complex__ = __index__ = __float__
+
+        a = array.array(typecode, [-1, 42])
+        with self.assertRaisesRegex(ValueError, "conversion failed"):
+            a[1] = BadNumber()
+        self.assertEqual(a.tolist(), [-1, 42])
 
     def test_typecodes(self):
         self.assertIsInstance(array.typecodes, tuple)
@@ -1298,6 +1333,10 @@ class UnicodeTest(StringTest, unittest.TestCase):
 
     def test_unicode(self):
         self.assertRaises(TypeError, array.array, 'b', 'foo')
+
+        a = array.array(self.typecode)
+        a.fromunicode('')
+        self.assertEqual(len(a), 0)
 
         a = array.array(self.typecode, '\xa0\xc2\u1234')
         a.fromunicode(' ')

@@ -109,11 +109,11 @@ typedef struct {
 
 // Constants
 static const int EPOCHORDINAL = 719163;
-static int DAYS_IN_MONTH[] = {
+static const int DAYS_IN_MONTH[] = {
     -1, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31,
 };
 
-static int DAYS_BEFORE_MONTH[] = {
+static const int DAYS_BEFORE_MONTH[] = {
     -1, 0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334,
 };
 
@@ -236,7 +236,7 @@ zoneinfo_new_instance(zoneinfo_state *state, PyTypeObject *type, PyObject *key)
     }
     else if (file_path == Py_None) {
         PyObject *meth = state->_common_mod;
-        file_obj = PyObject_CallMethod(meth, "load_tzdata", "O", key);
+        file_obj = PyObject_CallMethod(meth, "load_tzdata", "(O)", key);
         if (file_obj == NULL) {
             Py_DECREF(file_path);
             return NULL;
@@ -326,7 +326,7 @@ zoneinfo_ZoneInfo_impl(PyTypeObject *type, PyObject *key)
     if (weak_cache == NULL) {
         return NULL;
     }
-    instance = PyObject_CallMethod(weak_cache, "get", "O", key, Py_None);
+    instance = PyObject_CallMethod(weak_cache, "get", "OO", key, Py_None);
     if (instance == NULL) {
         Py_DECREF(weak_cache);
         return NULL;
@@ -984,7 +984,7 @@ load_data(zoneinfo_state *state, PyZoneInfo_ZoneInfo *self, PyObject *file_obj)
 
     size_t ttinfos_allocated = 0;
 
-    data_tuple = PyObject_CallMethod(state->_common_mod, "load_data", "O",
+    data_tuple = PyObject_CallMethod(state->_common_mod, "load_data", "(O)",
                                      file_obj);
 
     if (data_tuple == NULL) {

@@ -24,7 +24,8 @@
     V(int32, int32_t)           \
     V(int64, int64_t)           \
     V(intptr, intptr_t)         \
-    V(ssize, Py_ssize_t)
+    V(ssize, Py_ssize_t)        \
+    V(size, size_t)
 
 // We define atomic load, store, exchange, and compare_exchange on these types
 #define FOR_ALL_TYPES(V)        \
@@ -173,6 +174,21 @@ test_atomic_load_store_int_release_acquire(PyObject *self, PyObject *obj) { \
     Py_RETURN_NONE;
 }
 
+static PyObject *
+test_atomic_load_store_size_release_acquire(PyObject *self, PyObject *obj) {
+    size_t x = 0;
+    size_t y = 1;
+    size_t z = 2;
+    assert(_Py_atomic_load_size_acquire(&x) == 0);
+    _Py_atomic_store_size_release(&x, y);
+    assert(x == y);
+    assert(_Py_atomic_load_size_acquire(&x) == y);
+    _Py_atomic_store_size_release(&x, z);
+    assert(x == z);
+    assert(_Py_atomic_load_size_acquire(&x) == z);
+    Py_RETURN_NONE;
+}
+
 // NOTE: all tests should start with "test_atomic_" to be included
 // in test_pyatomic.py
 
@@ -196,6 +212,7 @@ static PyMethodDef test_methods[] = {
     {"test_atomic_fences", test_atomic_fences, METH_NOARGS},
     {"test_atomic_release_acquire", test_atomic_release_acquire, METH_NOARGS},
     {"test_atomic_load_store_int_release_acquire", test_atomic_load_store_int_release_acquire, METH_NOARGS},
+    {"test_atomic_load_store_size_release_acquire", test_atomic_load_store_size_release_acquire, METH_NOARGS},
     {NULL, NULL} /* sentinel */
 };
 

@@ -223,7 +223,13 @@ class FunctionsTestCase(unittest.TestCase):
         self.assertEqual(decompress(memoryview(dat)), expected)
         with self.assertRaisesRegex(ZstdError, "Compressed data ended before"):
             decompress(dat[:-50_000])
-        with self.assertRaisesRegex(ZstdError, "Unknown frame descriptor"):
+        # The error message depends on the libzstd version: libzstd < 1.5.4
+        # reports truncated data, while >= 1.5.4 reports an unknown frame
+        # descriptor for this trailing junk.
+        with self.assertRaisesRegex(
+            ZstdError,
+            "Compressed data ended before|Unknown frame descriptor",
+        ):
             decompress(dat + b"junk")
 
     def test_decompress_error_releases_buffer(self):

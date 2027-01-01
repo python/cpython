@@ -1,4 +1,0 @@
-Fix truth testing using the truth value of the :meth:`~object.__len__`
-result without checking that it is a non-negative integer, when
-:meth:`~object.__bool__` is defined but accessing it raises
-:exc:`AttributeError`.

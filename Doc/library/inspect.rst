@@ -290,6 +290,11 @@ attributes (see :ref:`import-mod-attrs` for module attributes):
 |                 |                   | ``athrow()``, or          |
 |                 |                   | ``aclose()``              |
 +-----------------+-------------------+---------------------------+
+|                 | aga_state         | state of the awaitable,   |
+|                 |                   | one of ``AGA_CREATED``,   |
+|                 |                   | ``AGA_RUNNING``, or       |
+|                 |                   | ``AGA_CLOSED``            |
++-----------------+-------------------+---------------------------+
 | coroutine       | __name__          | name                      |
 +-----------------+-------------------+---------------------------+
 |                 | __qualname__      | qualified name            |
@@ -368,8 +373,8 @@ attributes (see :ref:`import-mod-attrs` for module attributes):
 
 .. versionchanged:: 3.16
 
-   Add ``aga_gen`` attribute to the awaitables returned by the ``asend()``,
-   ``athrow()`` and ``aclose()`` methods of async generators.
+   Add ``aga_gen`` and ``aga_state`` attributes to the awaitables returned by
+   the ``asend()``, ``athrow()`` and ``aclose()`` methods of async generators.
 
 .. function:: getmembers(object[, predicate])
 
@@ -1774,6 +1779,20 @@ generator to be determined easily.
    * AGEN_CLOSED: Execution has completed.
 
    .. versionadded:: 3.12
+
+.. data:: AGA_CREATED
+          AGA_RUNNING
+          AGA_CLOSED
+
+   The ``aga_state`` attribute of an asynchronous generator awaitable has
+   three possible values.
+
+   - ``AGA_CREATED`` means the awaitable has not started yet.
+   - ``AGA_RUNNING`` means the awaitable is active, even while the generator
+     is suspended at an ``await`` expression.
+   - ``AGA_CLOSED`` means the awaitable has finished or been closed.
+
+   .. versionadded:: 3.16
 
 The current internal state of the generator can also be queried. This is
 mostly useful for testing purposes, to ensure that internal state is being

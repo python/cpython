@@ -465,6 +465,48 @@ class DeferredEvaluationTests(unittest.TestCase):
                 check_syntax_error(self, prelude + "(x): {y async for y in x}", "asynchronous comprehension outside of an asynchronous function")
                 check_syntax_error(self, prelude + "(x): {y: y async for y in x}", "asynchronous comprehension outside of an asynchronous function")
 
+    def test_no_walrus_in_comprehension_in_annotations(self):
+        msg = "assignment expression within a comprehension cannot be used within an annotation"
+        preludes = [
+            "",
+            "class X:\n ",
+            "def f():\n ",
+            "async def f():\n ",
+            "from __future__ import annotations\n",
+            "from __future__ import annotations\nclass X:\n ",
+            "from __future__ import annotations\ndef f():\n ",
+            "from __future__ import annotations\nasync def f():\n ",
+        ]
+        snippets = [
+            "x: [(y := 3) for _ in (1,)]",
+            "(x): [(y := 3) for _ in (1,)]",
+            "x: {(y := 3) for _ in (1,)}",
+            "x: {1: (y := 3) for _ in (1,)}",
+            "x: ((y := 3) for _ in (1,))",
+            "x: [[(y := 3) for _ in (1,)] for _ in (1,)]",
+            "def func(x: [(y := 3) for _ in (1,)]): ...",
+            "def func() -> [(y := 3) for _ in (1,)]: ...",
+            "def func[T](x: [(y := 3) for _ in (1,)]): ...",
+        ]
+        for prelude in preludes:
+            for snippet in snippets:
+                with self.subTest(prelude=prelude, snippet=snippet):
+                    check_syntax_error(self, prelude + snippet, msg)
+
+    def test_walrus_in_comprehension_inside_lambda_in_annotation(self):
+        ns = run_code("""
+            x: (lambda: [(y := 3) for _ in (1,)])
+            def func(a: (lambda: [(z := 4) for _ in (1,)])): ...
+            class C:
+                w: (lambda: [(u := 5) for _ in (1,)])
+        """)
+        self.assertEqual(ns["__annotate__"](1)["x"](), [3])
+        self.assertEqual(ns["func"].__annotations__["a"](), [4])
+        self.assertEqual(ns["C"].__annotations__["w"](), [5])
+        self.assertNotIn("y", ns)
+        self.assertNotIn("z", ns)
+        self.assertNotIn("u", ns)
+
     def test_ignore_non_simple_annotations(self):
         ns = run_code("class X: (y): int")
         self.assertEqual(ns["X"].__annotations__, {})

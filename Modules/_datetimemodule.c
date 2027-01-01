@@ -1030,7 +1030,7 @@ parse_hh_mm_ss_ff(const char *tstr, const char *tstr_end, int *hour,
         return -3;
     }
 
-    static int correction[] = {
+    static const int correction[] = {
         100000, 10000, 1000, 100, 10
     };
 
@@ -1089,7 +1089,7 @@ parse_isoformat_time(const char *dtstr, size_t dtlen, int *hour, int *minute,
         *tzoffset = 0;
         *tzmicrosecond = 0;
 
-        if (*(tzinfo_pos + 1) != '\0') {
+        if (tzinfo_pos + 1 != p_end) {
             return -5;
         } else {
             return 1;

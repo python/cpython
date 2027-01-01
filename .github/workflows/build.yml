@@ -104,7 +104,7 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v7.0.0
+      - uses: actions/setup-python@v7.1.0
         with:
           python-version: '3.x'
       - name: Runner image version
@@ -162,6 +162,7 @@ jobs:
           - x64
           - Win32
           - arm64
+          - arm64ec
         free-threading:
           - false
           - true
@@ -173,6 +174,8 @@ jobs:
           - { arch: Win32, free-threading: true }
           # Skip Win32 on tail-call interpreter builds
           - { arch: Win32, interpreter: tail-call }
+          # Skip ARM64EC on tail-call interpreter builds
+          - { arch: arm64ec, interpreter: tail-call }
     uses: $/.github/workflows/reusable-windows.yml
     with:
       arch: ${{ matrix.arch }}
@@ -258,7 +261,7 @@ jobs:
       matrix:
         os: [ubuntu-26.04]
         ssllib:
-          # See Tools/ssl/make_ssl_data.py for notes on adding a new version
+          # Also add new versions to Tools/ssl/multissltests.py
           ## OpenSSL
           # Keep 1.1.1w in our list despite it being upstream EOL and otherwise
           # unsupported as it most resembles other 1.1.1-work-a-like ssl APIs
@@ -421,7 +424,7 @@ jobs:
         # failing when executed from inside a virtual environment.
         "${VENV_PYTHON}" -m test \
           -W \
-          --slowest \
+          --slowest --peak-memory-usage \
           -j4 \
           --timeout 900 \
           -x test_asyncio \
@@ -433,7 +436,7 @@ jobs:
           -x test_subprocess \
           -x test_signal \
           -x test_sysconfig
-    - uses: actions/upload-artifact@v7.0.1
+    - uses: actions/upload-artifact@v7.0.2
       if: always()
       with:
         name: hypothesis-example-db

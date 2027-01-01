@@ -464,6 +464,8 @@ never interrupted by cancellation. After cleaning up, a coroutine should
 re-raise :exc:`asyncio.CancelledError` instead of suppressing it.
 High-level APIs such as :func:`asyncio.timeout` and
 :class:`asyncio.TaskGroup` rely on it for proper cancellation of tasks.
+See :ref:`asyncio-cancellation` for how to handle cancellation in
+applications.
 
 
 Implementing ``asyncio.sleep``
@@ -568,8 +570,8 @@ The socket is non-blocking and ``sock.recv`` is called only after the
 operating system has reported that data is available, so the thread is
 never blocked on the socket.
 
-This example requires an event loop based on :mod:`selectors`, which is
-the default on all platforms except Windows. Applications should use
+On Windows, :meth:`loop.add_reader` only supports sockets, and the default
+event loop has only supported it since Python 3.16. Applications should use
 :meth:`loop.sock_recv` or the higher-level :ref:`streams
 <asyncio-streams>` instead, which work on all platforms and are
 implemented along the same lines.

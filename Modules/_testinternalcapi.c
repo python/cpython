@@ -516,6 +516,25 @@ next_frame_pointer_is_valid(uintptr_t *frame_pointer, uintptr_t *next_fp,
 #endif
 }
 
+#if defined(__aarch64__) && (defined(__GNUC__) || defined(__clang__))
+// Saved return addresses may carry a pointer authentication code, for
+// example with -mbranch-protection=standard.  Strip it with XPACLRI, which
+// is a no-op on AArch64 CPUs without pointer authentication.
+static inline uintptr_t
+strip_return_address(uintptr_t addr)
+{
+    register uintptr_t lr __asm__ ("x30") = addr;
+    __asm__ ("hint 7" : "+r" (lr));  // xpaclri
+    return lr;
+}
+#else
+static inline uintptr_t
+strip_return_address(uintptr_t addr)
+{
+    return addr;
+}
+#endif
+
 static PyObject * _Py_NO_SANITIZE_MEMORY
 manual_unwind_from_fp(uintptr_t *frame_pointer)
 {
@@ -576,7 +595,8 @@ manual_unwind_from_fp(uintptr_t *frame_pointer)
         }
         uintptr_t *next_fp = (uintptr_t *)(frame_pointer[FRAME_POINTER_NEXT_OFFSET]
                                            + FRAME_POINTER_BIAS);
-        uintptr_t return_addr = frame_pointer[FRAME_POINTER_RETURN_OFFSET];
+        uintptr_t return_addr =
+            strip_return_address(frame_pointer[FRAME_POINTER_RETURN_OFFSET]);
 
         PyObject *addr_obj = PyLong_FromUnsignedLongLong(return_addr);
         if (addr_obj == NULL) {
@@ -3029,6 +3049,44 @@ get_long_lived_total(PyObject *self, PyObject *Py_UNUSED(ignored))
     return PyLong_FromInt64(PyInterpreterState_Get()->gc.long_lived_total);
 }
 
+// Advance the QSBR write sequence, call PyErr_CheckSignals(), and return
+// (new write sequence, this thread's read sequence).
+static PyObject *
+qsbr_advance_and_check_signals(PyObject *self, PyObject *Py_UNUSED(ignored))
+{
+    struct _qsbr_thread_state *qsbr =
+        ((_PyThreadStateImpl *)_PyThreadState_GET())->qsbr;
+    uint64_t goal = _Py_qsbr_advance(qsbr->shared);
+    if (PyErr_CheckSignals() < 0) {
+        return NULL;
+    }
+    uint64_t seq = _Py_atomic_load_uint64(&qsbr->seq);
+    return Py_BuildValue("(KK)", (unsigned long long)goal,
+                         (unsigned long long)seq);
+}
+
+// Return the total number of mimalloc pages on all threads' QSBR page lists.
+static PyObject *
+get_qsbr_page_list_length(PyObject *self, PyObject *Py_UNUSED(ignored))
+{
+    PyInterpreterState *interp = _PyInterpreterState_GET();
+    Py_ssize_t count = 0;
+    _PyEval_StopTheWorld(interp);
+    _Py_FOR_EACH_TSTATE_BEGIN(interp, p) {
+        struct _mimalloc_thread_state *m = &((_PyThreadStateImpl *)p)->mimalloc;
+        if (!_Py_atomic_load_int(&m->initialized)) {
+            continue;
+        }
+        struct llist_node *node;
+        llist_for_each(node, &m->page_list) {
+            count++;
+        }
+    }
+    _Py_FOR_EACH_TSTATE_END(interp);
+    _PyEval_StartTheWorld(interp);
+    return PyLong_FromSsize_t(count);
+}
+
 #endif
 
 static PyObject *
@@ -3193,7 +3251,8 @@ set_vectorcall_nop(PyObject *self, PyObject *func)
         return NULL;
     }
 
-    ((PyFunctionObject*)func)->vectorcall = vectorcall_nop;
+    FT_ATOMIC_STORE_PTR_RELEASE(((PyFunctionObject*)func)->vectorcall,
+                                 vectorcall_nop);
     Py_RETURN_NONE;
 }
 
@@ -3591,9 +3650,9 @@ static PyMethodDef module_functions[] = {
     {"get_tlbc", get_tlbc, METH_O, NULL},
     {"get_tlbc_id", get_tlbc_id, METH_O, NULL},
     {"get_long_lived_total", get_long_lived_total, METH_NOARGS},
-#endif
-#ifdef _Py_TIER2
-    {"uop_symbols_test", _Py_uop_symbols_test, METH_NOARGS},
+    {"qsbr_advance_and_check_signals", qsbr_advance_and_check_signals,
+     METH_NOARGS},
+    {"get_qsbr_page_list_length", get_qsbr_page_list_length, METH_NOARGS},
 #endif
     GH_119213_GETARGS_METHODDEF
     {"get_static_builtin_types", get_static_builtin_types, METH_NOARGS},

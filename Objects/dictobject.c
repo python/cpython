@@ -1032,14 +1032,21 @@ clone_combined_dict_keys(PyDictObject *orig)
         ASSERT_DICT_LOCKED(orig);
     }
 
-    size_t keys_size = _PyDict_KeysSize(orig->ma_keys);
-    PyDictKeysObject *keys = PyMem_Malloc(keys_size);
+    PyDictKeysObject *src = orig->ma_keys;
+    size_t keys_size = _PyDict_KeysSize(src);
+    PyDictKeysObject *keys = NULL;
+    if (DK_LOG_SIZE(src) == PyDict_LOG_MINSIZE && DK_IS_UNICODE(src)) {
+        keys = _Py_FREELIST_POP_MEM(dictkeys);
+    }
     if (keys == NULL) {
-        PyErr_NoMemory();
-        return NULL;
+        keys = PyMem_Malloc(keys_size);
+        if (keys == NULL) {
+            PyErr_NoMemory();
+            return NULL;
+        }
     }
 
-    memcpy(keys, orig->ma_keys, keys_size);
+    memcpy(keys, src, keys_size);
 
     /* The keys version must be unique per keys object: the specializer
        and the JIT optimizer rely on it to identify a dict's keys. */
@@ -2857,23 +2864,13 @@ _PyDict_LoadBuiltinsFromGlobals(PyObject *globals)
 
 /* Consumes references to key and value */
 static int
-setitem_take2_lock_held_known_hash(PyDictObject *mp, PyObject *key, PyObject *value, Py_hash_t hash)
+setitem_take2_lock_held(PyDictObject *mp, PyObject *key, PyObject *value)
 {
     assert(PyAnyDict_Check(mp));
     assert(can_modify_dict(mp));
     assert(key);
     assert(value);
 
-    if (mp->ma_keys == Py_EMPTY_KEYS) {
-        return insert_to_emptydict(mp, key, hash, value);
-    }
-    /* insertdict() handles any resizing that might be necessary */
-    return insertdict(mp, key, hash, value);
-}
-
-static int
-setitem_take2_lock_held(PyDictObject *mp, PyObject *key, PyObject *value)
-{
     Py_hash_t hash = _PyObject_HashDictKey(key);
     if (hash == -1) {
         dict_unhashable_type((PyObject*)mp, key);
@@ -2882,7 +2879,11 @@ setitem_take2_lock_held(PyDictObject *mp, PyObject *key, PyObject *value)
         return -1;
     }
 
-    return setitem_take2_lock_held_known_hash(mp, key, value, hash);
+    if (mp->ma_keys == Py_EMPTY_KEYS) {
+        return insert_to_emptydict(mp, key, hash, value);
+    }
+    /* insertdict() handles any resizing that might be necessary */
+    return insertdict(mp, key, hash, value);
 }
 
 int
@@ -2891,16 +2892,6 @@ _PyDict_SetItem_Take2(PyDictObject *mp, PyObject *key, PyObject *value)
     int res;
     Py_BEGIN_CRITICAL_SECTION(mp);
     res = setitem_take2_lock_held(mp, key, value);
-    Py_END_CRITICAL_SECTION();
-    return res;
-}
-
-int
-_PyDict_SetItem_Take2_KnownHash(PyDictObject *mp, PyObject *key, PyObject *value, Py_hash_t hash)
-{
-    int res;
-    Py_BEGIN_CRITICAL_SECTION(mp);
-    res = setitem_take2_lock_held_known_hash(mp, key, value, hash);
     Py_END_CRITICAL_SECTION();
     return res;
 }
@@ -3899,16 +3890,29 @@ _PyDict_SubscriptKnownHash(PyObject *self, PyObject *key, Py_hash_t hash)
     if (ix == DKIX_EMPTY || value == NULL) {
         if (!PyAnyDict_CheckExact(mp)) {
             /* Look up __missing__ method if we're a subclass. */
-            PyObject *missing, *res;
-            missing = _PyObject_LookupSpecial(
-                    (PyObject *)mp, &_Py_ID(__missing__));
-            if (missing != NULL) {
-                res = PyObject_CallOneArg(missing, key);
-                Py_DECREF(missing);
+            PyThreadState *tstate = _PyThreadState_GET();
+            _PyCStackRef cref;
+            _PyThreadState_PushCStackRef(tstate, &cref);
+            _PyStackRef self_ref = PyStackRef_FromPyObjectBorrow(self);
+            PyObject *res = NULL;
+            int found = _PyObject_LookupSpecialMethod(&_Py_ID(__missing__),
+                                                      &cref.ref, &self_ref);
+            if (found > 0) {
+                PyObject *missing = PyStackRef_AsPyObjectBorrow(cref.ref);
+                PyObject *args[2] = {PyStackRef_AsPyObjectBorrow(self_ref), key};
+                if (args[0] != NULL) {
+                    /* Unbound method: prepend self. */
+                    res = PyObject_Vectorcall(missing, args, 2, NULL);
+                }
+                else {
+                    res = PyObject_Vectorcall(missing, args + 1, 1, NULL);
+                }
+            }
+            PyStackRef_XCLOSE(self_ref);
+            _PyThreadState_PopCStackRef(tstate, &cref);
+            if (found != 0) {
                 return res;
             }
-            else if (PyErr_Occurred())
-                return NULL;
         }
         _PyErr_SetKeyError(key);
         return NULL;
@@ -6867,9 +6871,22 @@ dictviews_to_set(PyObject *self)
     return PySet_New(left);
 }
 
+// Return 1 if both operands of a set operation on dict views can be
+// iterated, 0 otherwise.  In the latter case the operation should return
+// NotImplemented, so that the other operand's reflected method is tried.
+static int
+dictviews_operands_iterable(PyObject *self, PyObject *other)
+{
+    return ((Py_TYPE(self)->tp_iter != NULL || PySequence_Check(self)) &&
+            (Py_TYPE(other)->tp_iter != NULL || PySequence_Check(other)));
+}
+
 static PyObject*
 dictviews_sub(PyObject *self, PyObject *other)
 {
+    if (!dictviews_operands_iterable(self, other)) {
+        Py_RETURN_NOTIMPLEMENTED;
+    }
     PyObject *result = dictviews_to_set(self);
     if (result == NULL) {
         return NULL;
@@ -6899,6 +6916,9 @@ _PyDictView_Intersect(PyObject* self, PyObject *other)
     int rv;
     objobjproc dict_contains;
 
+    if (!dictviews_operands_iterable(self, other)) {
+        Py_RETURN_NOTIMPLEMENTED;
+    }
     /* Python interpreter swaps parameters when dict view
        is on right side of & */
     if (!PyDictViewSet_Check(self)) {
@@ -6977,6 +6997,9 @@ error:
 static PyObject*
 dictviews_or(PyObject* self, PyObject *other)
 {
+    if (!dictviews_operands_iterable(self, other)) {
+        Py_RETURN_NOTIMPLEMENTED;
+    }
     PyObject *result = dictviews_to_set(self);
     if (result == NULL) {
         return NULL;
@@ -7094,6 +7117,9 @@ dictitems_xor(PyObject *self, PyObject *other)
 static PyObject*
 dictviews_xor(PyObject* self, PyObject *other)
 {
+    if (!dictviews_operands_iterable(self, other)) {
+        Py_RETURN_NOTIMPLEMENTED;
+    }
     if (PyDictItems_Check(self) && PyDictItems_Check(other)) {
         return dictitems_xor(self, other);
     }
@@ -8225,6 +8251,9 @@ PyObject_ClearManagedDict(PyObject *obj)
             // values. We need to materialize the keys. Nothing can modify
             // this object, but we need to lock the dictionary.
             int err;
+            // Preserve the current exception in case detach_dict_from_object()
+            // fails with MemoryError (gh-152083).
+            PyObject *exc = PyErr_GetRaisedException();
             Py_BEGIN_CRITICAL_SECTION(dict);
             err = detach_dict_from_object(dict, obj);
             Py_END_CRITICAL_SECTION();
@@ -8245,6 +8274,7 @@ PyObject_ClearManagedDict(PyObject *obj)
                 clear_inline_values(_PyObject_InlineValues(obj));
                 Py_END_CRITICAL_SECTION();
             }
+            PyErr_SetRaisedException(exc);
         }
     }
     Py_CLEAR(_PyObject_ManagedDictPointer(obj)->dict);

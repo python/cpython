@@ -226,7 +226,7 @@ def unpack_deps(host, prefix_dir, cache_dir):
         "libffi-3.4.4-3",
         "openssl-3.5.10-0",
         "sqlite-3.53.4-0",
-        "xz-5.4.6-1",
+        "xz-5.8.5-0",
         "zstd-1.6.0-0"
     ]:
         filename = f"{name_ver}-{host}.tar.gz"

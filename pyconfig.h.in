@@ -2123,6 +2123,9 @@
 /* Define if you have the 'wcolor_set' function. */
 #undef _Py_HAVE_CURSES_WCOLOR_SET
 
+/* Define if 64-bit dyld image information is available. */
+#undef _Py_HAVE_DYLD_IMAGE_INFO_64
+
 /* Define if compiler supports __builtin_shufflevector with 128-bit vectors
    AND the target architecture has native SIMD (not just API availability) */
 #undef _Py_HAVE_EFFICIENT_BUILTIN_SHUFFLEVECTOR
@@ -2185,6 +2188,9 @@
 
 /* Thread stack size set by the linker (in bytes). */
 #undef _Py_LINKER_THREAD_STACK_SIZE
+
+/* Define to 1 if you have a usable 'sqlite3_changes64' function. */
+#undef _Py_SQLITE_HAVE_CHANGES64
 
 /* Define to 1 if the machine stack grows down (default); 0 if it grows up. */
 #undef _Py_STACK_GROWS_DOWN

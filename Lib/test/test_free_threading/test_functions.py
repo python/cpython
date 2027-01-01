@@ -216,6 +216,56 @@ class TestFTFunctionAttributes(TestCase):
         threading_helper.run_concurrently(
             [writer, caller] * (NUM_THREADS // 2))
 
+    def test_read_while_replacing_closure(self):
+        # Have a set of threads replacing a function's closure and another set
+        # reading it. Every reader must see one whole closure.
+        from types import CellType
+        from test.support import import_helper
+        _testcapi = import_helper.import_module('_testcapi')
+        _testinternalcapi = import_helper.import_module('_testinternalcapi')
+
+        get_frame_locals = _testinternalcapi.get_frame_locals
+
+        # Passing get_frame_locals as a default rather than as part of the
+        # closure.
+        def make(a, b):
+            def target(get_locals=get_frame_locals):
+                return a, b, get_locals()
+            def swapped(get_locals=get_frame_locals):
+                return a, b, get_locals()
+            return target, swapped
+        target, swapped = make(0, 0)
+        self.assertEqual(target.__code__.co_freevars, ('a', 'b'))
+        self.assertEqual(swapped.__code__.co_freevars, ('a', 'b'))
+        codes = (target.__code__, swapped.__code__)
+
+        def writer():
+            for i in range(ITERS):
+                _testcapi.function_set_closure(target,
+                                               (CellType(i), CellType(i)))
+                # Assigning __code__ checks the closure's size.
+                target.__code__ = codes[i % 2]
+
+        def reader():
+            for _ in range(ITERS):
+                # Calls copy the closure into the new frame.
+                a, b, frame_locals = target()
+                self.assertEqual(a, b)
+
+                # get_frame_locals() reads free variables one at a time, so
+                # they might have come from different closures.
+                self.assertIsInstance(frame_locals['a'], int)
+                self.assertIsInstance(frame_locals['b'], int)
+
+                for closure in (target.__closure__,
+                                _testcapi.function_get_closure(target)):
+                    self.assertEqual(len(closure), 2)
+                    self.assertEqual(closure[0].cell_contents,
+                                     closure[1].cell_contents)
+
+        threading_helper.run_concurrently(
+            [writer, reader] * (NUM_THREADS // 2))
+
 
 if __name__ == "__main__":
     unittest.main()

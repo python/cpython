@@ -569,6 +569,13 @@ stat_exec(PyObject *module)
             return -1;                                                \
         }                                                             \
     } while (0)
+#define ADD_UINT32_MACRO(module, macro)                               \
+    do {                                                              \
+        if (PyModule_Add(module, #macro,                              \
+                         PyLong_FromUnsignedLong((uint32_t)(macro))) < 0) { \
+            return -1;                                                \
+        }                                                             \
+    } while (0)
 
     ADD_INT_MACRO(module, S_IFDIR);
     ADD_INT_MACRO(module, S_IFCHR);
@@ -615,7 +622,7 @@ stat_exec(PyObject *module)
     ADD_INT_MACRO(module, UF_TRACKED);
     ADD_INT_MACRO(module, UF_DATAVAULT);
     ADD_INT_MACRO(module, UF_HIDDEN);
-    ADD_INT_MACRO(module, SF_SETTABLE);
+    ADD_UINT32_MACRO(module, SF_SETTABLE);
     ADD_INT_MACRO(module, SF_ARCHIVED);
     ADD_INT_MACRO(module, SF_IMMUTABLE);
     ADD_INT_MACRO(module, SF_APPEND);
@@ -628,7 +635,7 @@ stat_exec(PyObject *module)
     ADD_INT_MACRO(module, SF_SUPPORTED);
 #endif
 #ifdef SF_SYNTHETIC
-    ADD_INT_MACRO(module, SF_SYNTHETIC);
+    ADD_UINT32_MACRO(module, SF_SYNTHETIC);
 #endif
 
 

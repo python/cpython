@@ -1,0 +1,2 @@
+:class:`subprocess.Popen` now quotes the path of the shell (``%ComSpec%``)
+in its command line if *shell* is true.

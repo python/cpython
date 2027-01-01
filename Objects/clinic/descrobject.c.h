@@ -50,15 +50,14 @@ mappingproxy_new_helper(PyTypeObject *type, PyObject *const *args,
     };
     #undef KWTUPLE
     PyObject *argsbuf[1];
-    PyObject * const *fastargs;
     PyObject *mapping;
 
-    fastargs = _PyArg_UnpackKeywords(args, nargs, kwargs, kwnames, &_parser,
+    args = _PyArg_UnpackKeywords(args, nargs, kwargs, kwnames, &_parser,
             /*minpos*/ 1, /*maxpos*/ 1, /*minkw*/ 0, /*varpos*/ 0, argsbuf);
-    if (!fastargs) {
+    if (!args) {
         goto exit;
     }
-    mapping = fastargs[0];
+    mapping = args[0];
     return_value = mappingproxy_new_impl(type, mapping);
 
 exit:
@@ -202,40 +201,39 @@ property_init_helper(PyObject *self, PyObject *const *args,
     };
     #undef KWTUPLE
     PyObject *argsbuf[4];
-    PyObject * const *fastargs;
     Py_ssize_t noptargs = nargs + nkw - 0;
     PyObject *fget = NULL;
     PyObject *fset = NULL;
     PyObject *fdel = NULL;
     PyObject *doc = NULL;
 
-    fastargs = _PyArg_UnpackKeywords(args, nargs, kwargs, kwnames, &_parser,
+    args = _PyArg_UnpackKeywords(args, nargs, kwargs, kwnames, &_parser,
             /*minpos*/ 0, /*maxpos*/ 4, /*minkw*/ 0, /*varpos*/ 0, argsbuf);
-    if (!fastargs) {
+    if (!args) {
         goto exit;
     }
     if (!noptargs) {
         goto skip_optional_pos;
     }
-    if (fastargs[0]) {
-        fget = fastargs[0];
+    if (args[0]) {
+        fget = args[0];
         if (!--noptargs) {
             goto skip_optional_pos;
         }
     }
-    if (fastargs[1]) {
-        fset = fastargs[1];
+    if (args[1]) {
+        fset = args[1];
         if (!--noptargs) {
             goto skip_optional_pos;
         }
     }
-    if (fastargs[2]) {
-        fdel = fastargs[2];
+    if (args[2]) {
+        fdel = args[2];
         if (!--noptargs) {
             goto skip_optional_pos;
         }
     }
-    doc = fastargs[3];
+    doc = args[3];
 skip_optional_pos:
     return_value = property_init_impl((propertyobject *)self, fget, fset, fdel, doc);
 
@@ -316,4 +314,4 @@ skip_optional:
 exit:
     return return_value;
 }
-/*[clinic end generated code: output=cd59da11d2fc4f7c input=a9049054013a1b77]*/
+/*[clinic end generated code: output=b3a2cb18d06fe9c9 input=a9049054013a1b77]*/

@@ -1,0 +1,3 @@
+Fix a use-after-free in the C implementation of :meth:`asyncio.Task.cancel`
+when the task is stepped while it cancels the future it awaits, for example
+when the garbage collector finalizes a coroutine outside the event loop thread.

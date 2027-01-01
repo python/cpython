@@ -526,14 +526,10 @@ class CAPITest(unittest.TestCase):
             L = MyList((L,))
 
     @support.requires_resource('cpu')
-    @support.skip_emscripten_stack_overflow()
-    @support.skip_wasi_stack_overflow()
     def test_trashcan_python_class1(self):
         self.do_test_trashcan_python_class(list)
 
     @support.requires_resource('cpu')
-    @support.skip_emscripten_stack_overflow()
-    @support.skip_wasi_stack_overflow()
     def test_trashcan_python_class2(self):
         from _testcapi import MyList
         self.do_test_trashcan_python_class(MyList)
@@ -895,6 +891,14 @@ class CAPITest(unittest.TestCase):
                 self.assertIs(obj.attr, obj)
                 self.assertEqual(obj.__dict__, {'attr': obj})
                 del obj.attr
+
+        class Mixed(Managed, Classic):
+            pass
+
+        obj = Mixed()
+        obj.attr = 1
+        del obj.__dict__
+        self.assertEqual(obj.__dict__, {})
 
     def test_heaptype_inherit_weakref(self):
         # gh-108595: The type supports weak references if any base does.

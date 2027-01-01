@@ -7,6 +7,7 @@ import socket
 import sys
 import textwrap
 import unittest
+import weakref
 from asyncio import selector_events
 from unittest import mock
 
@@ -20,6 +21,7 @@ from asyncio.selector_events import (BaseSelectorEventLoop,
                                      _SelectorDatagramTransport,
                                      _SelectorSocketTransport,
                                      _SelectorTransport)
+from test import support
 from test.support.script_helper import assert_python_ok
 from test.test_asyncio import utils as test_utils
 
@@ -179,6 +181,31 @@ class BaseSelectorEventLoopTests(test_utils.TestCase):
 
                 self.loop.run_until_complete(con)
                 sock.connect.assert_called_with(('127.0.0.1', 0))
+
+    def test_sock_recv_exception_refcycle(self):
+        # the exception must not be part of a reference cycle
+        class MyError(OSError):
+            pass
+
+        self.loop._selector.get_map.return_value = {}
+        sock = test_utils.mock_nonblocking_socket()
+        sock.recv.side_effect = [BlockingIOError, MyError]
+
+        async def recv():
+            try:
+                await self.loop.sock_recv(sock, 10)
+            except MyError as exc:
+                return weakref.ref(exc)
+
+        with support.disable_gc():
+            task = self.loop.create_task(recv())
+            test_utils.run_briefly(self.loop)
+            fd, mask, (reader, writer) = self.selector.register.call_args[0]
+            self.loop._selector.get_map.return_value = {
+                fd: selectors.SelectorKey(fd, fd, mask, (reader, writer))}
+            reader._run()
+            ref = self.loop.run_until_complete(task)
+            self.assertIsNone(ref())
 
     def test_add_reader(self):
         self.loop._selector.get_map.return_value = {}
@@ -543,6 +570,26 @@ class SelectorTransportTests(test_utils.TestCase):
         tr._force_close(None)
         self.assertFalse(self.loop.readers)
         self.assertEqual(1, self.loop.remove_reader_count[7])
+
+    def test_del_resurrected(self):
+        # gh-130141: a transport resurrected from __del__ must not
+        # remove its old fd from the event loop
+        tr = _SelectorTransport(self.loop, self.sock, self.protocol, None)
+        with self.assertWarns(ResourceWarning) as cm:
+            del tr
+            support.gc_collect()
+        # the recorded warning keeps the transport alive
+        tr = cm.warnings[0].source
+        self.assertTrue(tr.is_closing())
+        self.assertEqual(tr._sock_fd, -1)
+
+        # fd is reused
+        self.loop.reset_counters()
+        self.loop._add_reader(7, mock.sentinel)
+        tr.close()
+        tr.abort()
+        self.assertEqual(self.loop.remove_reader_count[7], 0)
+        self.assertIn(7, self.loop.readers)
 
     @mock.patch('asyncio.log.logger.error')
     def test_fatal_error(self, m_exc):

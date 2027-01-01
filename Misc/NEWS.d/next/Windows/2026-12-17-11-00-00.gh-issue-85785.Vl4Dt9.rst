@@ -1,0 +1,2 @@
+A Python executable in a virtual environment started with
+:data:`subprocess.DETACHED_PROCESS` no longer opens a console window.

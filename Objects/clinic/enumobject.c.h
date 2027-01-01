@@ -59,21 +59,20 @@ enum_new_helper(PyTypeObject *type, PyObject *const *args,
     };
     #undef KWTUPLE
     PyObject *argsbuf[2];
-    PyObject * const *fastargs;
     Py_ssize_t noptargs = nargs + nkw - 1;
     PyObject *iterable;
     PyObject *start = 0;
 
-    fastargs = _PyArg_UnpackKeywords(args, nargs, kwargs, kwnames, &_parser,
+    args = _PyArg_UnpackKeywords(args, nargs, kwargs, kwnames, &_parser,
             /*minpos*/ 1, /*maxpos*/ 2, /*minkw*/ 0, /*varpos*/ 0, argsbuf);
-    if (!fastargs) {
+    if (!args) {
         goto exit;
     }
-    iterable = fastargs[0];
+    iterable = args[0];
     if (!noptargs) {
         goto skip_optional_pos;
     }
-    start = fastargs[1];
+    start = args[1];
 skip_optional_pos:
     return_value = enum_new_impl(type, iterable, start);
 
@@ -173,4 +172,4 @@ reversed_vectorcall(PyObject *type, PyObject *const *args,
 exit:
     return return_value;
 }
-/*[clinic end generated code: output=b97e8b89ca97ba64 input=a9049054013a1b77]*/
+/*[clinic end generated code: output=0002a3b568e517cd input=a9049054013a1b77]*/

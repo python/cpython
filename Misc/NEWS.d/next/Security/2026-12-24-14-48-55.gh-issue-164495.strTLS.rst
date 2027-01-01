@@ -1,0 +1,5 @@
+.. cve: CVE-2026-159501
+
+:meth:`asyncio.StreamWriter.start_tls` now rejects plaintext buffered before
+a client-side TLS upgrade, preventing it from being read as TLS-protected
+data.

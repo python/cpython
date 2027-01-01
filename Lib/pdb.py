@@ -89,9 +89,11 @@ from warnings import deprecated
 
 lazy import _colorize
 lazy import argparse
+lazy import ast
 lazy import asyncio
 lazy import glob
 lazy import json
+lazy import keyword
 lazy import pprint
 lazy import re
 lazy import runpy
@@ -500,6 +502,18 @@ class PdbPyReplInput:
         yield from _pyrepl.utils.gen_colors(buffer)
 
 
+def _walk_code_block(stmts):
+    """Yield statements and expressions of a code block,
+    without entering nested scopes."""
+    todo = list(stmts)
+    while todo:
+        node = todo.pop()
+        yield node
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef,
+                                 ast.ClassDef, ast.Lambda)):
+            todo.extend(ast.iter_child_nodes(node))
+
+
 class Pdb(bdb.Bdb, cmd.Cmd):
     _previous_sigint_handler = None
 
@@ -659,8 +673,34 @@ class Pdb(bdb.Bdb, cmd.Cmd):
     def sigint_handler(self, signum, frame):
         if self.allow_kbdint:
             raise KeyboardInterrupt
+        f = frame
+        while f is not None and f is not self.botframe:
+            f = f.f_back
+        if f is None:
+            # The debugged program has finished, for example when running
+            # a script in interactive mode.  Pass the signal to the previous
+            # handler.
+            handler = Pdb._previous_sigint_handler
+            self._restore_sigint_handler()
+            if handler == signal.SIG_DFL:
+                signal.raise_signal(signum)
+            elif callable(handler):
+                handler(signum, frame)
+            return
         self.message("\nProgram interrupted. (Use 'cont' to resume).")
+        # Restore the previous signal handler now, so that a second SIGINT
+        # received before the next trace event does not stop here.
+        self._restore_sigint_handler()
         self.set_trace(frame)
+
+    def _restore_sigint_handler(self):
+        if Pdb._previous_sigint_handler:
+            try:
+                signal.signal(signal.SIGINT, Pdb._previous_sigint_handler)
+            except ValueError:  # ValueError: signal only works in main thread
+                pass
+            else:
+                Pdb._previous_sigint_handler = None
 
     def reset(self):
         bdb.Bdb.reset(self)
@@ -862,7 +902,15 @@ class Pdb(bdb.Bdb, cmd.Cmd):
                 # check for identity first; this prevents custom __eq__ to
                 # be called at every loop, and also prevents instances whose
                 # fields are changed to be displayed
-                if newvalue is not oldvalue and newvalue != oldvalue:
+                if newvalue is oldvalue:
+                    continue
+                try:
+                    changed = bool(newvalue != oldvalue)
+                except Exception:
+                    # e.g. NumPy arrays, whose comparison result has
+                    # no truth value
+                    changed = True
+                if changed:
                     displaying[expr] = newvalue
                     self.message('display %s: %s  [old: %s]' %
                                  (expr, self._safe_repr(newvalue, expr),
@@ -938,13 +986,7 @@ class Pdb(bdb.Bdb, cmd.Cmd):
 
     def interaction(self, frame, tb_or_exc):
         # Restore the previous signal handler at the Pdb prompt.
-        if Pdb._previous_sigint_handler:
-            try:
-                signal.signal(signal.SIGINT, Pdb._previous_sigint_handler)
-            except ValueError:  # ValueError: signal only works in main thread
-                pass
-            else:
-                Pdb._previous_sigint_handler = None
+        self._restore_sigint_handler()
 
         self._current_task = self._get_asyncio_task()
 
@@ -1025,45 +1067,62 @@ class Pdb(bdb.Bdb, cmd.Cmd):
         locals_copy = dict(locals)
 
         locals_copy["__pdb_eval__"] = {
-            "result": None,
+            "display": self.displayhook,
             "write_back": {}
         }
 
-        # If the source is an expression, we need to print its value
-        try:
-            compile(source, "<string>", "eval")
-        except SyntaxError:
-            pass
-        else:
-            source = "__pdb_eval__['result'] = " + source
-
-        # Add write-back to update the locals
-        source = ("try:\n" +
-                  textwrap.indent(source, "  ") + "\n" +
-                  "finally:\n" +
-                  "  __pdb_eval__['write_back'] = locals()")
-
-        # Build a closure source code with freevars from locals like:
+        # Build a closure with freevars from locals like:
         # def __pdb_outer():
         #   var = None
         #   def __pdb_scope():  # This is the code object we want to execute
         #     nonlocal var
-        #     <source>
+        #     try:
+        #       <source>
+        #     finally:
+        #       __pdb_eval__['write_back'] = locals()
         #   return __pdb_scope.__code__
-        source_with_closure = ("def __pdb_outer():\n" +
-                               "\n".join(f"  {var} = None" for var in locals_copy) + "\n" +
-                               "  def __pdb_scope():\n" +
-                               "\n".join(f"    nonlocal {var}" for var in locals_copy) + "\n" +
-                               textwrap.indent(source, "    ") + "\n" +
-                               "  return __pdb_scope.__code__"
-                               )
+        # The source is inserted as AST, so that string literals and line
+        # numbers are not changed.
+        tree = ast.parse(source)
+        global_names = set()
+        for node in _walk_code_block(tree.body):
+            if isinstance(node, ast.Global):
+                global_names.update(node.names)
+            elif isinstance(node, ast.Expr):
+                # Display the values of expression statements, as in
+                # the interactive mode.
+                node.value = ast.Call(
+                    ast.Subscript(ast.Name('__pdb_eval__', ast.Load()),
+                                  ast.Constant('display'), ast.Load()),
+                    [node.value], [])
+        names = [var for var in locals_copy
+                 if var not in global_names
+                 and var.isidentifier() and not keyword.iskeyword(var)]
+        outer = ast.parse(
+            "def __pdb_outer():\n" +
+            "".join(f"  {var} = None\n" for var in names) +
+            "  def __pdb_scope():\n" +
+            (f"    nonlocal {', '.join(names)}\n" if names else "") +
+            "    try:\n" +
+            "      pass\n" +
+            "    finally:\n" +
+            "      __pdb_eval__['write_back'] = locals()\n" +
+            "  return __pdb_scope.__code__\n"
+        )
+        # Line numbers of the source must not be less than co_firstlineno.
+        for node in ast.walk(outer):
+            if 'lineno' in node._attributes:
+                node.lineno = node.end_lineno = 1
+        # Replace "pass" in "try" in __pdb_scope() with the source.
+        outer.body[0].body[-2].body[-1].body = tree.body
 
         # Get the code object of __pdb_scope()
-        # The exec fills locals_copy with the __pdb_outer() function and we can call
+        # The exec fills ns with the __pdb_outer() function and we can call
         # that to get the code object of __pdb_scope()
         ns = {}
         try:
-            exec(source_with_closure, {}, ns)
+            exec(compile(ast.fix_missing_locations(outer), "<string>", "exec"),
+                 {}, ns)
         except Exception:
             return False
         code = ns["__pdb_outer"]()
@@ -1072,20 +1131,15 @@ class Pdb(bdb.Bdb, cmd.Cmd):
 
         try:
             exec(code, globals, locals_copy, closure=cells)
-        except Exception:
-            return False
+        finally:
+            # get the data we need from the statement
+            pdb_eval = locals_copy["__pdb_eval__"]
 
-        # get the data we need from the statement
-        pdb_eval = locals_copy["__pdb_eval__"]
+            # __pdb_eval__ should not be updated back to locals
+            pdb_eval["write_back"].pop("__pdb_eval__", None)
 
-        # __pdb_eval__ should not be updated back to locals
-        pdb_eval["write_back"].pop("__pdb_eval__")
-
-        # Write all local variables back to locals
-        locals.update(pdb_eval["write_back"])
-        eval_result = pdb_eval["result"]
-        if eval_result is not None:
-            self.message(repr(eval_result))
+            # Write all local variables back to locals
+            locals.update(pdb_eval["write_back"])
 
         return True
 
@@ -1932,7 +1986,7 @@ class Pdb(bdb.Bdb, cmd.Cmd):
     complete_cl = _complete_location
 
     def do_where(self, arg):
-        """w(here) [count]
+        """w(here) | bt [count]
 
         Print a stack trace. If count is not specified, print the full stack.
         If count is 0, print the current frame entry. If count is positive,
@@ -2105,7 +2159,7 @@ class Pdb(bdb.Bdb, cmd.Cmd):
     do_n = do_next
 
     def do_run(self, arg):
-        """run [args...]
+        """run | restart [args...]
 
         Restart the debugged python program. If a string is supplied
         it is split with "shlex", and the result is used as the new
@@ -2190,7 +2244,9 @@ class Pdb(bdb.Bdb, cmd.Cmd):
     do_j = do_jump
 
     def _create_recursive_debugger(self):
-        return Pdb(self.completekey, self.stdin, self.stdout)
+        p = Pdb(self.completekey, self.stdin, self.stdout)
+        p.use_rawinput = self.use_rawinput
+        return p
 
     def do_debug(self, arg):
         """debug code
@@ -2202,6 +2258,11 @@ class Pdb(bdb.Bdb, cmd.Cmd):
         if not arg:
             self._print_invalid_arg(arg)
             return
+        # Tracing is not active in post-mortem debugging.
+        if self.monitoring_tracer:
+            tracing = self.monitoring_tracer._enabled
+        else:
+            tracing = sys.gettrace() is not None
         self.stop_trace()
         globals = self.curframe.f_globals
         locals = self.curframe.f_locals
@@ -2213,7 +2274,8 @@ class Pdb(bdb.Bdb, cmd.Cmd):
         except Exception:
             self._error_exc()
         self.message("LEAVING RECURSIVE DEBUGGER")
-        self.start_trace()
+        if tracing:
+            self.start_trace()
         self.lastcmd = p.lastcmd
 
     complete_debug = _complete_expression
@@ -2402,7 +2464,7 @@ class Pdb(bdb.Bdb, cmd.Cmd):
     do_l = do_list
 
     def do_longlist(self, arg):
-        """ll | longlist
+        """longlist | ll
 
         List the whole source code for the current function or frame.
         """
@@ -2793,6 +2855,17 @@ class Pdb(bdb.Bdb, cmd.Cmd):
         self._file_mtime_table.clear()
 
         self.run(target.code)
+        if not self._user_requested_quit:
+            # Destroy the objects of the program while it is still
+            # debugged, so that their destructors can be debugged too.
+            self.quitting = False
+            self.botframe = sys._getframe()
+            self.start_trace()
+            try:
+                __main__.__dict__.clear()
+            finally:
+                self.quitting = True
+                self.stop_trace()
 
     def _format_exc(self, exc: BaseException):
         return traceback.format_exception_only(exc)[-1].strip()
@@ -3027,7 +3100,6 @@ class _PdbServer(Pdb):
                 # Check if the interpreter is finalizing every quarter of a second.
                 # Clean up and exit if so.
                 sock.settimeout(0.25)
-                sock.shutdown(socket.SHUT_WR)
                 while not shut_down.is_set():
                     try:
                         data = sock.recv(1024)
@@ -3902,6 +3974,19 @@ def main():
             print("The program exited via sys.exit(). Exit status:", end=' ')
             print(e)
         except BaseException as e:
+            # Hide the frames of pdb itself from the traceback.
+            import __main__
+            tb = e.__traceback__
+            # The target code runs in the __main__ namespace.
+            while tb is not None and tb.tb_frame.f_globals is not __main__.__dict__:
+                tb = tb.tb_next
+            # Skip the wrapper of a script (see _ScriptTarget.code).
+            if (tb is not None and tb.tb_next is not None
+                    and tb.tb_frame.f_code.co_filename == '<string>'):
+                tb = tb.tb_next
+            # Keep the full traceback if the target was not reached.
+            if tb is not None:
+                e.__traceback__ = tb
             traceback.print_exception(e, colorize=_colorize.can_colorize())
             print("Uncaught exception. Entering post mortem debugging")
             print("Running 'cont' or 'step' will restart the program")

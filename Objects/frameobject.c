@@ -2402,7 +2402,7 @@ frame_init_get_vars(_PyInterpreterFrame *frame)
 
     /* Free vars have not been initialized -- Do that */
     PyFunctionObject *func = _PyFrame_GetFunction(frame);
-    PyObject *closure = func->func_closure;
+    PyObject *closure = PyFunction_GET_CLOSURE(func);
     int offset = PyUnstable_Code_GetFirstFree(co);
     for (int i = 0; i < co->co_nfreevars; ++i) {
         PyObject *o = PyTuple_GET_ITEM(closure, i);
@@ -2497,8 +2497,11 @@ PyUnstable_InterpreterFrame_GetLocal(_PyInterpreterFrame *frame,
          && PyStackRef_FunctionCheck(frame->f_funcobj))
     {
         PyFunctionObject *func = _PyFrame_GetFunction(frame);
-        PyObject *cell = PyTuple_GET_ITEM(func->func_closure, index - offset);
+        PyObject *closure = PyFunction_GET_CLOSURE(func);
+        // Strong ref in case PyCell_GetRef() blocks and detaches the thread.
+        PyObject *cell = Py_NewRef(PyTuple_GET_ITEM(closure, index - offset));
         PyObject *value = PyCell_GetRef((PyCellObject *)cell);
+        Py_DECREF(cell);
         if (value == NULL) {
             return 0;
         }

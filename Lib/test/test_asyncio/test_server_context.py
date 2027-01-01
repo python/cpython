@@ -203,7 +203,6 @@ class ServerContextvarsTestCase:
         cvar2 = contextvars.ContextVar("cvar2")
         cvar3 = contextvars.ContextVar("cvar3")
         results = {}
-        is_ssl = self.server_ssl_context is not None
 
         def capture_context(meth):
             result = []
@@ -241,12 +240,8 @@ class ServerContextvarsTestCase:
                 cvar1.set(True)
                 # make sure that we only resume after the pause
                 # otherwise the resume does nothing
-                if is_ssl:
-                    while not self.transport._ssl_protocol._app_reading_paused:
-                        await asyncio.sleep(0.01)
-                else:
-                    while not self.transport._paused:
-                        await asyncio.sleep(0.01)
+                while self.transport.is_reading():
+                    await asyncio.sleep(0.01)
                 cvar2.set(True)
                 self.transport.resume_reading()
                 cvar3.set(True)

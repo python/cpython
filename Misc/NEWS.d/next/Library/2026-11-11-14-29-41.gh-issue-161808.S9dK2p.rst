@@ -1,2 +1,0 @@
-Raise :exc:`SyntaxError` instead of :exc:`KeyError` for unsupported XPath
-tokens in :mod:`xml.etree.ElementTree` path searches.

@@ -639,7 +639,8 @@ ga_hash(PyObject *self)
     if (h1 == -1) {
         return -1;
     }
-    return h0 ^ h1;
+    Py_hash_t result = h0 ^ h1;
+    return result == -1 ? -2 : result;
 }
 
 static inline PyObject *

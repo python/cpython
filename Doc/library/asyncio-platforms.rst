@@ -64,18 +64,17 @@ All event loops on Windows do not support the following methods:
 
 :class:`ProactorEventLoop` has the following limitations:
 
-* The :meth:`loop.add_reader` and :meth:`loop.add_writer`
-  methods are not supported.
+* :meth:`loop.add_reader` and :meth:`loop.add_writer` only accept
+  socket handles (e.g. pipe file descriptors are not supported).
+
+  .. versionchanged:: next
+
+     These methods are now supported.  Previously they raised
+     :exc:`NotImplementedError`.
 
 * :meth:`loop.connect_read_pipe` and :meth:`loop.connect_write_pipe` only
   accept a handle opened for overlapped I/O.
   See :ref:`Supported pipe objects <asyncio-pipe-objects>` for which objects are supported.
-
-The resolution of the monotonic clock on Windows is usually around 15.6
-milliseconds.  The best resolution is 0.5 milliseconds. The resolution depends on the
-hardware (availability of `HPET
-<https://en.wikipedia.org/wiki/High_Precision_Event_Timer>`_) and on the
-Windows configuration.
 
 
 .. _asyncio-windows-subprocess:
@@ -91,19 +90,3 @@ macOS
 =====
 
 Modern macOS versions are fully supported.
-
-.. rubric:: macOS <= 10.8
-
-On macOS 10.6, 10.7 and 10.8, the default event loop
-uses :class:`selectors.KqueueSelector`, which does not support
-character devices on these versions.  The :class:`SelectorEventLoop`
-can be manually configured to use :class:`~selectors.SelectSelector`
-or :class:`~selectors.PollSelector` to support character devices on
-these older versions of macOS.  Example::
-
-    import asyncio
-    import selectors
-
-    selector = selectors.SelectSelector()
-    loop = asyncio.SelectorEventLoop(selector)
-    asyncio.set_event_loop(loop)

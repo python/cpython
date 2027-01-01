@@ -14,8 +14,8 @@ import linecache
 import os
 import dis
 from os.path import normcase
-import _pickle
 import pickle
+import re
 import shutil
 import stat
 import sys
@@ -1535,9 +1535,16 @@ class TestClassesAndFunctions(unittest.TestCase):
     @unittest.skipIf(MISSING_C_DOCSTRINGS,
                      "Signature information for builtins requires docstrings")
     def test_getfullargspec_builtin_methods(self):
-        self.assertFullArgSpecEquals(_pickle.Pickler.dump, ['self', 'obj'])
-
-        self.assertFullArgSpecEquals(_pickle.Pickler(io.BytesIO()).dump, ['self', 'obj'])
+        # method_descriptor and builtin_function_or_method
+        self.assertFullArgSpecEquals(list.append, ['self', 'object'])
+        self.assertFullArgSpecEquals([].append, ['self', 'object'])
+        # method_descriptor and builtin_method (METH_METHOD)
+        self.assertFullArgSpecEquals(re.Pattern.search,
+                                     ['self', 'string', 'pos', 'endpos'],
+                                     defaults_e=(0, sys.maxsize))
+        self.assertFullArgSpecEquals(re.compile('').search,
+                                     ['self', 'string', 'pos', 'endpos'],
+                                     defaults_e=(0, sys.maxsize))
 
         self.assertFullArgSpecEquals(
              os.stat,
@@ -1953,7 +1960,7 @@ class TestClassesAndFunctions(unittest.TestCase):
 
 class TestFormatAnnotation(unittest.TestCase):
     def test_typing_replacement(self):
-        from test.typinganndata.ann_module9 import A, ann, ann1
+        from test.typinganndata.ann_module9 import A, ann, ann1, T
         self.assertEqual(inspect.formatannotation(ann), 'List[str] | int')
         self.assertEqual(inspect.formatannotation(ann1), 'List[testModule.typing.A] | int')
 
@@ -1963,13 +1970,14 @@ class TestFormatAnnotation(unittest.TestCase):
             inspect.formatannotation(ann1, 'testModule.typing'),
             'List[testModule.typing.A] | int',
         )
+        self.assertEqual(inspect.formatannotation(T), 'test.typinganndata.ann_module9.T')
 
     def test_forwardref(self):
         fwdref = ForwardRef('fwdref')
         self.assertEqual(inspect.formatannotation(fwdref), 'fwdref')
 
     def test_formatannotationrelativeto(self):
-        from test.typinganndata.ann_module9 import A, ann1
+        from test.typinganndata.ann_module9 import A, ann1, C, T
 
         # Builtin types:
         self.assertEqual(
@@ -2000,6 +2008,16 @@ class TestFormatAnnotation(unittest.TestCase):
         self.assertEqual(
             inspect.formatannotationrelativeto(A)(ann1),
             'List[testModule.typing.A] | int',
+        )
+
+        # Type alias
+        self.assertEqual(
+            inspect.formatannotationrelativeto(object)(T),
+            'test.typinganndata.ann_module9.T',
+        )
+        self.assertEqual(
+            inspect.formatannotationrelativeto(C)(T),
+            'T',
         )
 
 
@@ -3439,9 +3457,11 @@ class TestSignatureObject(unittest.TestCase):
 
         # normal method
         # (PyMethodDescr_Type, "method_descriptor")
-        test_unbound_method(_pickle.Pickler.dump)
-        d = _pickle.Pickler(io.StringIO())
-        test_callable(d.dump)
+        test_unbound_method(list.append)
+        test_callable([].append)
+        # method with defining class (METH_METHOD)
+        test_unbound_method(re.Pattern.search)
+        test_callable(re.compile('').search)
 
         # static method
         test_callable(bytes.maketrans)
@@ -4826,11 +4846,10 @@ class TestSignatureObject(unittest.TestCase):
     @unittest.skipIf(MISSING_C_DOCSTRINGS,
                      "Signature information for builtins requires docstrings")
     def test_signature_on_builtin_class(self):
-        expected = ('(file, protocol=None, fix_imports=True, '
-                    'buffer_callback=None)')
-        self.assertEqual(str(inspect.signature(_pickle.Pickler)), expected)
+        expected = '(iterable, start=0)'
+        self.assertEqual(str(inspect.signature(enumerate)), expected)
 
-        class P(_pickle.Pickler): pass
+        class P(enumerate): pass
         class EmptyTrait: pass
         class P2(EmptyTrait, P): pass
         self.assertEqual(str(inspect.signature(P)), expected)
@@ -5368,7 +5387,7 @@ class TestSignatureObject(unittest.TestCase):
                      "Signature information for builtins requires docstrings")
     def test_signature_from_callable_builtin_obj(self):
         class MySignature(inspect.Signature): pass
-        sig = MySignature.from_callable(_pickle.Pickler)
+        sig = MySignature.from_callable(enumerate)
         self.assertIsInstance(sig, MySignature)
 
     def test_signature_definition_order_preserved_on_kwonly(self):
@@ -6574,6 +6593,77 @@ class TestSignatureDefinitions(unittest.TestCase):
     def test_weakref_module_has_signatures(self):
         import weakref
         self._test_module_has_signatures(weakref)
+
+    @support.refcount_test
+    def test_text_signature_does_not_retain_modules(self):
+        class Module:
+            value = 42
+
+        def func():
+            pass
+
+        func.__text_signature__ = '(x=example.value)'
+        with support.disable_gc():
+            with support.swap_item(sys.modules, 'example', Module()):
+                ref = weakref.ref(sys.modules['example'])
+                sig = inspect.signature(func)
+            self.assertEqual(sig.parameters['x'].default, 42)
+            self.assertIsNone(ref())
+
+    def test_text_signature_lazy_sys_modules_copy(self):
+        class Module:
+            value = 42
+            other = 99
+
+        class TrackingDict(dict):
+            def __init__(self, *args, **kwargs):
+                super().__init__(*args, **kwargs)
+                self.copy_count = 0
+
+            def copy(self):
+                self.copy_count += 1
+                return super().copy()
+
+        class FakeSys:
+            def __init__(self, modules):
+                self.modules = modules
+
+            def __getattr__(self, name):
+                return getattr(sys, name)
+
+        own_mod = types.ModuleType('_fake_own_mod')
+        own_mod.TEST_VALUE = 7
+
+        def func():
+            pass
+        func.__module__ = '_fake_own_mod'
+
+        modules = TrackingDict(sys.modules)
+        modules['_fake_own_mod'] = own_mod
+        modules['example'] = Module()
+        with support.swap_attr(inspect, 'sys', FakeSys(modules)):
+            # Builtin with no symbolic defaults should not copy sys.modules
+            inspect.signature(list)
+            self.assertEqual(modules.copy_count, 0)
+
+            # Literal defaults should not copy sys.modules
+            func.__text_signature__ = '(a, b=1, c="x")'
+            sig = inspect.signature(func)
+            self.assertEqual(str(sig), "(a, b=1, c='x')")
+            self.assertEqual(modules.copy_count, 0)
+
+            # Default resolved in the callable's own module should not copy sys.modules
+            func.__text_signature__ = '(x=TEST_VALUE)'
+            sig = inspect.signature(func)
+            self.assertEqual(sig.parameters['x'].default, 7)
+            self.assertEqual(modules.copy_count, 0)
+
+            # Fallback to sys.modules should copy it at most once per signature
+            func.__text_signature__ = '(x=example.value, y=example.other)'
+            sig = inspect.signature(func)
+            self.assertEqual(sig.parameters['x'].default, 42)
+            self.assertEqual(sig.parameters['y'].default, 99)
+            self.assertEqual(modules.copy_count, 1)
 
     def test_python_function_override_signature(self):
         def func(*args, **kwargs):

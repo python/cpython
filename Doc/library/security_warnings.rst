@@ -18,7 +18,7 @@ The following modules have specific security considerations:
   <logging-eval-security>`
 * :mod:`multiprocessing`: :ref:`Connection.recv() uses pickle
   <multiprocessing-recv-pickle-security>`
-* :mod:`pickle`: :ref:`Restricting globals in pickle <pickle-restrict>`
+* :mod:`pickle`: :ref:`loading pickled data can execute arbitrary code <pickle-security>`
 * :mod:`random` shouldn't be used for security purposes, use :mod:`secrets`
   instead
 * :mod:`shelve`: :ref:`shelve is based on pickle and thus unsuitable for
