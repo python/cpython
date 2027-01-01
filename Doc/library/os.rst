@@ -3209,6 +3209,13 @@ features:
       :class:`stat_result` are always set to zero. Call :func:`os.stat` to
       get these attributes.
 
+      On Windows, when no system call is needed, the result is built from the
+      directory entry that :func:`scandir` read, and the file system may
+      update that entry late. For example, the size and timestamps of a file
+      that another process still has open for writing, or that was modified
+      through a different hard link, can be out of date. Call :func:`os.stat`
+      to get the current values.
+
       The result is cached on the ``os.DirEntry`` object, with a separate cache
       for *follow_symlinks* ``True`` and ``False``. Call :func:`os.stat` to
       fetch up-to-date information.
