@@ -1,0 +1,4 @@
+:meth:`urllib.robotparser.RobotFileParser.can_fetch` now selects the correct
+robots.txt group when the user agent string includes a version suffix: the
+exact group lookup now ignores the version part, matching how product tokens
+are defined in :rfc:`9309`.
