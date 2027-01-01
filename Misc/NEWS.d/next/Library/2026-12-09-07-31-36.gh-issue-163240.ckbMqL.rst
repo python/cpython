@@ -1,4 +1,3 @@
-:mod:`importlib` now interns the names of the modules it imports. On the
-:term:`free-threaded build` this makes a submodule's ``__name__`` immortal,
-so threads creating functions, lambdas or generator expressions in the same
-submodule no longer contend on its reference count.
+Improve scaling on the :term:`free-threaded build` when several threads
+create functions, lambdas or generator expressions defined in the same
+package or submodule.
