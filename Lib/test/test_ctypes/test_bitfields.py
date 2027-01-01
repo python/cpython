@@ -201,6 +201,46 @@ class BitFieldTest(unittest.TestCase, StructCheckMixin):
                 x.a, x.b = 0, -1
                 self.assertEqual((c_typ, x.a, x.b, x.c), (c_typ, 0, 7, 0))
 
+    def test_assign_instance(self):
+        # gh-165247: This crashed.
+        class SubInt(c_int):
+            pass
+        for c_typ in *signed_int_types, *unsigned_int_types, SubInt:
+            for base in Structure, Union, BigEndianStructure, LittleEndianStructure:
+                with self.subTest(c_typ=c_typ, base=base):
+                    class X(base):
+                        _fields_ = [("a", c_typ, 3),
+                                    ("b", c_typ, 3),
+                                    ("c", c_typ, 1)]
+                    # The type is swapped in structures with non-native
+                    # byte order.
+                    typ = c_typ
+                    if base is BigEndianStructure:
+                        typ = c_typ.__ctype_be__
+                    elif base is LittleEndianStructure:
+                        typ = c_typ.__ctype_le__
+                    for value in 2, -1, 100:
+                        expected = X(a=1, c=1)
+                        expected.b = value
+                        x = X(a=1, c=1)
+                        x.b = typ(value)
+                        self.assertEqual(bytes(x), bytes(expected))
+
+    def test_assign_wrong_instance(self):
+        class X(Structure):
+            _fields_ = [("a", c_int, 3)]
+        class Fake(Structure):
+            _fields_ = [("x", c_int)]
+            @property
+            def __class__(self):
+                return c_int
+        self.assertIsInstance(Fake(), c_int)
+        x = X()
+        for value in c_short(1), Fake(1):
+            with self.assertRaisesRegex(TypeError, "incompatible types"):
+                x.a = value
+        self.assertEqual(x.a, 0)
+
     def fail_fields(self, *fields):
         for layout in "ms", "gcc-sysv":
             with self.subTest(layout=layout):

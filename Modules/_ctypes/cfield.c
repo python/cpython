@@ -263,6 +263,34 @@ PyCField_set_lock_held(PyObject *op, PyObject *inst, PyObject *value)
                         "can't delete attribute");
         return -1;
     }
+    if (self->bitfield_size && CDataObject_Check(st, value)) {
+        /* PyCData_set() would use the encoded size as the number of bytes
+           to copy. */
+        if (!PyObject_TypeCheck(value, (PyTypeObject *)self->proto)) {
+            PyErr_Format(PyExc_TypeError,
+                         "incompatible types, %s instance instead of %s instance",
+                         Py_TYPE(value)->tp_name,
+                         ((PyTypeObject *)self->proto)->tp_name);
+            return -1;
+        }
+        StgInfo *info;
+        if (PyStgInfo_FromObject(st, value, &info) < 0) {
+            return -1;
+        }
+        assert(info && info->getfunc);
+        CDataObject *src = _CDataObject_CAST(value);
+        PyObject *v;
+        Py_BEGIN_CRITICAL_SECTION(src);
+        v = info->getfunc(src->b_ptr, src->b_size);
+        Py_END_CRITICAL_SECTION();
+        if (v == NULL) {
+            return -1;
+        }
+        int rc = PyCData_set(st, inst, self->proto, self->setfunc, v,
+                             self->index, _pack_legacy_size(self), ptr);
+        Py_DECREF(v);
+        return rc;
+    }
     return PyCData_set(st, inst, self->proto, self->setfunc, value,
                        self->index, _pack_legacy_size(self), ptr);
 }
