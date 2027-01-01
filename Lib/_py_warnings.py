@@ -724,7 +724,7 @@ class catch_warnings(object):
         if self._filter is not None:
             try:
                 self._module.simplefilter(*self._filter)
-            except BaseException:
+            except:
                 self.__exit__(*sys.exc_info())
                 raise
         return log

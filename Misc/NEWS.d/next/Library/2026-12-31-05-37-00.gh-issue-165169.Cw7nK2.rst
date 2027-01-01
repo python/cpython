@@ -1,3 +1,2 @@
-Fix :class:`warnings.catch_warnings` leaving module state patched (and
-swallowing subsequent warnings when ``record=True``) if
-:func:`warnings.simplefilter` raises in ``__enter__()``.
+Ensure that :class:`warnings.catch_warnings` does not leave the module
+state patched when entering :func:`warnings.simplefilter` fails.

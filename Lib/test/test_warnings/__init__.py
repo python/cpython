@@ -1404,18 +1404,15 @@ class CatchWarningTests(BaseTest):
             self.assertRaises(ValueError, cm.__enter__)
             self.assertIs(wmod._get_filters(), orig_filters)
             self.assertIs(wmod.showwarning, orig_showwarning)
-            wmod.warn("after record=True failure")
+            wmod.warn("1")
 
             cm = wmod.catch_warnings(record=False, action="invalid-action")
             self.assertRaises(ValueError, cm.__enter__)
             self.assertIs(wmod._get_filters(), orig_filters)
             self.assertIs(wmod.showwarning, orig_showwarning)
-            wmod.warn("after record=False failure")
+            wmod.warn("2")
 
-            self.assertEqual(
-                [str(w.message) for w in outer_log],
-                ["after record=True failure", "after record=False failure"],
-            )
+            self.assertEqual([str(w.message) for w in outer_log], ["1", "2"])
 
     def test_catch_warnings_recording(self):
         wmod = self.module
