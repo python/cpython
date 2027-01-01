@@ -724,6 +724,9 @@ However, for reading convenience, most of the examples show sorted sequences.
    Both inputs must be of the same length (no less than two), otherwise
    :exc:`StatisticsError` is raised.
 
+   The result is computed with floating-point arithmetic and is always a
+   :class:`float`.  :class:`~decimal.Decimal` inputs are not supported.
+
    Examples:
 
    .. doctest::
@@ -760,6 +763,9 @@ However, for reading convenience, most of the examples show sorted sequences.
 
    Both inputs must be of the same length (no less than two), and need
    not to be constant, otherwise :exc:`StatisticsError` is raised.
+
+   The result is computed with floating-point arithmetic and is always a
+   :class:`float`.  :class:`~decimal.Decimal` inputs are not supported.
 
    Example with `Kepler's laws of planetary motion
    <https://en.wikipedia.org/wiki/Kepler's_laws_of_planetary_motion>`_:
@@ -810,6 +816,9 @@ However, for reading convenience, most of the examples show sorted sequences.
    Both inputs must be sequences of the same length (no less than two), and
    the independent variable *x* cannot be constant;
    otherwise a :exc:`StatisticsError` is raised.
+
+   The slope and intercept are computed with floating-point arithmetic and
+   are always floats.  :class:`~decimal.Decimal` inputs are not supported.
 
    For example, we can use the `release dates of the Monty
    Python films <https://en.wikipedia.org/wiki/Monty_Python#Films>`_
