@@ -493,6 +493,10 @@ class _BinaryPlistParser:
             # TRAILER
             self._fp = fp
             self._fp.seek(-32, os.SEEK_END)
+            # gh-162851: Objects cannot share or overlap their content, so
+            # the total size of the data read cannot be larger than the
+            # size of the file.
+            self._unread_size = self._fp.tell()
             trailer = self._fp.read(32)
             if len(trailer) != 32:
                 raise InvalidFileException()
@@ -520,6 +524,9 @@ class _BinaryPlistParser:
         return tokenL
 
     def _read(self, size):
+        self._unread_size -= size
+        if self._unread_size < 0:
+            raise InvalidFileException
         cursize = min(size, _MIN_READ_BUF_SIZE)
         data = self._fp.read(cursize)
         while True:
@@ -575,8 +582,13 @@ class _BinaryPlistParser:
             result = b''
 
         elif tokenH == 0x10:  # int
-            result = int.from_bytes(self._fp.read(1 << tokenL),
-                                    'big', signed=tokenL >= 3)
+            size = 1 << tokenL
+            if size > 16:
+                # Large integers count towards the size limit.
+                data = self._read(size)
+            else:
+                data = self._fp.read(size)
+            result = int.from_bytes(data, 'big', signed=tokenL >= 3)
 
         elif token == 0x22: # real
             result = struct.unpack('>f', self._fp.read(4))[0]
