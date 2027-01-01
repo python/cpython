@@ -1,0 +1,3 @@
+Fix a crash when assigning to a 0-dimensional :class:`memoryview`
+sub-view created with an ellipsis (e.g. ``m[0, ...]``), and allow both scalars
+and 0-dimensional buffers when assigning to 0-dimensional targets via ellipsis.
