@@ -130,6 +130,15 @@ static void _CallPythonObject(ctypes_state *st,
     Py_ssize_t i = 0, j = 0, nargs = 0;
     PyObject *error_object = NULL;
     int *space;
+    /* libffi's closure contract requires integral results narrower
+       than ffi_arg to fill a whole register. */
+    int narrow = restype->size < sizeof(ffi_arg) &&
+                 is_narrow_int_ffi_type(restype->type);
+
+    if (restype != &ffi_type_void) {
+        /* The result is zero if an error occurs. */
+        memset(mem, 0, narrow ? sizeof(ffi_arg) : restype->size);
+    }
 
     assert(PyTuple_Check(converters));
     nargs = PyTuple_GET_SIZE(converters);
@@ -241,8 +250,7 @@ static void _CallPythonObject(ctypes_state *st,
 
     if (restype != &ffi_type_void && result) {
 
-        /* libffi's closure contract requires integral results narrower
-           than ffi_arg to fill a whole register, sign-extended if signed;
+        /* Narrow integral results must be sign-extended if signed;
            setfunc() only writes restype->size bytes. Structs and unions
            are never narrow integers, so they always write to mem directly. */
         union {
@@ -254,8 +262,6 @@ static void _CallPythonObject(ctypes_state *st,
             int32_t s32;
             uint32_t u32;
         } narrow_res = {0};
-        int narrow = restype->size < sizeof(ffi_arg) &&
-                     is_narrow_int_ffi_type(restype->type);
         void *resmem = narrow ? (void *)&narrow_res : mem;
 
         if (setfunc == NULL) {
