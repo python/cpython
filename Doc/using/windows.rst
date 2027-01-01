@@ -561,6 +561,10 @@ support for such lines and they are commonly used on such systems to indicate
 how a script should be executed. The ``python`` and ``py`` commands allow the
 same facilities to be used with Python scripts on Windows.
 
+Launching a script through a Windows file association requires an associated
+extension, such as ``.py``. To run a script without an extension from PowerShell,
+pass its path to Python explicitly, for example ``python .\myscript``.
+
 To allow shebang lines in Python scripts to be portable between Unix and
 Windows, a number of 'virtual' commands are supported to specify which
 interpreter to use.  The supported virtual commands are:
