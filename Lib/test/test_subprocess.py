@@ -2227,6 +2227,31 @@ class POSIXProcessTestCase(BaseTestCase):
             t.join()
         self.assertEqual(p.returncode, 0)
 
+    @unittest.skipUnless(hasattr(os, 'waitid') and hasattr(os, 'WNOWAIT'),
+                         'need os.waitid() and os.WNOWAIT')
+    def test_zero_or_negative_timeout_after_exit(self):
+        def exited_process():
+            p = subprocess.Popen(ZERO_RETURN_CMD)
+            os.waitid(os.P_PID, p.pid, os.WEXITED | os.WNOWAIT)
+            return p
+
+        for timeout in 0, -1:
+            with self.subTest(timeout=timeout):
+                with exited_process() as p:
+                    self.assertEqual(p.wait(timeout=timeout), 0)
+                with exited_process() as p:
+                    self.assertEqual(p.communicate(timeout=timeout),
+                                     (None, None))
+                    self.assertEqual(p.returncode, 0)
+
+    def test_wait_negative_timeout_still_running(self):
+        with subprocess.Popen([sys.executable, "-c", "input()"],
+                              stdin=subprocess.PIPE) as p:
+            with self.assertRaises(subprocess.TimeoutExpired) as cm:
+                p.wait(timeout=-1)
+            self.assertEqual(cm.exception.timeout, -1)
+            p.communicate(b"\n")
+
     def _get_chdir_exception(self):
         try:
             os.chdir(self._nonexistent_dir)
