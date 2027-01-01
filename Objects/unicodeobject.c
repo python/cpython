@@ -1265,6 +1265,45 @@ _PyUnicode_Dump(PyObject *op)
 #endif
 
 
+static inline Py_ALWAYS_INLINE PyObject *
+allocate_compact_unicode(Py_ssize_t size, int kind, int is_ascii)
+{
+    Py_ssize_t header = is_ascii ? sizeof(PyASCIIObject) : sizeof(PyCompactUnicodeObject);
+    int char_size = kind;
+    if (size < 0) {
+        PyErr_SetString(PyExc_SystemError,
+                        "Negative size passed to PyUnicode_New");
+        return NULL;
+    }
+    if (size >= (PY_SSIZE_T_MAX - header) / char_size) {
+        return PyErr_NoMemory();
+    }
+
+    PyCompactUnicodeObject *unicode = PyObject_Malloc(header + (size + 1) * char_size);
+    if (unicode == NULL) {
+        return PyErr_NoMemory();
+    }
+    _PyObject_Init((PyObject *)unicode, &PyUnicode_Type);
+    _PyUnicode_LENGTH(unicode) = size;
+    _PyUnicode_HASH(unicode) = -1;
+    _PyUnicode_STATE(unicode).interned = 0;
+    _PyUnicode_STATE(unicode).kind = kind;
+    _PyUnicode_STATE(unicode).compact = 1;
+    _PyUnicode_STATE(unicode).ascii = is_ascii;
+    _PyUnicode_STATE(unicode).statically_allocated = 0;
+    if (!is_ascii) {
+        unicode->utf8 = NULL;
+        unicode->utf8_length = 0;
+    }
+    void *data = (char *)unicode + header;
+    PyUnicode_WRITE(kind, data, size, 0);
+#ifdef Py_DEBUG
+    unicode_fill_invalid((PyObject*)unicode, 0);
+#endif
+    assert(_PyUnicode_CheckConsistency((PyObject*)unicode, 0));
+    return (PyObject *)unicode;
+}
+
 PyObject *
 PyUnicode_New(Py_ssize_t size, Py_UCS4 maxchar)
 {
@@ -1273,92 +1312,21 @@ PyUnicode_New(Py_ssize_t size, Py_UCS4 maxchar)
         return _PyUnicode_GetEmpty();
     }
 
-    PyObject *obj;
-    PyCompactUnicodeObject *unicode;
-    void *data;
-    int kind;
-    int is_ascii;
-    Py_ssize_t char_size;
-    Py_ssize_t struct_size;
-
-    is_ascii = 0;
-    struct_size = sizeof(PyCompactUnicodeObject);
     if (maxchar < 128) {
-        kind = PyUnicode_1BYTE_KIND;
-        char_size = 1;
-        is_ascii = 1;
-        struct_size = sizeof(PyASCIIObject);
+        return allocate_compact_unicode(size, PyUnicode_1BYTE_KIND, 1);
     }
-    else if (maxchar < 256) {
-        kind = PyUnicode_1BYTE_KIND;
-        char_size = 1;
+    if (maxchar < 256) {
+        return allocate_compact_unicode(size, PyUnicode_1BYTE_KIND, 0);
     }
-    else if (maxchar < 65536) {
-        kind = PyUnicode_2BYTE_KIND;
-        char_size = 2;
+    if (maxchar < 65536) {
+        return allocate_compact_unicode(size, PyUnicode_2BYTE_KIND, 0);
     }
-    else {
-        if (maxchar > MAX_UNICODE) {
-            PyErr_SetString(PyExc_SystemError,
-                            "invalid maximum character passed to PyUnicode_New");
-            return NULL;
-        }
-        kind = PyUnicode_4BYTE_KIND;
-        char_size = 4;
-    }
-
-    /* Ensure we won't overflow the size. */
-    if (size < 0) {
+    if (maxchar > MAX_UNICODE) {
         PyErr_SetString(PyExc_SystemError,
-                        "Negative size passed to PyUnicode_New");
+                        "invalid maximum character passed to PyUnicode_New");
         return NULL;
     }
-    if (size > ((PY_SSIZE_T_MAX - struct_size) / char_size - 1))
-        return PyErr_NoMemory();
-
-    /* Duplicated allocation code from _PyObject_New() instead of a call to
-     * PyObject_New() so we are able to allocate space for the object and
-     * it's data buffer.
-     */
-    obj = (PyObject *) PyObject_Malloc(struct_size + (size + 1) * char_size);
-    if (obj == NULL) {
-        return PyErr_NoMemory();
-    }
-    _PyObject_Init(obj, &PyUnicode_Type);
-
-    unicode = (PyCompactUnicodeObject *)obj;
-    if (is_ascii)
-        data = ((PyASCIIObject*)obj) + 1;
-    else
-        data = unicode + 1;
-    _PyUnicode_LENGTH(unicode) = size;
-    _PyUnicode_HASH(unicode) = -1;
-    _PyUnicode_STATE(unicode).interned = 0;
-    _PyUnicode_STATE(unicode).kind = kind;
-    _PyUnicode_STATE(unicode).compact = 1;
-    _PyUnicode_STATE(unicode).ascii = is_ascii;
-    _PyUnicode_STATE(unicode).statically_allocated = 0;
-    if (is_ascii) {
-        ((char*)data)[size] = 0;
-    }
-    else if (kind == PyUnicode_1BYTE_KIND) {
-        ((char*)data)[size] = 0;
-        unicode->utf8 = NULL;
-        unicode->utf8_length = 0;
-    }
-    else {
-        unicode->utf8 = NULL;
-        unicode->utf8_length = 0;
-        if (kind == PyUnicode_2BYTE_KIND)
-            ((Py_UCS2*)data)[size] = 0;
-        else /* kind == PyUnicode_4BYTE_KIND */
-            ((Py_UCS4*)data)[size] = 0;
-    }
-#ifdef Py_DEBUG
-    unicode_fill_invalid((PyObject*)unicode, 0);
-#endif
-    assert(_PyUnicode_CheckConsistency((PyObject*)unicode, 0));
-    return obj;
+    return allocate_compact_unicode(size, PyUnicode_4BYTE_KIND, 0);
 }
 
 static int
