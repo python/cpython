@@ -1,0 +1,3 @@
+:mod:`ctypes` callbacks can now return instances of the result type
+if it is a simple type.
+Previously, only structures and unions could be returned in this way.
