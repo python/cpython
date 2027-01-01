@@ -1,0 +1,3 @@
+Fix a crash when pickling or copying a C :class:`uuid.UUID` created without
+``is_safe``, and serialize ``is_safe`` like the Python implementation.
+Patch by tonghuaroot.
