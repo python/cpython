@@ -15,6 +15,7 @@ from test import support
 from test.support import import_helper
 from test.support import os_helper
 from test.support import threading_helper
+from test.support import warnings_helper
 from test.support.script_helper import assert_python_ok
 
 
@@ -283,6 +284,14 @@ class LineCacheTests(unittest.TestCase):
         linecache.clearcache()
         module_globals = {'__name__': 'a.b.c', '__loader__': None}
         self.assertEqual(linecache.getlines(filename, module_globals), [])
+
+        # When multiprocessing runs the main script again as __mp_main__ in a
+        # child process, the module has __spec__ = None and no loader.
+        linecache.clearcache()
+        module_globals = {'__name__': '__mp_main__', '__loader__': None,
+                          '__spec__': None}
+        with warnings_helper.check_no_warnings(self):
+            self.assertEqual(linecache.getlines(filename, module_globals), [])
 
         for loader in object(), NoSourceLoader():
             linecache.clearcache()

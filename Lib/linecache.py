@@ -296,8 +296,10 @@ def _bless_my_loader(module_globals):
         return None
     spec = module_globals.get('__spec__')
 
-    # The __main__ module has __spec__ = None.
-    if spec is None and module_globals.get('__name__') == '__main__':
+    # The __main__ module has __spec__ = None, and so has __mp_main__ when
+    # multiprocessing runs the main script again in a child process.
+    name = module_globals.get('__name__')
+    if spec is None and name in ('__main__', '__mp_main__'):
         return loader
 
     spec_loader = getattr(spec, 'loader', None)
