@@ -3474,6 +3474,9 @@ batch_dict(PickleState *state, PicklerObject *self, PyObject *iter, PyObject *or
                                       origobj, PyTuple_GET_ITEM(obj, 0));
                 }
             }
+            else {
+                _PyErr_FormatNote("when serializing %T key", origobj);
+            }
             Py_DECREF(obj);
             if (i < 0)
                 return -1;
@@ -3507,8 +3510,10 @@ batch_dict(PickleState *state, PicklerObject *self, PyObject *iter, PyObject *or
                 goto error;
 
             /* Only one item to write */
-            if (save(state, self, PyTuple_GET_ITEM(firstitem, 0), 0) < 0)
+            if (save(state, self, PyTuple_GET_ITEM(firstitem, 0), 0) < 0) {
+                _PyErr_FormatNote("when serializing %T key", origobj);
                 goto error;
+            }
             if (save(state, self, PyTuple_GET_ITEM(firstitem, 1), 0) < 0) {
                 _PyErr_FormatNote("when serializing %T item %R",
                                   origobj, PyTuple_GET_ITEM(firstitem, 0));
@@ -3526,8 +3531,10 @@ batch_dict(PickleState *state, PicklerObject *self, PyObject *iter, PyObject *or
         if (_Pickler_Write(self, &mark_op, 1) < 0)
             goto error;
 
-        if (save(state, self, PyTuple_GET_ITEM(firstitem, 0), 0) < 0)
+        if (save(state, self, PyTuple_GET_ITEM(firstitem, 0), 0) < 0) {
+            _PyErr_FormatNote("when serializing %T key", origobj);
             goto error;
+        }
         if (save(state, self, PyTuple_GET_ITEM(firstitem, 1), 0) < 0) {
             _PyErr_FormatNote("when serializing %T item %R",
                               origobj, PyTuple_GET_ITEM(firstitem, 0));
@@ -3543,8 +3550,10 @@ batch_dict(PickleState *state, PicklerObject *self, PyObject *iter, PyObject *or
                     "iterator must return 2-tuples");
                 goto error;
             }
-            if (save(state, self, PyTuple_GET_ITEM(obj, 0), 0) < 0)
+            if (save(state, self, PyTuple_GET_ITEM(obj, 0), 0) < 0) {
+                _PyErr_FormatNote("when serializing %T key", origobj);
                 goto error;
+            }
             if (save(state, self, PyTuple_GET_ITEM(obj, 1), 0) < 0) {
                 _PyErr_FormatNote("when serializing %T item %R",
                                   origobj, PyTuple_GET_ITEM(obj, 0));
@@ -3610,6 +3619,7 @@ batch_dict_exact_impl(PickleState *state, PicklerObject *self, PyObject *obj)
             Py_INCREF(key);
             Py_INCREF(value);
             if (save(state, self, key, 0) < 0) {
+                _PyErr_FormatNote("when serializing %T key", obj);
                 goto error;
             }
             if (save(state, self, value, 0) < 0) {
@@ -3630,6 +3640,7 @@ batch_dict_exact_impl(PickleState *state, PicklerObject *self, PyObject *obj)
             Py_INCREF(key);
             Py_INCREF(value);
             if (save(state, self, key, 0) < 0) {
+                _PyErr_FormatNote("when serializing %T key", obj);
                 goto error;
             }
             if (save(state, self, value, 0) < 0) {
