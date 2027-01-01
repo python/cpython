@@ -1076,6 +1076,39 @@ class FaultHandlerTests(unittest.TestCase):
         _, exitcode = self.get_output(code)
         self.assertEqual(exitcode, 0)
 
+    @threading_helper.requires_working_threading()
+    def test_dump_traceback_later_concurrent(self):
+        # gh-151475: Concurrent arm/cancel calls must not race on watchdog state
+        code = dedent("""
+        import faulthandler
+        import os
+        import threading
+
+        barrier = threading.Barrier(8)
+
+        with open(os.devnull, "w") as f:
+            def arm():
+                barrier.wait()
+                for _ in range(200):
+                    faulthandler.dump_traceback_later(1000.0, file=f)
+
+            def cancel():
+                barrier.wait()
+                for _ in range(200):
+                    faulthandler.cancel_dump_traceback_later()
+
+            threads = [threading.Thread(target=arm) for _ in range(4)]
+            threads += [threading.Thread(target=cancel) for _ in range(4)]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join()
+            faulthandler.cancel_dump_traceback_later()
+        """)
+        output, exitcode = self.get_output(code)
+        self.assertEqual(output, [])
+        self.assertEqual(exitcode, 0)
+
     def check_c_stack(self, output):
         starting_line = output.pop(0)
         self.assertRegex(starting_line, C_STACK_REGEX[0])
