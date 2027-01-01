@@ -1,0 +1,5 @@
+Function types created by :func:`ctypes.CFUNCTYPE`,
+:func:`!ctypes.WINFUNCTYPE` and :func:`ctypes.PYFUNCTYPE`
+now have names which include the result type, the argument types and the flags,
+for example ``CFUNCTYPE(c_int, c_void_p)``.
+This makes error messages about mismatched function types clearer.

@@ -1,7 +1,9 @@
 import ctypes
 import unittest
-from ctypes import (CDLL, Structure, CFUNCTYPE, sizeof, _CFuncPtr,
-                    c_void_p, c_char_p, c_char, c_int, c_uint, c_long)
+from ctypes import (CDLL, Structure, CFUNCTYPE, PYFUNCTYPE, POINTER,
+                    sizeof, _CFuncPtr,
+                    c_void_p, c_char_p, c_char, c_int, c_uint, c_long,
+                    c_short, c_double)
 from ctypes.util import wrap_dll_function
 from test.support import import_helper
 _ctypes_test = import_helper.import_module("_ctypes_test")
@@ -48,6 +50,48 @@ class CFuncPtrTestCase(unittest.TestCase, StructCheckMixin):
         self.assertEqual(x.argtypes, (c_int, c_int))
         self.assertEqual(sizeof(x), sizeof(c_void_p))
         self.assertEqual(sizeof(X), sizeof(c_void_p))
+
+    def test_type_name(self):
+        def check(functype, name):
+            self.assertEqual(functype.__name__, name)
+            self.assertEqual(functype.__qualname__, name)
+            self.assertEqual(functype.__module__, 'ctypes')
+
+        check(CFUNCTYPE(None), 'CFUNCTYPE(None)')
+        check(CFUNCTYPE(c_short, c_void_p, c_double),
+              'CFUNCTYPE(c_short, c_void_p, c_double)')
+        check(CFUNCTYPE(c_short, use_errno=True, use_last_error=True),
+              'CFUNCTYPE(c_short, use_errno=True, use_last_error=True)')
+        check(CFUNCTYPE(None, CFUNCTYPE(c_short), POINTER(c_double)),
+              'CFUNCTYPE(None, CFUNCTYPE(c_short), LP_c_double)')
+        check(PYFUNCTYPE(c_short, c_double), 'PYFUNCTYPE(c_short, c_double)')
+        if hasattr(ctypes, 'WINFUNCTYPE'):
+            check(ctypes.WINFUNCTYPE(c_short, c_double, use_last_error=True),
+                  'WINFUNCTYPE(c_short, c_double, use_last_error=True)')
+
+        class ArgType:
+            def from_param(self, value):
+                return value
+            def __repr__(self):
+                return '<ArgType>'
+        check(CFUNCTYPE(None, ArgType()), 'CFUNCTYPE(None, <ArgType>)')
+
+    def test_mismatched_type(self):
+        # gh-125788: The error message did not show what is different.
+        expected = CFUNCTYPE(c_short, c_void_p)
+        func = CFUNCTYPE(c_double, c_void_p)(lambda x: 0)
+
+        class S(Structure):
+            _fields_ = [('func', expected)]
+
+        with self.assertRaisesRegex(TypeError,
+                r'expected CFUNCTYPE\(c_short, c_void_p\) instance '
+                r'instead of CFUNCTYPE\(c_double, c_void_p\)'):
+            expected.from_param(func)
+        with self.assertRaisesRegex(TypeError,
+                r'CFUNCTYPE\(c_double, c_void_p\) instance '
+                r'instead of CFUNCTYPE\(c_short, c_void_p\) instance'):
+            S().func = func
 
     def test_first(self):
         StdCallback = WINFUNCTYPE(c_int, c_int, c_int)
