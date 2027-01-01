@@ -464,7 +464,7 @@ jobs:
     - name: Install dependencies
       run: sudo ./.github/workflows/posix-deps-apt.sh
     - name: Set up GCC-10 for ASAN
-      uses: egor-tensin/setup-gcc@fa2170c6bcd4b87a70e2f769fb8f6f63045581a0 # v2.0
+      uses: egor-tensin/setup-gcc@v2.0.3
       with:
         version: 10
     - name: Configure OpenSSL env vars
