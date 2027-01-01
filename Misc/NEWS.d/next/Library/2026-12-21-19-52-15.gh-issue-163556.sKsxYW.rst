@@ -1,0 +1,2 @@
+Fix quadratic time in :mod:`imaplib` when a response line that ends in a
+literal contains a quoted string that is never closed.
