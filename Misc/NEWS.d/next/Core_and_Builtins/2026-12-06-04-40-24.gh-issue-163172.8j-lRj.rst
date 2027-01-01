@@ -1,0 +1,3 @@
+Fix a reference leak when a function created from module-level code, for
+example with :class:`types.FunctionType`, is called with ``**kwargs`` that
+contain non-string keys.
