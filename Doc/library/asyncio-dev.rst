@@ -138,6 +138,31 @@ event loop.  See the :meth:`loop.run_in_executor` method for more
 details.
 
 
+.. _asyncio-sync-call-coroutine:
+
+Calling coroutines from synchronous code
+========================================
+
+A synchronous function called from a coroutine runs while the event loop
+is running, so it cannot wait for a coroutine to complete.
+Both :func:`asyncio.run` and :meth:`loop.run_until_complete` raise
+:exc:`RuntimeError` when called from a running event loop.
+
+Running the event loop recursively to work around this, for example by
+patching it to be re-entrant, is not supported.  asyncio code relies on
+the fact that other Tasks can run only at an ``await`` and that only one
+Task is executing at a time; a nested event loop breaks both, along with
+:func:`current_task`, :mod:`contextvars`, timeouts and cancellation.
+
+Instead, make the calling function a coroutine and await in it, or run
+the synchronous function in a different thread with :func:`to_thread`
+and use :func:`run_coroutine_threadsafe` from it.
+
+For the same reasons, functions which work as both a synchronous function
+and a coroutine depending on whether an event loop is running are not
+recommended.
+
+
 .. _asyncio-logger:
 
 Logging
