@@ -82,7 +82,7 @@ This module defines the following functions:
       The keyword-only parameter *aware_datetime* has been added.
 
 
-.. function:: loads(data, *, fmt=None, dict_type=dict, aware_datetime=False)
+.. function:: loads(value, *, fmt=None, dict_type=dict, aware_datetime=False)
 
    Load a plist from a bytes or string object. See :func:`load` for an
    explanation of the keyword arguments.
@@ -90,7 +90,7 @@ This module defines the following functions:
    .. versionadded:: 3.4
 
    .. versionchanged:: 3.13
-      *data* can be a string when *fmt* equals :data:`FMT_XML`.
+      *value* can be a string when *fmt* equals :data:`FMT_XML`.
 
 .. function:: dump(value, fp, *, fmt=FMT_XML, sort_keys=True, skipkeys=False, aware_datetime=False)
 
@@ -127,7 +127,7 @@ This module defines the following functions:
       The keyword-only parameter *aware_datetime* has been added.
 
 
-.. function:: dumps(value, *, fmt=FMT_XML, sort_keys=True, skipkeys=False, aware_datetime=False)
+.. function:: dumps(value, *, fmt=FMT_XML, skipkeys=False, sort_keys=True, aware_datetime=False)
 
    Return *value* as a plist-formatted bytes object. See
    the documentation for :func:`dump` for an explanation of the keyword
