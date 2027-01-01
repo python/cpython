@@ -137,12 +137,22 @@ _control_chars_str = re.compile('[\x00\r\n]')
 _non_astring_char = re.compile(br'[(){ \x00-\x1f\x7f-\xff%*\\"]')
 _non_list_char = re.compile(br'[(){ \x00-\x1f\x7f-\xff\\"]')
 _quoted = re.compile(br'"(?:[^"\\]|\\.)*+"')
+_last_paren = re.compile(br'(?s:.*)\)')
 
 
 def _paren_depth(data, depth=0):
     # Net parenthesis nesting of data, ignoring parentheses in quoted strings.
     data = _quoted.sub(b'', data)
     return depth + data.count(b'(') - data.count(b')')
+
+
+def _last_paren_end(data):
+    # Index past the last ")" of data, or 0 if there is none. Types without
+    # rfind() are searched with a regex to avoid copying them.
+    if isinstance(data, (bytes, bytearray)):
+        return data.rfind(b')') + 1
+    mo = _last_paren.match(data)
+    return mo.end() if mo else 0
 
 
 def _seq_number(n):
@@ -2248,7 +2258,9 @@ def ParseFlags(resp):
 
     """Convert IMAP4 flags response to python tuple."""
 
-    mo = Flags.match(resp)
+    # A flags list cannot end past the last ")"; bounding the match there
+    # keeps the leading ".*" of Flags from backtracking quadratically.
+    mo = Flags.match(resp, 0, _last_paren_end(resp))
     if not mo:
         return ()
 
