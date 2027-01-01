@@ -374,7 +374,7 @@ structured headers and can, in general, be used by an application program to
 construct structured values to assign to specific headers.
 
 
-.. class:: Address(display_name='', username='', domain='', addr_spec=None)
+.. class:: Address(display_name='', username='', domain='', addr_spec=None, valid=True)
 
    The class used to represent an email address.  The general form of an
    address is::
@@ -395,6 +395,9 @@ construct structured values to assign to specific headers.
    will be property encoded when serialized.  However, per the RFCs, Unicode is
    *not* allowed in the username portion of the address.
 
+   .. versionchanged:: next
+      Added the *valid* parameter.
+
    .. attribute:: display_name
 
       The display name portion of the address, if any, with all quoting
@@ -414,6 +417,19 @@ construct structured values to assign to specific headers.
       The ``username@domain`` portion of the address, correctly quoted
       for use as a bare address (the second form shown above).  This
       attribute is not mutable.
+
+   .. attribute:: valid
+
+      ``False`` if the address was parsed from a header value and the parser
+      found it to be syntactically invalid, for example because it has no
+      domain.  The null address ``<>`` is also reported as invalid.
+
+      This only describes the syntax of the address, not whether it exists or
+      can receive mail.  ``Address`` objects created directly are not checked:
+      the attribute is the value of the *valid* argument, which defaults to
+      ``True``.
+
+      .. versionadded:: next
 
    .. method:: __str__()
 

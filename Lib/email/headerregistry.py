@@ -9,7 +9,8 @@ from email import _header_value_parser as parser
 
 class Address:
 
-    def __init__(self, display_name='', username='', domain='', addr_spec=None):
+    def __init__(self, display_name='', username='', domain='', addr_spec=None,
+                 valid=True):
         """Create an object representing a full email address.
 
         An address can have a 'display_name', a 'username', and a 'domain'.  In
@@ -50,6 +51,7 @@ class Address:
         self._display_name = display_name
         self._username = username
         self._domain = domain
+        self._valid = valid
 
     @property
     def display_name(self):
@@ -62,6 +64,11 @@ class Address:
     @property
     def domain(self):
         return self._domain
+
+    @property
+    def valid(self):
+        """False if the parser found this address to be syntactically invalid."""
+        return self._valid
 
     @property
     def addr_spec(self):
@@ -343,7 +350,8 @@ class AddressHeader:
                 groups.append(Group(addr.display_name,
                                     [Address(mb.display_name or '',
                                              mb.local_part or '',
-                                             mb.domain or '')
+                                             mb.domain or '',
+                                             valid=(mb.token_type == 'mailbox'))
                                      for mb in addr.all_mailboxes]))
             defects = list(address_list.all_defects)
         else:
