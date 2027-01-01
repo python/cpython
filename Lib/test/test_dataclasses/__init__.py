@@ -4772,6 +4772,32 @@ class TestMakeDataclass(unittest.TestCase):
                 with self.assertRaisesRegex(TypeError, 'must be valid identifiers'):
                     make_dataclass('C', [field, 'a'])
 
+    def test_field_names_are_normalized(self):
+        # Field names are NFKC-normalized, like identifiers in source code.
+        # Arabic keyboards type SHADDA before FATHA, the reverse of the
+        # normalized order.
+        typed = '\u0645\u0651\u064e'
+        normalized = '\u0645\u064e\u0651'
+        for name, expected in [(typed, normalized),
+                               ('\ufefb', '\u0644\u0627'),  # LAM WITH ALEF
+                               ('\u00b5', '\u03bc')]:          # MICRO SIGN
+            with self.subTest(name=name):
+                C = make_dataclass('C', [name])
+                self.assertEqual([f.name for f in fields(C)], [expected])
+                c = C(1)
+                self.assertEqual(getattr(c, expected), 1)
+                self.assertEqual(asdict(c), {expected: 1})
+                self.assertEqual(replace(c, **{expected: 2}), C(2))
+
+                C = make_dataclass('C', [(name, int, field(default=5))])
+                self.assertEqual(getattr(C(), expected), 5)
+
+                with self.assertRaisesRegex(TypeError, 'Field name duplicated'):
+                    make_dataclass('C', [name, expected])
+
+        with self.assertRaisesRegex(TypeError, 'must not be keywords'):
+            make_dataclass('C', ['\uff49\uff46'])  # FULLWIDTH "if"
+
     def test_underscore_field_names(self):
         # Unlike namedtuple, it's okay if dataclass field names have
         # an underscore.
