@@ -1,0 +1,4 @@
+Fix a regression where ``readline()`` and ``readlines()`` raised
+:exc:`TypeError` on files opened with :func:`codecs.open` using a Chinese,
+Japanese or Korean encoding. The multibyte stream readers now honor the
+*keepends* argument.
