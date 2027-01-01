@@ -1,0 +1,3 @@
+Speed up setting an instance attribute when the class has an attribute of the
+same name that is not a data descriptor, such as a default value in the class
+body or a :mod:`dataclass <dataclasses>` field with a default.
