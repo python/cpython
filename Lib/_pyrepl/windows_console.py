@@ -580,8 +580,9 @@ class WindowsConsole(Console):
 
             if key == "\r":
                 # Make enter unix-like
-                return Event(evt="key", data="\n")
-            elif key_event.wVirtualKeyCode == 8:
+                raw_key = key = "\n"
+
+            if key_event.wVirtualKeyCode == 8:
                 # Turn backspace directly into the command
                 key = "backspace"
             elif key == "\x00":
