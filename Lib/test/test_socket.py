@@ -2312,7 +2312,7 @@ class GeneralModuleTests(unittest.TestCase):
         import _socket, enum
         CheckedAddressFamily = enum._old_convert_(
                 enum.IntEnum, 'AddressFamily', 'socket',
-                lambda C: C.isupper() and C.startswith('AF_'),
+                lambda C: C.startswith('AF_'),
                 source=_socket,
                 )
         enum._test_simple_enum(CheckedAddressFamily, socket.AddressFamily)
