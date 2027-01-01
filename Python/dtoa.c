@@ -889,14 +889,15 @@ diff(Bigint *a, Bigint *b)
     xc = c->x;
     borrow = 0;
     do {
+        /* The difference is in [-2**32, 2**32), so bit 63 is the borrow. */
         y = (ULLong)*xa++ - *xb++ - borrow;
-        borrow = y >> 32 & (ULong)1;
+        borrow = y >> 63;
         *xc++ = (ULong)(y & FFFFFFFF);
     }
     while(xb < xbe);
     while(xa < xae) {
         y = *xa++ - borrow;
-        borrow = y >> 32 & (ULong)1;
+        borrow = y >> 63;
         *xc++ = (ULong)(y & FFFFFFFF);
     }
     while(!*--xc)
@@ -1168,7 +1169,7 @@ quorem(Bigint *b, Bigint *S)
             ys = *sx++ * (ULLong)q + carry;
             carry = ys >> 32;
             y = *bx - (ys & FFFFFFFF) - borrow;
-            borrow = y >> 32 & (ULong)1;
+            borrow = y >> 63;
             *bx++ = (ULong)(y & FFFFFFFF);
         }
         while(sx <= sxe);
@@ -1189,7 +1190,7 @@ quorem(Bigint *b, Bigint *S)
             ys = *sx++ + carry;
             carry = ys >> 32;
             y = *bx - (ys & FFFFFFFF) - borrow;
-            borrow = y >> 32 & (ULong)1;
+            borrow = y >> 63;
             *bx++ = (ULong)(y & FFFFFFFF);
         }
         while(sx <= sxe);
