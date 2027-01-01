@@ -1,0 +1,2 @@
+Improve performance of :mod:`tarfile` when reading PAX archives with
+many global headers and subsequent members.
