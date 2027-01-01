@@ -438,6 +438,22 @@ class BaseTestUUID:
         badtype(lambda: u < object())
         badtype(lambda: u > object())
 
+    @support.subTests('text', (
+        '',
+        '1234567812345678123456781234567',
+        '123456781234567812345678123456789',
+        '{123456781234567812345678123456789}',
+        '12345678-1234-5678-1234-567812345678-9',
+        '12345678-1234-5678-1234-56781234567',
+        '12345678-1234-5678-1234-5678123456',
+    ))
+    def test_exception_messages(self, text):
+        # A hex string that does not hold exactly 32 hex digits raises the
+        # same error message in the C and Python implementations.
+        msg = 'badly formed hexadecimal UUID string'
+        with self.assertRaisesRegex(ValueError, msg):
+            self.uuid.UUID(text)
+
     def test_constructor_none(self):
         # Explicit None has the same meaning as omitting an input argument.
         expected = self.uuid.UUID('12345678-1234-5678-1234-567812345678')

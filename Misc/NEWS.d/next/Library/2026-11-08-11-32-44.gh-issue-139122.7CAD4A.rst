@@ -1,0 +1,2 @@
+The C implementation of :class:`uuid.UUID` now raises the same exception
+message as the pure-Python implementation for badly formed hex strings.
