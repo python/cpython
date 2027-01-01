@@ -6871,9 +6871,22 @@ dictviews_to_set(PyObject *self)
     return PySet_New(left);
 }
 
+// Return 1 if both operands of a set operation on dict views can be
+// iterated, 0 otherwise.  In the latter case the operation should return
+// NotImplemented, so that the other operand's reflected method is tried.
+static int
+dictviews_operands_iterable(PyObject *self, PyObject *other)
+{
+    return ((Py_TYPE(self)->tp_iter != NULL || PySequence_Check(self)) &&
+            (Py_TYPE(other)->tp_iter != NULL || PySequence_Check(other)));
+}
+
 static PyObject*
 dictviews_sub(PyObject *self, PyObject *other)
 {
+    if (!dictviews_operands_iterable(self, other)) {
+        Py_RETURN_NOTIMPLEMENTED;
+    }
     PyObject *result = dictviews_to_set(self);
     if (result == NULL) {
         return NULL;
@@ -6903,6 +6916,9 @@ _PyDictView_Intersect(PyObject* self, PyObject *other)
     int rv;
     objobjproc dict_contains;
 
+    if (!dictviews_operands_iterable(self, other)) {
+        Py_RETURN_NOTIMPLEMENTED;
+    }
     /* Python interpreter swaps parameters when dict view
        is on right side of & */
     if (!PyDictViewSet_Check(self)) {
@@ -6981,6 +6997,9 @@ error:
 static PyObject*
 dictviews_or(PyObject* self, PyObject *other)
 {
+    if (!dictviews_operands_iterable(self, other)) {
+        Py_RETURN_NOTIMPLEMENTED;
+    }
     PyObject *result = dictviews_to_set(self);
     if (result == NULL) {
         return NULL;
@@ -7098,6 +7117,9 @@ dictitems_xor(PyObject *self, PyObject *other)
 static PyObject*
 dictviews_xor(PyObject* self, PyObject *other)
 {
+    if (!dictviews_operands_iterable(self, other)) {
+        Py_RETURN_NOTIMPLEMENTED;
+    }
     if (PyDictItems_Check(self) && PyDictItems_Check(other)) {
         return dictitems_xor(self, other);
     }

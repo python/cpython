@@ -294,6 +294,34 @@ class DictSetTest(unittest.TestCase):
         self.assertRaises(TypeError, copy.copy, d.values())
         self.assertRaises(TypeError, copy.copy, d.items())
 
+    def test_set_operations_not_implemented(self):
+        # gh-82719: set operations return NotImplemented for
+        # non-iterable operands, so reflected methods are tried.
+        class R:
+            def __ror__(self, other): return 'ror'
+            def __rand__(self, other): return 'rand'
+            def __rsub__(self, other): return 'rsub'
+            def __rxor__(self, other): return 'rxor'
+            def __or__(self, other): return 'or'
+            def __and__(self, other): return 'and'
+            def __sub__(self, other): return 'sub'
+            def __xor__(self, other): return 'xor'
+        d = {1: 2}
+        for view in d.keys(), d.items():
+            self.assertEqual(view | R(), 'ror')
+            self.assertEqual(view & R(), 'rand')
+            self.assertEqual(view - R(), 'rsub')
+            self.assertEqual(view ^ R(), 'rxor')
+            self.assertEqual(R() | view, 'or')
+            for op in '|', '&', '-', '^':
+                with self.assertRaisesRegex(TypeError, 'unsupported operand'):
+                    eval(f'view {op} 42')
+                with self.assertRaisesRegex(TypeError, 'unsupported operand'):
+                    eval(f'42 {op} view')
+        # Arbitrary iterables are still accepted.
+        self.assertEqual(d.keys() | [3], {1, 3})
+        self.assertEqual([3] - d.keys(), {3})
+
     def test_compare_error(self):
         class Exc(Exception):
             pass
