@@ -809,8 +809,7 @@ gc_mark_traverse_list(PyObject *self, void *args)
 static int
 gc_mark_traverse_tuple(PyObject *self, void *args)
 {
-    _PyTuple_MaybeUntrack(self);
-    if (!gc_has_bit(self,  _PyGC_BITS_TRACKED)) {
+    if (gc_maybe_untrack(self)) {
         gc_clear_alive(self);
         return 0;
     }
