@@ -159,11 +159,11 @@ _PyTestCapi_Init_Time(PyObject *m)
         return -1;
     }
     Py_BUILD_ASSERT(sizeof(long long) == sizeof(PyTime_t));
-    if (PyModule_AddObject(m, "PyTime_MIN", PyLong_FromLongLong(PyTime_MIN)) < 0) {
-        return 1;
+    if (PyModule_Add(m, "PyTime_MIN", PyLong_FromLongLong(PyTime_MIN)) < 0) {
+        return -1;
     }
-    if (PyModule_AddObject(m, "PyTime_MAX", PyLong_FromLongLong(PyTime_MAX)) < 0) {
-        return 1;
+    if (PyModule_Add(m, "PyTime_MAX", PyLong_FromLongLong(PyTime_MAX)) < 0) {
+        return -1;
     }
     return 0;
 }
