@@ -66,6 +66,18 @@ struct visitor_args {
     size_t offset;  // offset of PyObject from start of block
 };
 
+// Pages holding a tracked, non-frozen object, recorded by update_refs().
+struct gc_page_list {
+    struct gc_page {
+        mi_page_t *page;
+        size_t offset;
+    } *pages;
+    Py_ssize_t size;
+    Py_ssize_t capacity;
+    void *last_blocks;  // start of the last page recorded
+    int visit_all;  // gc.freeze() is not active, or out of memory
+};
+
 // Per-collection state
 struct collection_state {
     struct visitor_args base;
@@ -80,6 +92,7 @@ struct collection_state {
     Py_ssize_t uncollectable;
     Py_ssize_t candidates;
     Py_ssize_t long_lived_total;
+    struct gc_page_list candidate_pages;
     struct worklist unreachable;
     struct worklist legacy_finalizers;
     struct worklist wrcb_to_call;
@@ -432,6 +445,49 @@ gc_visit_heaps(PyInterpreterState *interp, mi_block_visit_fun *visitor,
     err = gc_visit_heaps_lock_held(interp, visitor, arg);
     HEAD_UNLOCK(&_PyRuntime);
     return err;
+}
+
+static Py_NO_INLINE void
+gc_record_page(struct collection_state *state, const mi_heap_area_t *area,
+               void *block)
+{
+    struct gc_page_list *pages = &state->candidate_pages;
+    if (pages->size == pages->capacity) {
+        Py_ssize_t capacity = pages->capacity * 2 + 1024;
+        struct gc_page *new_pages = PyMem_RawRealloc(
+            pages->pages, capacity * sizeof(struct gc_page));
+        if (new_pages == NULL) {
+            pages->visit_all = 1;
+            return;
+        }
+        pages->pages = new_pages;
+        pages->capacity = capacity;
+    }
+    pages->pages[pages->size++] =
+        (struct gc_page){_mi_ptr_page(block), state->base.offset};
+    pages->last_blocks = area->blocks;
+}
+
+// Visit the pages recorded by update_refs(); the world must still be stopped.
+static int
+gc_visit_candidate_pages(PyInterpreterState *interp,
+                         mi_block_visit_fun *visitor,
+                         struct collection_state *state)
+{
+    struct gc_page_list *pages = &state->candidate_pages;
+    if (pages->visit_all) {
+        return gc_visit_heaps(interp, visitor, &state->base);
+    }
+    for (Py_ssize_t i = 0; i < pages->size; i++) {
+        mi_heap_area_t area;
+        _mi_heap_area_init(&area, pages->pages[i].page);
+        state->base.offset = pages->pages[i].offset;
+        if (!_mi_heap_area_visit_blocks(&area, pages->pages[i].page,
+                                        visitor, &state->base)) {
+            return -1;
+        }
+    }
+    return 0;
 }
 
 static inline void
@@ -977,14 +1033,27 @@ visit_decref(PyObject *op, void *arg)
 // Compute the number of external references to objects in the heap
 // by subtracting internal references from the refcount. The difference is
 // computed in the ob_tid field (we restore it later).
-static bool
-update_refs(const mi_heap_t *heap, const mi_heap_area_t *area,
-            void *block, size_t block_size, void *args)
+static inline bool
+update_refs_impl(const mi_heap_area_t *area, void *block, void *args,
+                 bool record_page)
 {
     struct collection_state *state = (struct collection_state *)args;
-    PyObject *op = op_from_block(block, args, false);
+    PyObject *op = op_from_block_all_gc(block, args);
     if (op == NULL) {
         return true;
+    }
+    // The free-threaded GC cost is proportional to the number of objects in
+    // the mimalloc GC heap and so we should include the counts for untracked
+    // and frozen objects as well.  This is especially important if many
+    // tuples have been untracked.
+    state->long_lived_total++;
+    if (!_PyObject_GC_IS_TRACKED(op) || gc_is_frozen(op)) {
+        return true;
+    }
+    struct gc_page_list *pages = &state->candidate_pages;
+    if (record_page && area->blocks != pages->last_blocks
+        && !pages->visit_all) {
+        gc_record_page(state, area, block);
     }
 
     // Exclude immortal objects from garbage collection
@@ -1028,6 +1097,21 @@ update_refs(const mi_heap_t *heap, const mi_heap_area_t *area,
     // collected.
     Py_TYPE(op)->tp_traverse(op, visit_decref, NULL);
     return true;
+}
+
+static bool
+update_refs(const mi_heap_t *heap, const mi_heap_area_t *area,
+            void *block, size_t block_size, void *args)
+{
+    return update_refs_impl(area, block, args, false);
+}
+
+// As above, but also records the pages holding a tracked, non-frozen object.
+static bool
+update_refs_record_pages(const mi_heap_t *heap, const mi_heap_area_t *area,
+                         void *block, size_t block_size, void *args)
+{
+    return update_refs_impl(area, block, args, true);
 }
 
 static int
@@ -1196,11 +1280,6 @@ scan_heap_visitor(const mi_heap_t *heap, const mi_heap_area_t *area,
         return true;
     }
     struct collection_state *state = (struct collection_state *)args;
-    // The free-threaded GC cost is proportional to the number of objects in
-    // the mimalloc GC heap and so we should include the counts for untracked
-    // and frozen objects as well.  This is especially important if many
-    // tuples have been untracked.
-    state->long_lived_total++;
     if (!_PyObject_GC_IS_TRACKED(op) || gc_is_frozen(op)) {
         return true;
     }
@@ -1452,7 +1531,9 @@ deduce_unreachable_heap(PyInterpreterState *interp,
     // Identify objects that are directly reachable from outside the GC heap
     // by computing the difference between the refcount and the number of
     // incoming references.
-    gc_visit_heaps(interp, &update_refs, &state->base);
+    state->candidate_pages.visit_all = !state->gcstate->freeze_active;
+    gc_visit_heaps(interp, (state->candidate_pages.visit_all ? &update_refs
+                            : &update_refs_record_pages), &state->base);
 
 #ifdef GC_DEBUG
     // Check that all objects are marked as unreachable and that the computed
@@ -1465,7 +1546,7 @@ deduce_unreachable_heap(PyInterpreterState *interp,
 
     // Transitively mark reachable objects by clearing the
     // _PyGC_BITS_UNREACHABLE flag.
-    if (gc_visit_heaps(interp, &mark_heap_visitor, &state->base) < 0) {
+    if (gc_visit_candidate_pages(interp, &mark_heap_visitor, state) < 0) {
         // On out-of-memory, restore the refcounts and bail out.
         gc_visit_heaps(interp, &restore_refs, &state->base);
         return -1;
@@ -1473,7 +1554,7 @@ deduce_unreachable_heap(PyInterpreterState *interp,
 
     // Identify remaining unreachable objects and push them onto a stack.
     // Restores ob_tid for reachable objects.
-    gc_visit_heaps(interp, &scan_heap_visitor, &state->base);
+    gc_visit_candidate_pages(interp, &scan_heap_visitor, state);
 
     if (state->legacy_finalizers.head) {
         // There may be objects reachable from legacy finalizers that are in
@@ -2143,6 +2224,7 @@ gc_collect_internal(PyInterpreterState *interp, struct collection_state *state, 
 
     // Find unreachable objects
     int err = deduce_unreachable_heap(interp, state);
+    PyMem_RawFree(state->candidate_pages.pages);
     if (err < 0) {
         _PyEval_StartTheWorld(interp);
         cleanup_worklist(&state->unreachable);

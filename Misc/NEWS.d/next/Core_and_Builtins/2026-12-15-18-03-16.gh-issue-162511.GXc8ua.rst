@@ -1,0 +1,2 @@
+Speed up :func:`gc.collect` on the :term:`free-threaded build` when most
+objects are frozen by :func:`gc.freeze`.
