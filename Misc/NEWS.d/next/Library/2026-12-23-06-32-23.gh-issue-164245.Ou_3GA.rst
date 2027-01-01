@@ -1,0 +1,2 @@
+Fix a memory leak when a CJK codec stream writer from :mod:`codecs` is
+deallocated while it still holds buffered pending characters.
