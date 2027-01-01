@@ -3,6 +3,7 @@ import re
 import sys
 import tempfile
 
+from test import support
 from test.support import ALWAYS_EQ
 import unittest
 from test.test_unittest.testmock.support import is_instance
@@ -2100,17 +2101,17 @@ class MockTest(unittest.TestCase):
         self.assertEqual('abc', first)
         self.assertEqual('abc', second)
 
-    def test_mock_open_readline_size(self):
+    @support.subTests(('data', 'steps'), (
+        ('abc\ndef\n',
+         [(2, 'ab'), (10, 'c\n'), (-1, 'def\n'), (0, ''), (5, '')]),
+        (b'abc\ndef\n',
+         [(2, b'ab'), (10, b'c\n'), (-1, b'def\n'), (0, b''), (5, b'')]),
+    ))
+    def test_mock_open_readline_size(self, data, steps):
         # readline(size) returns at most size characters, like a real file.
-        for data in ('abc\ndef\n', b'abc\ndef\n'):
-            with self.subTest(data=data):
-                h = mock.mock_open(read_data=data)('bar')
-                empty = data[:0]
-                self.assertEqual(data[:2], h.readline(2))
-                self.assertEqual(data[2:4], h.readline(10))
-                self.assertEqual(data[4:8], h.readline(-1))
-                self.assertEqual(empty, h.readline(0))
-                self.assertEqual(empty, h.readline())
+        h = mock.mock_open(read_data=data)('bar')
+        for size, expected in steps:
+            self.assertEqual(h.readline(size), expected)
 
     def test_mock_open_after_eof(self):
         # read, readline and readlines should work after end of file.

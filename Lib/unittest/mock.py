@@ -2981,35 +2981,34 @@ def mock_open(mock=None, read_data=''):
     `read_data` is a string for the `read`, `readline` and `readlines` of the
     file handle to return.  This is an empty string by default.
     """
-    _read_data = _to_stream(read_data)
-    _state = [_read_data]
+    _stream = _to_stream(read_data)
 
     def _readlines_side_effect(*args, **kwargs):
         if handle.readlines.return_value is not None:
             return handle.readlines.return_value
-        return _state[0].readlines(*args, **kwargs)
+        return _stream.readlines(*args, **kwargs)
 
     def _read_side_effect(*args, **kwargs):
         if handle.read.return_value is not None:
             return handle.read.return_value
-        return _state[0].read(*args, **kwargs)
+        return _stream.read(*args, **kwargs)
 
     def _readline_side_effect(*args, **kwargs):
         if handle.readline.return_value is not None:
             return handle.readline.return_value
-        return _state[0].readline(*args, **kwargs)
+        return _stream.readline(*args, **kwargs)
 
     def _iter_side_effect():
         if handle.readline.return_value is not None:
             while True:
                 yield handle.readline.return_value
-        for line in _state[0]:
+        for line in _stream:
             yield line
 
     def _next_side_effect():
         if handle.readline.return_value is not None:
             return handle.readline.return_value
-        return next(_state[0])
+        return next(_stream)
 
     def _exit_side_effect(exctype, excinst, exctb):
         handle.close()
@@ -3042,7 +3041,8 @@ def mock_open(mock=None, read_data=''):
     handle.__exit__.side_effect = _exit_side_effect
 
     def reset_data(*args, **kwargs):
-        _state[0] = _to_stream(read_data)
+        nonlocal _stream
+        _stream = _to_stream(read_data)
         return DEFAULT
 
     mock.side_effect = reset_data
