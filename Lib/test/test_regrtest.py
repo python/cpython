@@ -2986,6 +2986,17 @@ class MultiprocessIteratorTestCase(unittest.TestCase):
 
 
 class TestUtils(unittest.TestCase):
+    def test_get_work_dir_unique(self):
+        # WASI and Emscripten cannot use getpid() for unique work dirs.
+        with (support.swap_attr(support, 'is_wasi', True),
+              support.swap_attr(support, 'is_emscripten', False)):
+            state = random.getstate()
+            self.addCleanup(random.setstate, state)
+            random.seed(0)
+            names = {utils.get_work_dir('parent', worker=True)
+                     for _ in range(2000)}
+        self.assertEqual(len(names), 2000)
+
     def test_format_duration(self):
         self.assertEqual(utils.format_duration(0),
                          '0 ms')

@@ -1,0 +1,2 @@
+Use wider random names for parallel regrtest worker working directories on
+WASI and Emscripten to avoid collisions.
