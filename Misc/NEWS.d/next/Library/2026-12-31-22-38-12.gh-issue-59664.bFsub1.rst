@@ -1,0 +1,3 @@
+Fix reading :mod:`ctypes` bit fields whose type is a subclass of
+a fundamental data type.
+The value of the whole underlying integer was returned.

@@ -880,6 +880,10 @@ item in the :attr:`~Structure._fields_` tuples::
    >>> print(Int.second_16)
    <ctypes.CField 'second_16' type=c_int, ofs=0, bit_size=16, bit_offset=16>
 
+If the type of a bit field is a subclass of a fundamental data type,
+reading the field returns a new instance of that type.
+Unlike for other fields, modifying it does not change the structure.
+
 It is important to note that bit field allocation and layout in memory are not
 defined as a C standard; their implementation is compiler-specific.
 By default, Python will attempt to match the behavior of a "native" compiler

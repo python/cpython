@@ -293,6 +293,34 @@ PyCField_get(PyObject *op, PyObject *inst, PyObject *type)
     }
     src = _CDataObject_CAST(inst);
     PyObject *res;
+    if (self->bitfield_size && self->getfunc == NULL
+        && _ctypes_simple_instance(st, self->proto))
+    {
+        /* An instance of a subclass of a simple type cannot share memory
+           with a bit field, so return a new instance with its value. */
+        StgInfo *info;
+        if (PyStgInfo_FromType(st, self->proto, &info) < 0) {
+            return NULL;
+        }
+        assert(info && info->getfunc && info->setfunc);
+        PyObject *value;
+        Py_BEGIN_CRITICAL_SECTION(inst);
+        value = info->getfunc(src->b_ptr + self->byte_offset,
+                              _pack_legacy_size(self));
+        Py_END_CRITICAL_SECTION();
+        if (value == NULL) {
+            return NULL;
+        }
+        char buf[sizeof(long long)] = {0};
+        assert(info->size <= (Py_ssize_t)sizeof(buf));
+        res = info->setfunc(buf, value, info->size);
+        Py_DECREF(value);
+        if (res == NULL) {
+            return NULL;
+        }
+        Py_DECREF(res);
+        return PyCData_FromBaseObj(st, self->proto, NULL, 0, buf);
+    }
     Py_BEGIN_CRITICAL_SECTION(inst);
     res = PyCData_get(st, self->proto, self->getfunc, inst,
                        self->index, _pack_legacy_size(self),
