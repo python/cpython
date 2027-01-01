@@ -1,0 +1,2 @@
+Fix :func:`plistlib.loads` misreading or rejecting XML strings with a non-UTF-8
+encoding declaration.

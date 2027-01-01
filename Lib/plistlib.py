@@ -198,8 +198,8 @@ class _PlistParser:
         self._dict_type = dict_type
         self._aware_datetime = aware_datetime
 
-    def parse(self, fileobj):
-        self.parser = ParserCreate()
+    def parse(self, fileobj, *, encoding=None):
+        self.parser = ParserCreate(encoding)
         self.parser.StartElementHandler = self.handle_begin_element
         self.parser.EndElementHandler = self.handle_end_element
         self.parser.CharacterDataHandler = self.handle_data
@@ -895,6 +895,10 @@ def load(fp, *, fmt=None, dict_type=dict, aware_datetime=False):
     """Read a .plist file. 'fp' should be a readable and binary file object.
     Return the unpacked root object (which usually is a dictionary).
     """
+    return _load(fp, fmt, dict_type, aware_datetime)
+
+
+def _load(fp, fmt, dict_type, aware_datetime, *, from_string=False):
     if fmt is None:
         header = fp.read(32)
         fp.seek(0)
@@ -910,6 +914,8 @@ def load(fp, *, fmt=None, dict_type=dict, aware_datetime=False):
         P = _FORMATS[fmt]['parser']
 
     p = P(dict_type=dict_type, aware_datetime=aware_datetime)
+    if from_string and P is _PlistParser:
+        return p.parse(fp, encoding='utf-8')
     return p.parse(fp)
 
 
@@ -917,13 +923,14 @@ def loads(value, *, fmt=None, dict_type=dict, aware_datetime=False):
     """Read a .plist file from a bytes object.
     Return the unpacked root object (which usually is a dictionary).
     """
-    if isinstance(value, str):
+    from_string = isinstance(value, str)
+    if from_string:
         if fmt == FMT_BINARY:
             raise TypeError("value must be bytes-like object when fmt is "
                             "FMT_BINARY")
         value = value.encode()
     fp = BytesIO(value)
-    return load(fp, fmt=fmt, dict_type=dict_type, aware_datetime=aware_datetime)
+    return _load(fp, fmt, dict_type, aware_datetime, from_string=from_string)
 
 
 def dump(value, fp, *, fmt=FMT_XML, sort_keys=True, skipkeys=False,
