@@ -2265,7 +2265,23 @@ class _AnnotatedAlias(_NotIterable, _GenericAlias, _root=True):
         return super().__getattr__(attr)
 
     def __mro_entries__(self, bases):
-        return (self.__origin__,)
+        origin = self.__origin__
+        i = bases.index(self)
+        res = (origin,)
+        if not isinstance(origin, type):
+            # The origin can need a resolution itself, e.g. list[int].
+            meth = getattr(origin, '__mro_entries__', None)
+            if meth is not None:
+                res = meth((*bases[:i], origin, *bases[i+1:]))
+        # A preceding Generic[...] relies on the last generic alias
+        # to add Generic.
+        if (any(isinstance(b, _GenericAlias) and b.__origin__ is Generic
+                for b in bases[:i])
+            and not any(isinstance(b, _BaseGenericAlias) for b in bases[i+1:])
+            and not any(isinstance(b, type) and issubclass(b, Generic)
+                        for b in res)):
+            res = (Generic, *res)
+        return res
 
 
 @_TypedCacheSpecialForm
