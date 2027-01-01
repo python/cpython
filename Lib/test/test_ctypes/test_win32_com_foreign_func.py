@@ -185,6 +185,26 @@ class ForeignFunctionsThatWillCallComMethodsTests(unittest.TestCase):
         self.assertEqual(0, ppst.Release())
 
 
+class ComMethodArgumentsTests(unittest.TestCase):
+    def test_not_variadic(self):
+        # The "this" pointer, which is not in argtypes, should not make
+        # the call variadic.
+        argtypes = ctypes.c_double, ctypes.c_short, ctypes.c_float
+
+        @ctypes.WINFUNCTYPE(ctypes.c_int, c_void_p, *argtypes)
+        def method(this, *args):
+            calls.append((this, *args))
+            return 42
+
+        # A COM object is a pointer to a pointer to a table of methods.
+        vtable = ctypes.pointer(method)
+        obj = c_void_p(ctypes.addressof(vtable))
+        proto = ctypes.WINFUNCTYPE(ctypes.c_int, *argtypes)
+        calls = []
+        self.assertEqual(proto(0, "method")(obj, 1.25, -2, 3.5), 42)
+        self.assertEqual(calls, [(obj.value, 1.25, -2, 3.5)])
+
+
 class CopyComPointerTests(unittest.TestCase):
     def setUp(self):
         ole32.CoInitializeEx(None, COINIT_APARTMENTTHREADED)

@@ -1365,6 +1365,13 @@ PyObject *_ctypes_callproc(ctypes_state *st,
             avalues[i] = (void *)&args[i].value;
     }
 
+#ifdef MS_WIN32
+    /* argtypes do not include the COM object this pointer */
+    if (pIunk && argtype_count) {
+        ++argtype_count;
+    }
+#endif
+
     if (-1 == _call_function_pointer(st, flags, pProc, avalues, atypes,
                                      rtype, resbuf,
                                      Py_SAFE_DOWNCAST(argcount, Py_ssize_t, int),

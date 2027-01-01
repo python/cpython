@@ -1,0 +1,3 @@
+Fix passing floating-point arguments to variadic functions in :mod:`ctypes`
+on Windows ARM64
+if :attr:`~ctypes._CFuncPtr.argtypes` is set for the fixed arguments.
