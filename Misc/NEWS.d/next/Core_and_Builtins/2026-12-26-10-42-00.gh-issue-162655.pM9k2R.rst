@@ -1,0 +1,4 @@
+Fix a use-after-free and data race between :c:func:`PyUnstable_PerfMapState_Fini`
+and concurrent calls to :c:func:`PyUnstable_WritePerfMapEntry`,
+:c:func:`PyUnstable_PerfMapState_Init`, and :c:func:`PyUnstable_CopyPerfMapFile`
+by protecting the perf map state with a static :c:type:`PyMutex`.
