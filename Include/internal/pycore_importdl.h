@@ -12,7 +12,7 @@ extern "C" {
 #endif
 
 
-extern const char *_PyImport_DynLoadFiletab[];
+extern const char * const _PyImport_DynLoadFiletab[];
 
 #ifdef HAVE_DYNAMIC_LOADING
 /* ./configure sets HAVE_DYNAMIC_LOADING if dynamic loading of modules is

@@ -27,7 +27,7 @@
    live in the same directory.  E.g. foomodule.cpython-32.so
 */
 
-const char *_PyImport_DynLoadFiletab[] = {
+const char * const _PyImport_DynLoadFiletab[] = {
 #ifdef __CYGWIN__
     "." SOABI ".dll",
     ".dll",

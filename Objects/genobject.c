@@ -58,11 +58,11 @@ gen_try_set_frame_state(PyGenObject *gen, int8_t *expected, int8_t state)
 #endif
 
 
-static const char *NON_INIT_CORO_MSG = "can't send non-None value to a "
-                                 "just-started coroutine";
+static const char NON_INIT_CORO_MSG[] =
+    "can't send non-None value to a just-started coroutine";
 
-static const char *ASYNC_GEN_IGNORED_EXIT_MSG =
-                                 "async generator ignored GeneratorExit";
+static const char ASYNC_GEN_IGNORED_EXIT_MSG[] =
+    "async generator ignored GeneratorExit";
 
 /* Returns a borrowed reference */
 static inline PyCodeObject *
