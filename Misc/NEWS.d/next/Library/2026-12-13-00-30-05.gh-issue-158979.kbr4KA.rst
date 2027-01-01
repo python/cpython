@@ -1,0 +1,3 @@
+:meth:`textwrap.TextWrapper.wrap`, :meth:`textwrap.TextWrapper.fill`, and
+the convenience functions for these methods now raise :exc:`ValueError` if
+the indent width is greater than ``width``.

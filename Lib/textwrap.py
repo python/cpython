@@ -202,12 +202,7 @@ class TextWrapper:
         Handle a chunk of text (most likely a word, not whitespace) that
         is too long to fit in any line.
         """
-        # Figure out when indent is larger than the specified width, and make
-        # sure at least one character is stripped off on every pass
-        if width < 1:
-            space_left = 1
-        else:
-            space_left = width - cur_len
+        space_left = width - cur_len
 
         # If we're allowed to break long words, then do so: put as much
         # of the next chunk onto the current line as will fit.
@@ -251,6 +246,10 @@ class TextWrapper:
         lines = []
         if self.width <= 0:
             raise ValueError("invalid width %r (must be > 0)" % self.width)
+        if len(self.initial_indent) >= self.width:
+            raise ValueError("initial_indent too large for max width")
+        if len(self.subsequent_indent) >= self.width:
+            raise ValueError("subsequent_indent too large for max width")
         if self.max_lines is not None:
             if self.max_lines > 1:
                 indent = self.subsequent_indent
