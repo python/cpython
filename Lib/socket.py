@@ -652,7 +652,18 @@ def _fallback_socketpair(family=AF_INET, type=SOCK_STREAM, proto=0):
             try:
                 csock.connect((addr, port))
             except (BlockingIOError, InterruptedError):
-                pass
+                if sys.platform == "win32" and lsock.getblocking():
+                    # Winsock reports a failed connect in the exception set.
+                    # In that case accept() could otherwise wait forever.
+                    import select
+                    _, writable, failed = select.select(
+                        [], [csock], [csock], lsock.gettimeout())
+                    if not writable and not failed:
+                        raise TimeoutError("timed out") from None
+                    err = csock.getsockopt(SOL_SOCKET, SO_ERROR)
+                    if err:
+                        msg = errorTab.get(err, "Connection failed")
+                        raise OSError(None, msg, None, err) from None
             csock.setblocking(True)
             ssock, _ = lsock.accept()
         except:
