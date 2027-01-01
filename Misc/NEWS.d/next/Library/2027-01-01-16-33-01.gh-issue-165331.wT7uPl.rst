@@ -1,0 +1,2 @@
+Fix :func:`ast.unparse` for :keyword:`with` statements whose only item is a
+tuple. The tuple was written as several items.
