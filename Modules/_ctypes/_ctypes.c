@@ -1120,6 +1120,39 @@ CDataType_in_dll_impl(PyObject *type, PyTypeObject *cls, PyObject *dll,
     return NULL;
 }
 
+/* The swapped type can be a subclass of the native type,
+   but they are not compatible. */
+static int
+same_byte_order(ctypes_state *st, PyObject *type1, PyObject *type2)
+{
+    if (!PyCSimpleTypeObject_Check(st, type1)
+        || !PyCSimpleTypeObject_Check(st, type2))
+    {
+        return 1;
+    }
+    StgInfo *info1, *info2;
+    if (PyStgInfo_FromType(st, type1, &info1) < 0
+        || PyStgInfo_FromType(st, type2, &info2) < 0)
+    {
+        return -1;
+    }
+    if (!info1 || !info2) {
+        return 1;
+    }
+    /* The first character of the format is the byte order. */
+    return info1->format[0] == info2->format[0];
+}
+
+static int
+is_compatible_instance(ctypes_state *st, PyObject *value, PyObject *type)
+{
+    int res = PyObject_IsInstance(value, type);
+    if (res > 0) {
+        res = same_byte_order(st, (PyObject *)Py_TYPE(value), type);
+    }
+    return res;
+}
+
 /*[clinic input]
 _ctypes.CDataType.from_param as CDataType_from_param
 
@@ -1467,7 +1500,7 @@ PyCPointerType_from_param_impl(PyObject *type, PyTypeObject *cls,
         );
         return NULL;
     }
-    switch (PyObject_IsInstance(value, typeinfo->proto)) {
+    switch (is_compatible_instance(st, value, typeinfo->proto)) {
     case 1:
         Py_INCREF(value); /* _byref steals a refcount */
         return _byref(st, value);
@@ -1487,6 +1520,9 @@ PyCPointerType_from_param_impl(PyObject *type, PyTypeObject *cls,
         }
         assert(v); /* Cannot be NULL for pointer or array objects */
         int ret = PyObject_IsSubclass(v->proto, typeinfo->proto);
+        if (ret > 0) {
+            ret = same_byte_order(st, v->proto, typeinfo->proto);
+        }
         if (ret < 0) {
             return NULL;
         }
@@ -2303,31 +2339,47 @@ static PyMethodDef c_char_p_methods[] = {C_CHAR_P_FROM_PARAM_METHODDEF {0}};
 static PyMethodDef c_wchar_p_methods[] = {C_WCHAR_P_FROM_PARAM_METHODDEF {0}};
 
 static PyObject *CreateSwappedType(ctypes_state *st, PyTypeObject *type,
-                                   PyObject *args, PyObject *kwds,
+                                   PyObject *self, PyObject *args, PyObject *kwds,
                                    PyObject *proto, struct fielddesc *fmt)
 {
     PyTypeObject *result;
-    PyObject *name = PyTuple_GET_ITEM(args, 0);
-    PyObject *newname;
     PyObject *swapped_args;
-    Py_ssize_t i;
-
-    swapped_args = PyTuple_New(PyTuple_GET_SIZE(args));
-    if (!swapped_args)
-        return NULL;
 
     assert(st->swapped_suffix != NULL);
-    newname = PyUnicode_Concat(name, st->swapped_suffix);
+    PyObject *newname = PyUnicode_Concat(PyTuple_GET_ITEM(args, 0),
+                                         st->swapped_suffix);
     if (newname == NULL) {
-        Py_DECREF(swapped_args);
         return NULL;
     }
 
-    PyTuple_SET_ITEM(swapped_args, 0, newname);
-    for (i=1; i<PyTuple_GET_SIZE(args); ++i) {
-        PyObject *v = PyTuple_GET_ITEM(args, i);
-        Py_INCREF(v);
-        PyTuple_SET_ITEM(swapped_args, i, v);
+    PyTypeObject *base = ((PyTypeObject *)self)->tp_base;
+    if (PyCSimpleTypeObject_Check(st, base) && base != st->Simple_Type) {
+        /* Methods which use super() or __class__ only work in subclasses
+           of the class in which they were defined. */
+        PyObject *module = PyObject_GetAttr(self, &_Py_ID(__module__));
+        if (module == NULL) {
+            Py_DECREF(newname);
+            return NULL;
+        }
+        swapped_args = Py_BuildValue("(N(O){ON})", newname, self,
+                                     &_Py_ID(__module__), module);
+    }
+    else {
+        /* A subclass would not be automatically converted to
+           a Python object, so create a sibling type. */
+        PyObject *dict = PyDict_Copy(PyTuple_GET_ITEM(args, 2));
+        if (dict == NULL
+            || PyDict_Pop(dict, &_Py_ID(__classcell__), NULL) < 0)
+        {
+            Py_XDECREF(dict);
+            Py_DECREF(newname);
+            return NULL;
+        }
+        swapped_args = Py_BuildValue("(NON)", newname,
+                                     PyTuple_GET_ITEM(args, 1), dict);
+    }
+    if (swapped_args == NULL) {
+        return NULL;
     }
 
     /* create the new instance (which is a class,
@@ -2534,7 +2586,7 @@ PyCSimpleType_init(PyObject *self, PyObject *args, PyObject *kwds)
         && fmt->setfunc_swapped
         && fmt->getfunc_swapped)
     {
-        PyObject *swapped = CreateSwappedType(st, type, args, kwds,
+        PyObject *swapped = CreateSwappedType(st, type, self, args, kwds,
                                               proto, fmt);
         if (swapped == NULL) {
             return -1;
@@ -2606,14 +2658,14 @@ PyCSimpleType_from_param_impl(PyObject *type, PyTypeObject *cls,
 
     /* If the value is already an instance of the requested type,
        we can use it as is */
-    res = PyObject_IsInstance(value, type);
+    ctypes_state *st = get_module_state_by_class(cls);
+    res = is_compatible_instance(st, value, type);
     if (res == -1)
         return NULL;
     if (res) {
         return Py_NewRef(value);
     }
 
-    ctypes_state *st = get_module_state_by_class(cls);
     StgInfo *info;
     if (PyStgInfo_FromType(st, type, &info) < 0) {
         return NULL;
@@ -3596,7 +3648,7 @@ _PyCData_set(ctypes_state *st,
     }
     src = (CDataObject *)value;
 
-    err = PyObject_IsInstance(value, type);
+    err = is_compatible_instance(st, value, type);
     if (err == -1)
         return NULL;
     if (err) {

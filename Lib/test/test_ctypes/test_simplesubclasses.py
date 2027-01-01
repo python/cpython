@@ -1,6 +1,7 @@
 import unittest
 from collections.abc import Hashable
-from ctypes import Structure, CFUNCTYPE, c_int, _SimpleCData, POINTER
+from ctypes import (Structure, BigEndianStructure, LittleEndianStructure,
+                    CFUNCTYPE, c_int, _SimpleCData, POINTER)
 from ._support import (_CData, PyCSimpleType, Py_TPFLAGS_DISALLOW_INSTANTIATION,
                        Py_TPFLAGS_IMMUTABLETYPE)
 
@@ -71,6 +72,54 @@ class Test(unittest.TestCase):
         PyCSimpleType.__init__(cls, '', (), {'_type_': 'i'})
         self.assertEqual(cls.__ctype_le__.__dict__.get('_type_'), 'i')
         self.assertEqual(cls.__ctype_be__.__dict__.get('_type_'), 'i')
+
+    def test_super(self):
+        # gh-73456
+        class A(c_int):
+            def get(self):
+                return __class__, super().__repr__()
+        class B(A):
+            def get(self):
+                return __class__, super().get()
+
+        for base in Structure, BigEndianStructure, LittleEndianStructure:
+            with self.subTest(base=base):
+                class X(base):
+                    _fields_ = [("a", A), ("b", B)]
+                x = X(a=1, b=2)
+                self.assertIsInstance(x.a, A)
+                self.assertIsInstance(x.b, B)
+                self.assertEqual((x.a.value, x.b.value), (1, 2))
+                self.assertIs(x.a.get()[0], A)
+                self.assertIs(x.b.get()[0], B)
+                self.assertIs(x.b.get()[1][0], A)
+
+    def test_super_direct_subclass(self):
+        class A(_SimpleCData):
+            _type_ = "i"
+            def get(self):
+                return __class__, super().__repr__()
+        self.assertIs(A(1).get()[0], A)
+
+    def test_swapped_type_is_incompatible(self):
+        # The swapped type is a subclass, but has different representation.
+        swapped, = {MyInt.__ctype_be__, MyInt.__ctype_le__} - {MyInt}
+        self.assertIsSubclass(swapped, MyInt)
+        value = swapped(1)
+        class X(Structure):
+            _fields_ = [("a", MyInt)]
+        x = X()
+        with self.assertRaises(TypeError):
+            x.a = value
+        array = (MyInt * 2)()
+        with self.assertRaises(TypeError):
+            array[0] = value
+        for typ in c_int, MyInt, POINTER(MyInt):
+            with self.subTest(typ=typ):
+                with self.assertRaises(TypeError):
+                    typ.from_param(value)
+        with self.assertRaises(TypeError):
+            POINTER(MyInt).from_param((swapped * 2)())
 
     def test_compare(self):
         self.assertEqual(MyInt(3), MyInt(3))

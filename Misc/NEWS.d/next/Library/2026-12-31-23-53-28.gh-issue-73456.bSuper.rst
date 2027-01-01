@@ -1,0 +1,2 @@
+Subclasses of :mod:`ctypes` fundamental data types can now define methods
+which use :func:`super` without arguments or ``__class__``.
