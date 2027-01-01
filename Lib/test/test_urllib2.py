@@ -161,9 +161,7 @@ class RequestHdrsTests(unittest.TestCase):
         .title()-case is done by urllib2 before sending headers to
         http.client).
 
-        Note that e.g. r.has_header("spam-EggS") is currently False, and
-        r.get_header("spam-EggS") returns None, but that could be changed in
-        future.
+        Lookup and removal ignore case, so r.has_header("spam-EggS") is True.
 
         Method r.remove_header should remove items both from r.headers and
         r.unredirected_hdrs dictionaries
@@ -188,6 +186,54 @@ class RequestHdrsTests(unittest.TestCase):
 
         req.remove_header("Unredirected-spam")
         self.assertFalse(req.has_header("Unredirected-spam"))
+
+    def test_header_lookup_ignores_case(self):
+        req = Request("http://example.com", headers={"Content-Type": "a"})
+        req.add_unredirected_header("X-API-Key", "k")
+        for name in ("Content-Type", "content-type", "CONTENT-TYPE"):
+            with self.subTest(name=name):
+                self.assertTrue(req.has_header(name))
+                self.assertEqual(req.get_header(name), "a")
+        self.assertEqual(req.get_header("x-api-KEY"), "k")
+        self.assertIsNone(req.get_header("Not-There"))
+        # The stored names do not change.
+        self.assertEqual(sorted(req.header_items()),
+                         [("Content-type", "a"), ("X-api-key", "k")])
+
+    def test_header_items_names_are_capitalized(self):
+        req = Request("http://example.com",
+                      headers={"CONTENT-TYPE": "a", "x-Spam-EGGS": "b"})
+        req.add_unredirected_header("PROXY-authorization", "c")
+        self.assertEqual(sorted(req.header_items()),
+                         [("Content-type", "a"),
+                          ("Proxy-authorization", "c"),
+                          ("X-spam-eggs", "b")])
+
+    def test_get_header_returns_none_value(self):
+        req = Request("http://example.com", headers={"X-Empty": None})
+        self.assertTrue(req.has_header("X-EMPTY"))
+        self.assertIsNone(req.get_header("x-empty", "default"))
+
+    def test_get_header_matches_last_spelling(self):
+        req = Request("http://example.com")
+        req.headers["content-type"] = "a"
+        req.add_header("Content-Type", "b")
+        self.assertEqual(req.get_header("content-type"), "b")
+
+    def test_remove_header_removes_every_spelling(self):
+        req = Request("http://example.com")
+        req.headers["x-spam"] = "1"
+        req.add_header("X-Spam", "2")
+        req.add_unredirected_header("X-SPAM", "3")
+        req.remove_header("X-Spam")
+        self.assertFalse(req.has_header("x-spam"))
+        self.assertEqual(req.header_items(), [])
+
+    def test_changing_data_removes_content_length(self):
+        req = Request("http://example.com", data=b"abc")
+        req.headers["content-length"] = "3"
+        req.data = b"abcdef"
+        self.assertNotIn("content-length", req.headers)
 
     def test_password_manager(self):
         mgr = urllib.request.HTTPPasswordMgr()

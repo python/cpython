@@ -1,0 +1,5 @@
+:meth:`Request.has_header <urllib.request.Request.has_header>`,
+:meth:`~urllib.request.Request.get_header` and
+:meth:`~urllib.request.Request.remove_header` now match header names
+case-insensitively.  The stored names, and the names returned by
+:meth:`~urllib.request.Request.header_items`, are unchanged.

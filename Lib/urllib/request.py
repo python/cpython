@@ -377,18 +377,31 @@ class Request:
         # will not be added to a redirected request
         self.unredirected_hdrs[key.capitalize()] = val
 
+    def _find_header(self, header_name):
+        # Header names are case-insensitive.  Return the value in a 1-tuple,
+        # or None.  The last match wins, as it does when the request is sent.
+        wanted = header_name.lower()
+        found = None
+        for key, value in {**self.unredirected_hdrs, **self.headers}.items():
+            if key.lower() == wanted:
+                found = (value,)
+        return found
+
     def has_header(self, header_name):
-        return (header_name in self.headers or
-                header_name in self.unredirected_hdrs)
+        return self._find_header(header_name) is not None
 
     def get_header(self, header_name, default=None):
-        return self.headers.get(
-            header_name,
-            self.unredirected_hdrs.get(header_name, default))
+        found = self._find_header(header_name)
+        if found is None:
+            return default
+        return found[0]
 
     def remove_header(self, header_name):
-        self.headers.pop(header_name, None)
-        self.unredirected_hdrs.pop(header_name, None)
+        wanted = header_name.lower()
+        for headers in (self.headers, self.unredirected_hdrs):
+            for key in list(headers):
+                if key.lower() == wanted:
+                    del headers[key]
 
     def header_items(self):
         hdrs = {**self.unredirected_hdrs, **self.headers}

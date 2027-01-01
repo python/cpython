@@ -1096,6 +1096,12 @@ unicodedata
 urllib.request
 --------------
 
+* :meth:`~urllib.request.Request.has_header`,
+  :meth:`~urllib.request.Request.get_header` and
+  :meth:`~urllib.request.Request.remove_header` now match header names
+  case-insensitively.
+  (Contributed by Senthil Kumaran in :gh:`46528`.)
+
 * :class:`~urllib.request.ProxyBasicAuthHandler` and
   :class:`~urllib.request.ProxyDigestAuthHandler` now authenticate with a
   proxy that answers the CONNECT request for an ``https`` URL with
