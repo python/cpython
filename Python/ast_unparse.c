@@ -801,7 +801,14 @@ append_interpolation_format_spec(PyUnicodeWriter *writer, expr_ty e)
 static int
 append_interpolation(PyUnicodeWriter *writer, expr_ty e)
 {
-    if (-1 == append_interpolation_str(writer, e->v.Interpolation.str)) {
+    int result;
+    if (e->v.Interpolation.str == Py_None) {
+        result = append_interpolation_value(writer, e->v.Interpolation.value);
+    }
+    else {
+        result = append_interpolation_str(writer, e->v.Interpolation.str);
+    }
+    if (result < 0) {
         return -1;
     }
 
