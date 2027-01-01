@@ -518,6 +518,10 @@ attribute for the regular, non-variadic, function arguments:
 Because specifying the attribute does not inhibit portability it is advised to always
 specify :attr:`~_CFuncPtr.argtypes` for all variadic functions.
 
+Instances of :class:`c_float` and of integer types smaller than :class:`c_int`
+cannot be passed as variadic arguments.
+Use :class:`c_double` and :class:`c_int` instead.
+
 
 .. _ctypes-calling-functions-with-own-custom-data-types:
 

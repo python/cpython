@@ -1,0 +1,4 @@
+:mod:`ctypes` now raises :exc:`~ctypes.ArgumentError` with a clear message
+instead of :exc:`RuntimeError`
+when :class:`~ctypes.c_float` or an integer type smaller than :class:`~ctypes.c_int`
+is passed as a variadic argument.
