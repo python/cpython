@@ -1,0 +1,4 @@
+Fix :func:`unittest.mock.create_autospec` with ``instance=True`` for callable
+classes so ``_spec_signature`` omits ``self``/``cls`` when ``__call__`` is a
+method or ``classmethod`` and preserves all parameters when ``__call__`` is a
+``staticmethod`` or non-descriptor callable.

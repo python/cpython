@@ -1039,6 +1039,69 @@ class SpecSignatureTest(unittest.TestCase):
         self.assertEqual(mock.mock_calls, [])
         self.assertEqual(rv.mock_calls, [])
 
+    def test_create_autospec_instance_callable_class_signature(self):
+        class Foo:
+            def __call__(self, a): pass
+            def bar(self, b): pass
+
+        class ZeroArg:
+            def __call__(self): pass
+
+        class StaticCall:
+            @staticmethod
+            def __call__(a): pass
+
+        class ClassCall:
+            @classmethod
+            def __call__(cls, a): pass
+
+        class AsyncCall:
+            async def __call__(self, a): pass
+
+        class CallableAttr:
+            def __call__(self, a): pass
+
+        class NonDescriptorCall:
+            __call__ = CallableAttr()
+
+        foo_mock = create_autospec(Foo, instance=True)
+        self.assertEqual(inspect.signature(foo_mock), inspect.Signature([
+            inspect.Parameter('a', inspect.Parameter.POSITIONAL_OR_KEYWORD)
+        ]))
+        self.assertEqual(foo_mock._spec_signature, inspect.signature(foo_mock))
+        foo_mock(a=1)
+        foo_mock.assert_called_once_with(a=1)
+        foo_mock.assert_called_with(1)
+        with self.assertRaises(TypeError):
+            foo_mock()
+        foo_mock.bar(b=2)
+        foo_mock.bar.assert_called_once_with(b=2)
+
+        zero_mock = create_autospec(ZeroArg, instance=True)
+        zero_mock()
+        zero_mock.assert_called_once_with()
+        with self.assertRaises(TypeError):
+            zero_mock(1)
+
+        for cls in (StaticCall, ClassCall, NonDescriptorCall):
+            with self.subTest(cls=cls):
+                for inst_mock in (
+                    create_autospec(cls, instance=True),
+                    create_autospec(cls)(),
+                ):
+                    inst_mock(a=1)
+                    inst_mock.assert_called_once_with(a=1)
+                    inst_mock.assert_called_with(1)
+                    with self.assertRaises(TypeError):
+                        inst_mock()
+
+        async_mock = create_autospec(AsyncCall, instance=True)
+        self.assertEqual(async_mock._spec_signature, inspect.Signature([
+            inspect.Parameter('a', inspect.Parameter.POSITIONAL_OR_KEYWORD)
+        ]))
+        async_mock(a=1)
+        async_mock.assert_called_once_with(a=1)
+
     def test_dataclass_post_init(self):
         @dataclass
         class WithPostInit:
