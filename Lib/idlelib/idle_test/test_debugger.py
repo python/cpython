@@ -5,7 +5,10 @@ Try to make tests pass with draft bdbx, which may replace bdb in 3.13+.
 
 from idlelib import debugger
 from collections import namedtuple
+from functools import partial
+import signal
 from textwrap import dedent
+import threading
 from tkinter import Tk
 
 from test.support import requires
@@ -53,6 +56,7 @@ class IdbTest(unittest.TestCase):
     def test_user_line(self):
         # Test that .user_line() creates a string message for a frame.
         self.gui.interaction = Mock()
+        self.addCleanup(self.idb._restore_sigint_handler)
         self.idb.user_line(self.frame)
         self.gui.interaction.assert_called_once_with(self.msg, self.frame)
 
@@ -60,9 +64,46 @@ class IdbTest(unittest.TestCase):
         # Test that .user_exception() creates a string message for a frame.
         exc_info = (type(ValueError), ValueError(), None)
         self.gui.interaction = Mock()
+        self.addCleanup(self.idb._restore_sigint_handler)
         self.idb.user_exception(self.frame, exc_info)
         self.gui.interaction.assert_called_once_with(
                 self.msg, self.frame, exc_info)
+
+
+class SigintTest(unittest.TestCase):
+    # Ctrl-C stops the running program in the debugger (gh-58319).
+
+    def check(self, source, commands, expected):
+        commands = iter(commands)
+        stops = []
+
+        class Gui:
+            def interaction(self, message, frame, info=None):
+                stops.append((frame.f_lineno, info))
+                command = next(commands)
+                args = (frame,) if command in ('set_next', 'set_return') else ()
+                # Like in IDLE with a subprocess, commands are called
+                # in other thread.
+                t = threading.Thread(target=getattr(idb, command), args=args)
+                t.start()
+                t.join()
+
+        idb = debugger.Idb(Gui())
+        handler = signal.getsignal(signal.SIGINT)
+        idb.run(compile(source, '<pyshell#0>', 'exec'),
+                {'interrupt': partial(signal.raise_signal, signal.SIGINT)})
+        self.assertIs(signal.getsignal(signal.SIGINT), handler)
+        self.assertEqual(stops, [(lineno, None) for lineno in expected])
+
+    def test_commands(self):
+        for command in 'set_continue', 'set_step', 'set_next', 'set_return':
+            with self.subTest(command=command):
+                self.check('interrupt()\ni = 1\n',
+                           [command, 'set_quit'], [1, 2])
+
+    def test_one_line_loop(self):
+        self.check('while True: interrupt()\n',
+                   ['set_continue', 'set_continue', 'set_quit'], [1, 1, 1])
 
 
 class FunctionTest(unittest.TestCase):

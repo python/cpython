@@ -74,6 +74,7 @@ class GUIProxy:
         self.conn.remotecall(self.oid, "interaction",
                              (message, wrap_frame(frame), wrap_info(info)),
                              {})
+        _set_interruptible(True)
 
 class IdbAdapter:
 
@@ -84,24 +85,20 @@ class IdbAdapter:
 
     def set_step(self):
         self.idb.set_step()
-        _set_interruptible(True)
 
     def set_quit(self):
         self.idb.set_quit()
 
     def set_continue(self):
         self.idb.set_continue()
-        _set_interruptible(True)
 
     def set_next(self, fid):
         frame = frametable[fid]
         self.idb.set_next(frame)
-        _set_interruptible(True)
 
     def set_return(self, fid):
         frame = frametable[fid]
         self.idb.set_return(frame)
-        _set_interruptible(True)
 
     def get_stack(self, fid, tbid):
         frame = frametable[fid]
