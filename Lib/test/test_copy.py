@@ -709,7 +709,18 @@ class TestCopy(unittest.TestCase):
         self.assertIsNot(y, x)
         self.assertIsNot(y.children, x.children)
         self.assertIs(y.children[0], y)
-
+        
+     def test_reconstruct_deeply_nested_cycle(self):
+        # gh-164104: the cycle can go through more than one container
+        Node = namedtuple("Node", "children")
+        x = Node([])
+        x.children.append([x])
+        y = copy.deepcopy(x)
+        self.assertIsNot(y, x)
+        self.assertIsNot(y.children, x.children)
+        self.assertIsNot(y.children[0], x.children[0])
+        self.assertIs(y.children[0][0], y)
+         
     # Additions for Python 2.3 and pickle protocol 2
 
     def test_reduce_4tuple(self):
