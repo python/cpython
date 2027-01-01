@@ -26,7 +26,17 @@ Functions and classes provided:
    ``self`` while :meth:`~object.__exit__` is an abstract method which by default
    returns ``None``. See also the definition of :ref:`typecontextmanager`.
 
+   :class:`!AbstractContextManager` can be used in type annotations and accepts
+   two type parameters: ``AbstractContextManager[T_co, ExitT_co]``.
+   The first type parameter, ``T_co``, represents the type returned by
+   the :meth:`~object.__enter__` method. The optional second type parameter,
+   ``ExitT_co``, which defaults to ``bool | None``, represents the type
+   returned by the :meth:`~object.__exit__` method.
+
    .. versionadded:: 3.6
+
+   .. versionchanged:: 3.13
+      Added the optional second type parameter, ``ExitT_co``.
 
 
 .. class:: AbstractAsyncContextManager
@@ -38,7 +48,17 @@ Functions and classes provided:
    returns ``None``. See also the definition of
    :ref:`async-context-managers`.
 
+   :class:`!AbstractAsyncContextManager` can be used in type annotations and accepts
+   two type parameters: ``AbstractAsyncContextManager[T_co, AExitT_co]``.
+   The first type parameter, ``T_co``, represents the type returned by
+   the :meth:`~object.__aenter__` method. The optional second type parameter,
+   ``AExitT_co``, which defaults to ``bool | None``, represents the type
+   returned by the :meth:`~object.__aexit__` method.
+
    .. versionadded:: 3.7
+
+   .. versionchanged:: 3.13
+      Added the optional second type parameter, ``AExitT_co``.
 
 
 .. decorator:: contextmanager
