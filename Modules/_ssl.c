@@ -4946,6 +4946,13 @@ done:
     return ret;
 }
 
+/* Password callback that rejects encrypted PEM data without prompting. */
+static int
+_no_password_callback(char *buf, int size, int rwflag, void *userdata)
+{
+    return -1;
+}
+
 /* internal helper function, returns -1 on error
  */
 static int
@@ -4989,9 +4996,7 @@ _add_ca_certs(PySSLContext *self, const void *data, Py_ssize_t len,
             cert = d2i_X509_bio(biobuf, NULL);
         } else {
             cert = PEM_read_bio_X509(biobuf, NULL,
-                                     SSL_CTX_get_default_passwd_cb(self->ctx),
-                                     SSL_CTX_get_default_passwd_cb_userdata(self->ctx)
-                                    );
+                                     _no_password_callback, NULL);
         }
         if (cert == NULL) {
             break;

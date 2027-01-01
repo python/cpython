@@ -1,0 +1,3 @@
+Fix a crash in :meth:`ssl.SSLContext.load_verify_locations` when loading
+PEM ``cadata`` concurrently with (or inside the password callback of)
+:meth:`ssl.SSLContext.load_cert_chain`.
