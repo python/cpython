@@ -160,6 +160,36 @@ class TestPartial:
             empty, got = p(x=None)
             self.assertTrue(expected == got and empty == ())
 
+    def test_non_string_keywords(self):
+        class StrSub(str):
+            pass
+
+        class CustomCallable:
+            def __call__(self, /, **kw):
+                return kw
+
+        with self.assertRaisesRegex(TypeError, "keywords must be strings"):
+            self.partial(capture, **{1: 'x'})
+        p = self.partial(capture, a=2)
+        p.keywords[1] = 'x'
+        with self.assertRaisesRegex(TypeError, "keywords must be strings"):
+            p()
+        with self.assertRaisesRegex(TypeError, "keywords must be strings"):
+            p(a=1)
+        with self.assertRaisesRegex(TypeError, "keywords must be strings"):
+            p(b=2)
+        with self.assertRaisesRegex(TypeError, "keywords must be strings"):
+            self.partial(p)
+        p_custom = self.partial(CustomCallable())
+        p_custom.keywords[1] = 'x'
+        with self.assertRaisesRegex(TypeError, "keywords must be strings"):
+            p_custom()
+        p2 = self.partial(capture)
+        with self.assertRaisesRegex(TypeError, "keywords must be strings"):
+            p2.__setstate__((capture, (), {1: 'x'}, None))
+        p_sub = self.partial(capture, **{StrSub('a'): 1})
+        self.assertEqual(p_sub(), ((), {'a': 1}))
+
     def test_no_side_effects(self):
         # make sure there are no side effects that affect subsequent calls
         p = self.partial(capture, 0, a=1)

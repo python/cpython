@@ -512,6 +512,26 @@ class OperatorTestCase:
         f = operator.methodcaller('return_arguments', *many_positional_arguments, **many_kw_arguments)
         self.assertEqual(f(a), (many_positional_arguments, many_kw_arguments))
 
+    def test_non_string_keywords(self):
+        operator = self.module
+
+        class EvilKey:
+            pass
+
+        class StrSub(str):
+            pass
+
+        class Receiver:
+            def f(self, **kw):
+                return kw
+
+        with self.assertRaisesRegex(TypeError, "keywords must be strings"):
+            operator.methodcaller('x', **{1: 'x'})
+        with self.assertRaisesRegex(TypeError, "keywords must be strings"):
+            operator.methodcaller('boom', **{EvilKey(): 0}).__repr__()
+        mc = operator.methodcaller('f', **{StrSub('a'): 1})
+        self.assertEqual(mc(Receiver()), {'a': 1})
+
     def test_methodcaller_cyclic_gc(self):
         # gh-156762: Check for undefined behavior on calling methodcaller_clear()
         operator = self.module

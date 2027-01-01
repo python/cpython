@@ -84,6 +84,27 @@ get_functools_state_by_type(PyTypeObject *type)
     return get_functools_state(module);
 }
 
+static int
+validate_kw_keys(PyObject *kw)
+{
+    PyObject *key, *val;
+    Py_ssize_t pos = 0;
+    int valid = 1;
+    Py_BEGIN_CRITICAL_SECTION(kw);
+    while (PyDict_Next(kw, &pos, &key, &val)) {
+        if (!PyUnicode_Check(key)) {
+            valid = 0;
+            break;
+        }
+    }
+    Py_END_CRITICAL_SECTION();
+    if (!valid) {
+        PyErr_SetString(PyExc_TypeError, "keywords must be strings");
+        return -1;
+    }
+    return 0;
+}
+
 // Not converted to argument clinic, because of `*args, **kwargs` arguments.
 static PyObject *
 partial_new(PyTypeObject *type, PyObject *args, PyObject *kw)
@@ -118,11 +139,16 @@ partial_new(PyTypeObject *type, PyObject *args, PyObject *kw)
         return NULL;
     }
 
-    /* keyword Placeholder prohibition */
+    /* keyword Placeholder prohibition and key type validation */
     if (kw != NULL) {
         PyObject *key, *val;
         Py_ssize_t pos = 0;
         while (PyDict_Next(kw, &pos, &key, &val)) {
+            if (!PyUnicode_Check(key)) {
+                PyErr_SetString(PyExc_TypeError,
+                                "keywords must be strings");
+                return NULL;
+            }
             if (val == phold) {
                 PyErr_SetString(PyExc_TypeError,
                                 "Placeholder cannot be passed as a keyword argument");
@@ -141,6 +167,9 @@ partial_new(PyTypeObject *type, PyObject *args, PyObject *kw)
         // We can use its underlying function directly and merge the arguments.
         partialobject *part = (partialobject *)func;
         if (part->dict == NULL) {
+            if (validate_kw_keys(part->kw) < 0) {
+                return NULL;
+            }
             pto_args = part->args;
             pto_kw = part->kw;
             func = part->fn;
@@ -428,18 +457,29 @@ partial_vectorcall(PyObject *self, PyObject *const *args,
             PyTuple_SET_ITEM(tot_kwnames, pto_nkwds + i, key);
         }
 
-        /* Copy pto_keywords with overlapping call keywords merged
-         * Note, tail is already coppied. */
+        /* Copy pto_keywords with overlapping call keywords merged.
+         * Note, tail is already copied. */
         Py_ssize_t pos = 0, i = 0;
         PyObject *keyword_dict = n_merges ? pto_kw_merged : partial_keywords;
+        int valid_kwargs = 1;
         Py_BEGIN_CRITICAL_SECTION(keyword_dict);
         while (PyDict_Next(keyword_dict, &pos, &key, &val)) {
+            if (!PyUnicode_Check(key)) {
+                valid_kwargs = 0;
+                break;
+            }
             assert(i < pto_nkwds);
             PyTuple_SET_ITEM(tot_kwnames, i, Py_NewRef(key));
             stack[tot_nargs + i] = val;
             i++;
         }
         Py_END_CRITICAL_SECTION();
+        if (!valid_kwargs) {
+            PyErr_SetString(PyExc_TypeError, "keywords must be strings");
+            Py_XDECREF(pto_kw_merged);
+            Py_DECREF(tot_kwnames);
+            goto clean_stack;
+        }
         assert(i == pto_nkwds);
         Py_XDECREF(pto_kw_merged);
 
@@ -554,6 +594,10 @@ partial_call(PyObject *self, PyObject *args, PyObject *kwargs)
                 return NULL;
             }
         }
+    }
+    if (tot_kw != NULL && validate_kw_keys(tot_kw) < 0) {
+        Py_DECREF(tot_kw);
+        return NULL;
     }
 
     /* Merge positional arguments */
@@ -742,6 +786,9 @@ partial_setstate(PyObject *self, PyObject *state)
         (dict != Py_None && !PyDict_Check(dict)))
     {
         PyErr_SetString(PyExc_TypeError, "invalid partial state");
+        return NULL;
+    }
+    if (kw != Py_None && validate_kw_keys(kw) < 0) {
         return NULL;
     }
 

@@ -292,6 +292,10 @@ def _partial_prepare_merger(args):
     merger = itemgetter(*order) if phcount else None
     return phcount, merger
 
+def _validate_keyword_keys(keywords):
+    if any(not isinstance(k, str) for k in keywords):
+        raise TypeError("keywords must be strings")
+
 def _partial_new(cls, func, /, *args, **keywords):
     if issubclass(cls, partial):
         base_cls = partial
@@ -324,6 +328,8 @@ def _partial_new(cls, func, /, *args, **keywords):
             phcount, merger = _partial_prepare_merger(tot_args)
         else:   # works for both pto_phcount == 0 and != 0
             phcount, merger = pto_phcount, func._merger
+        if func.keywords:
+            _validate_keyword_keys(func.keywords)
         keywords = {**func.keywords, **keywords}
         func = func.func
     else:
@@ -393,6 +399,9 @@ class partial:
            (kwds is not None and not isinstance(kwds, dict)) or
            (namespace is not None and not isinstance(namespace, dict))):
             raise TypeError("invalid partial state")
+
+        if kwds is not None:
+            _validate_keyword_keys(kwds)
 
         if args and args[-1] is Placeholder:
             raise TypeError("trailing Placeholders are not allowed")
