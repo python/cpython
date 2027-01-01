@@ -782,6 +782,14 @@ class CAPITest(unittest.TestCase):
         with self.assertRaisesRegex(TypeError, 'Py_TPFLAGS_MANAGED_DICT'):
             _testcapi.make_type_with_base((NoDict, Managed))
 
+        class Mixed(Managed, Classic):
+            pass
+
+        obj = Mixed()
+        obj.attr = 1
+        del obj.__dict__
+        self.assertEqual(obj.__dict__, {})
+
     def test_heaptype_with_tp_vectorcall(self):
         tp = _testcapi.HeapCTypeVectorcall
         v0 = tp.__new__(tp)
