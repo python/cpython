@@ -5916,7 +5916,7 @@ case "$ac_sys_system" in
         ;;
     *)
         # not iOS/tvOS/watchOS/visionOS
-        AC_CHECK_FUNCS([dup3 getentropy getgroups pipe2 system])
+        AC_CHECK_FUNCS([dup3 getentropy getgroups pipe2 posix_spawn_file_actions_addchdir_np system])
         ;;
 esac
 
