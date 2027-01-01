@@ -1,0 +1,4 @@
+Fix :exc:`TypeError` in :func:`importlib.resources.contents` and
+:func:`importlib.resources.is_resource` when they are called without path
+names for a package whose loader only provides a legacy
+:class:`~importlib.resources.abc.ResourceReader`.
