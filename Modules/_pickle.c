@@ -6976,9 +6976,6 @@ do_append(PickleState *state, UnpicklerObject *self, Py_ssize_t x)
             Py_SET_SIZE(self->stack, x);
         }
         Py_END_CRITICAL_SECTION();
-        if (ret < 0) {
-            Pdata_clear(self->stack, x);
-        }
         return ret;
     }
     else {
