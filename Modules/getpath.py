@@ -473,7 +473,10 @@ if real_executable:
     except OSError as ex:
         # Only warn if the file actually exists and was unresolvable
         # Otherwise users who specify a fake executable may get spurious warnings.
-        if isfile(real_executable):
+        # On Windows, ERROR_INVALID_FUNCTION (1) comes from volumes that were
+        # not created through the Mount Manager (such as some RAM disks), which
+        # cannot report a drive letter path. The unresolved path still works.
+        if isfile(real_executable) and getattr(ex, 'winerror', None) != 1:
             warn(f'Failed to find real location of {real_executable}')
 
 if not executable_dir and os_name == 'darwin' and library:
