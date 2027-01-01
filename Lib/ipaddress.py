@@ -1486,6 +1486,10 @@ class IPv4Address(_BaseV4, _BaseAddress):
         """
         return IPv6Address(f'::ffff:{self}')
 
+    def _reverse_pointer(self):
+        a, b, c, d = self.packed
+        return f'{d}.{c}.{b}.{a}.in-addr.arpa'
+
 
 class IPv4Interface(IPv4Address):
 

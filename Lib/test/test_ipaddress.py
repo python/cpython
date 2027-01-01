@@ -2828,6 +2828,19 @@ class IpaddrUnitTest(unittest.TestCase):
                 addr = ipaddress.IPv4Address(addr_v4)
                 self.assertEqual(addr.reverse_pointer, expected)
 
+        for iface_v4, expected in [
+            ('192.0.2.5/24', '5.2.0.192.in-addr.arpa'),
+            # test vector: https://www.rfc-editor.org/rfc/rfc1035, §3.5
+            ('10.2.0.52/16', '52.0.2.10.in-addr.arpa'),
+            # without a prefix length (implicit /32)
+            ('10.2.0.52', '52.0.2.10.in-addr.arpa'),
+            # with a netmask instead of a prefix length
+            ('10.2.0.52/255.255.0.0', '52.0.2.10.in-addr.arpa'),
+        ]:
+            with self.subTest('ipv4_interface_reverse_pointer', iface_v4=iface_v4):
+                iface = ipaddress.IPv4Interface(iface_v4)
+                self.assertEqual(iface.reverse_pointer, expected)
+
         for addr_v6, expected in [
             (
                 '2001:db8::1', (
