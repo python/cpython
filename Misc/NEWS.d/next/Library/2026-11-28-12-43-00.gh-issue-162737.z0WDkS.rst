@@ -1,0 +1,2 @@
+Quote fields with leading spaces in :class:`csv.writer` when
+:const:`csv.QUOTE_MINIMAL` and ``skipinitialspace=True`` are used.
