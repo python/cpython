@@ -1,0 +1,6 @@
+.. cve: CVE-2026-147483
+
+:class:`http.client.HTTPResponse` now raises
+:class:`~http.client.HTTPException` if the server's response contains multiple
+different ``Content-Length`` values.  This complies with RFC 9112 to help
+prevent response splitting attacks.
