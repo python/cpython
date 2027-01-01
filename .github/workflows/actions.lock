@@ -9,7 +9,7 @@ workflows:
         - 'actions/setup-python@v7.1.0'
         - 'actions/upload-artifact@v7.0.2'
         - 'ana06/get-changed-files@v2.3.0'
-        - 'egor-tensin/setup-gcc@fa2170c6bcd4b87a70e2f769fb8f6f63045581a0'
+        - 'egor-tensin/setup-gcc@v2.0.3'
         - 'hendrikmuhs/ccache-action@v1.2.28'
         - 're-actors/alls-green@v1.3.0'
     '.github/workflows/lint.yml':
@@ -62,9 +62,9 @@ dependencies:
         commit: 'sha1-25f79e676e7ea1868813e21465014798211fad8c'
         owner_id: 16052290
         repo_id: 368992295
-    'egor-tensin/setup-gcc@fa2170c6bcd4b87a70e2f769fb8f6f63045581a0':
-        ref: 'master'
-        commit: 'sha1-fa2170c6bcd4b87a70e2f769fb8f6f63045581a0'
+    'egor-tensin/setup-gcc@v2.0.3':
+        ref: 'v2.0.3'
+        commit: 'sha1-e06c44b6df51fa631dbc917dfb0ebcc5cec0aa5b'
         owner_id: 355889
         repo_id: 324233414
     'hendrikmuhs/ccache-action@v1.2.28':
