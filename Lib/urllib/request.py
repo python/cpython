@@ -2209,13 +2209,25 @@ def _proxy_bypass_winreg_override(host, override):
     """
     from fnmatch import fnmatch
 
+    if host.count(':') > 1 and not host.startswith('['):
+        # Bare IPv6 address: do not take its last group as a port.
+        host = f'[{host}]'
     host, _ = _splitport(host)
     proxy_override = override.split(';')
     for test in proxy_override:
         test = test.strip()
         # "<local>" should bypass the proxy server for all intranet addresses
         if test == '<local>':
-            if '.' not in host:
+            if host.startswith('[') and host.endswith(']'):
+                # IPv6 addresses usually have no dots, so they are not
+                # intranet names. Only bypass the proxy for the loopback.
+                from ipaddress import IPv6Address
+                try:
+                    if IPv6Address(host[1:-1]).is_loopback:
+                        return True
+                except ValueError:
+                    pass
+            elif '.' not in host:
                 return True
         elif fnmatch(host, test):
             return True
