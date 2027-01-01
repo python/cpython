@@ -3,10 +3,12 @@
 import _colorize
 import contextlib
 import copy
+import enum
 import functools
 import io
 import operator
 import os
+import re
 import shutil
 import stat
 import sys
@@ -1257,8 +1259,8 @@ class TestStrEnumChoices(TestCase):
         parser.add_argument('--color', choices=self.Color)
         self.assertRaisesRegex(
             argparse.ArgumentError,
-            r"invalid choice: 'reed', maybe you meant 'red'\? "
-            r"\(choose from 'red', 'green', 'blue'\)",
+            re.escape("invalid choice: 'reed', maybe you meant 'red'? "
+                      "(choose from 'red', 'green', 'blue')"),
             parser.parse_args,
             ['--color', 'reed'],
         )
@@ -2690,19 +2692,18 @@ class TestArgumentAndSubparserSuggestions(TestCase):
         )
 
     def test_suggestions_choices_str_subclass(self):
-        class CustomStr(str):
-            def __repr__(self):
-                return f"CustomStr({super().__repr__()})"
+        class CustomStr(enum.StrEnum):
+            BAR = 'bar'
+            BAZ = 'baz'
 
         parser = ErrorRaisingArgumentParser()
-        parser.add_argument('foo', choices=[CustomStr('bar'), CustomStr('baz')])
-        with self.assertRaises(ArgumentParserError) as excinfo:
-            parser.parse_args(('bazz',))
-        self.assertIn(
-            "error: argument foo: invalid choice: 'bazz', maybe you meant"
-            " 'baz'? (choose from 'bar', 'baz')",
-            excinfo.exception.stderr,
+        parser.add_argument('foo', choices=[CustomStr.BAR, CustomStr.BAZ])
+        msg = re.escape(
+            "error: argument foo: invalid choice: 'bazz', maybe you meant "
+            "'baz'? (choose from 'bar', 'baz')"
         )
+        with self.assertRaisesRegex(ArgumentParserError, msg):
+            parser.parse_args(('bazz',))
 
 
 class TestInvalidAction(TestCase):
