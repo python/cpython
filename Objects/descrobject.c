@@ -532,6 +532,7 @@ wrapperdescr_call(PyObject *self, PyObject *args, PyObject *kwds)
     if (rest == NULL) {
         return NULL;
     }
+    assert(descr->d_base->flags == PyWrapperFlag_KEYWORDS);
     wrapperfunc_kwds wk = _Py_FUNC_CAST(wrapperfunc_kwds,
                                         descr->d_base->wrapper);
     PyObject *result = wk(items[0], rest, descr->d_wrapped, kwds);
