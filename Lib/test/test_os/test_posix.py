@@ -2,6 +2,7 @@
 
 from test import support
 from test.support import is_apple
+from test.support import isolation
 from test.support import os_helper
 from test.support import warnings_helper
 from test.support.script_helper import assert_python_ok
@@ -295,6 +296,58 @@ class PosixTester(unittest.TestCase):
                     os.write(fin_w, b'!')
             """
         assert_python_ok('-c', code)
+
+    @support.requires_fork()
+    @isolation.runInSubprocess()
+    def test_register_at_fork_multiple_forks(self):
+        # Callbacks are kept in the parent and inherited by child processes.
+        log = []
+
+        def register(n):
+            os.register_at_fork(
+                before=lambda: log.append(f'before{n}'),
+                after_in_parent=lambda: log.append(f'parent{n}'),
+                after_in_child=lambda: log.append(f'child{n}'))
+
+        r, w = os.pipe()
+        self.addCleanup(os.close, r)
+        self.addCleanup(os.close, w)
+
+        def report(name):
+            os.write(w, f'{name}: {' '.join(log)}\n'.encode())
+            log.clear()
+
+        def fork(name, child_func=None):
+            pid = os.fork()
+            if not pid:
+                try:
+                    report(name)
+                    if child_func is not None:
+                        child_func()
+                finally:
+                    os._exit(0)
+            support.wait_process(pid, exitcode=0)
+
+        def child_func():
+            register(2)
+            fork('grandchild')
+            report('child A')
+
+        register(1)
+        fork('child A', child_func)
+        report('parent')
+        register(3)
+        fork('child B')
+        report('parent')
+
+        self.assertEqual(os.read(r, 1000).decode().splitlines(), [
+            'child A: before1 child1',
+            'grandchild: before2 before1 child1 child2',
+            'child A: before2 before1 parent1 parent2',
+            'parent: before1 parent1',
+            'child B: before3 before1 child1 child3',
+            'parent: before3 before1 parent1 parent3',
+        ])
 
     @unittest.skipUnless(hasattr(posix, 'lockf'), "test needs posix.lockf()")
     def test_lockf(self):
