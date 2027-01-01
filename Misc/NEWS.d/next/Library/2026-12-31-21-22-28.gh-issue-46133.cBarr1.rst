@@ -1,0 +1,3 @@
+Fix :mod:`ctypes` callback functions with arguments of array types.
+They received an array filled with garbage, and could crash
+if the array was large.

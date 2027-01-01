@@ -1336,6 +1336,12 @@ write::
    :class:`threading.local` will *not* survive across different callbacks, even when
    those calls are made from the same C thread.
 
+As in C, an argument of an array type is passed as a pointer to the first item.
+The callback function receives an array which shares memory with the caller,
+or ``None`` if the pointer is ``NULL``.
+Copy the array if you need its content after the callback returns,
+because the memory may no longer be valid.
+
 Callback functions can return structures and unions by value, in addition to
 the simple types:
 

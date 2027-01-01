@@ -11,7 +11,7 @@ from ctypes import (CDLL, cdll, Structure, Union, CFUNCTYPE,
                     c_byte, c_ubyte, c_char, c_char_p,
                     c_short, c_ushort, c_int, c_uint,
                     c_long, c_longlong, c_ulonglong, c_ulong,
-                    c_float, c_double, c_longdouble, py_object)
+                    c_float, c_double, c_longdouble, c_void_p, py_object, cast)
 from ctypes.util import find_library, struct, wrap_dll_function
 from test import support
 from test.support import import_helper
@@ -197,6 +197,28 @@ class SampleCallbacksTestCase(unittest.TestCase):
 
         libc.qsort(array, len(array), sizeof(c_int), cmp_func)
         self.assertEqual(array[:], [1, 5, 7, 33, 99])
+
+    def test_array_argument(self):
+        # gh-46133: An array is passed as a pointer to its first item.
+        A = c_int * 100
+        got = []
+
+        @CFUNCTYPE(None, c_int, A, c_int)
+        def func(x, a, y):
+            got.append((x, type(a), a[:], y))
+            a[1] = 7
+
+        arr = A(*range(100))
+        func(-1, arr, -2)
+        self.assertEqual(got, [(-1, A, list(range(100)), -2)])
+        # The callback gets the caller's array, not a copy.
+        self.assertEqual(arr[:3], [0, 7, 2])
+
+    def test_array_argument_null(self):
+        got = []
+        func = CFUNCTYPE(None, c_int * 2)(got.append)
+        cast(func, CFUNCTYPE(None, c_void_p))(None)
+        self.assertEqual(got, [None])
 
     @unittest.skipUnless(hasattr(ctypes, 'WINFUNCTYPE'),
                          'ctypes.WINFUNCTYPE is required')

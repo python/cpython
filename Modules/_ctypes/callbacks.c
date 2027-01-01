@@ -156,6 +156,20 @@ static void _CallPythonObject(ctypes_state *st,
                BTW, the same problem occurs when they are pushed as parameters
             */
         }
+        else if (info && PyCArrayTypeObject_Check(st, cnv)) {
+            /* As in C, an array is passed as a pointer to its first item.
+               Do not copy it. */
+            void *ptr = *(void **)*pArgs;
+            if (ptr == NULL) {
+                args[i] = Py_NewRef(Py_None);
+            }
+            else {
+                args[i] = PyCData_AtAddress(st, cnv, ptr);
+                if (!args[i]) {
+                    goto Error;
+                }
+            }
+        }
         else if (info) {
             /* Hm, shouldn't we use PyCData_AtAddress() or something like that instead? */
             CDataObject *obj = (CDataObject *)_PyObject_CallNoArgs(cnv);
