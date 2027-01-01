@@ -806,8 +806,8 @@ process and user.
 
 .. data:: supports_bytes_environ
 
-   ``True`` if the native OS type of the environment is bytes (e.g. ``False`` on
-   Windows).
+   ``True`` if the native OS type of the environment is bytes (for example,
+   ``False`` on Windows).
 
    .. versionadded:: 3.2
 
@@ -2661,7 +2661,7 @@ features:
    .. note::
 
       :func:`makedirs` will become confused if the path elements to create
-      include :data:`pardir` (e.g. ".." on UNIX systems).
+      include :data:`pardir` (for example, ".." on UNIX systems).
 
    This function handles UNC paths correctly.
 
