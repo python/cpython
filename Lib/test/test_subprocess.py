@@ -2227,6 +2227,39 @@ class POSIXProcessTestCase(BaseTestCase):
             t.join()
         self.assertEqual(p.returncode, 0)
 
+    def test_poll_and_wait_in_signal_handler(self):
+        # gh-165043: poll() and wait() can be called from a signal handler
+        # which interrupts them when they hold the lock.
+        real_waitpid = os.waitpid
+
+        def waitpid(pid, options):
+            nonlocal interrupt
+            if interrupt:
+                interrupt = False
+                signal.raise_signal(signal.SIGUSR1)
+            return real_waitpid(pid, options)
+
+        def handler(signum, frame):
+            nonlocal result
+            result = getattr(p, method)()
+
+        old_handler = signal.signal(signal.SIGUSR1, handler)
+        self.addCleanup(signal.signal, signal.SIGUSR1, old_handler)
+        for interrupted, args in [('poll', ()), ('wait', ()),
+                                  ('wait', (support.LONG_TIMEOUT,))]:
+            for method, expected in ('poll', None), ('wait', 7):
+                with self.subTest(interrupted=interrupted, args=args,
+                                  method=method):
+                    interrupt = True
+                    result = 'not called'
+                    p = subprocess.Popen([sys.executable, '-c',
+                                          'raise SystemExit(7)'])
+                    with (mock.patch('subprocess.os.waitpid', waitpid),
+                          mock.patch('subprocess._del_safe.waitpid', waitpid)):
+                        getattr(p, interrupted)(*args)
+                    self.assertEqual(result, expected)
+                    self.assertEqual(p.wait(), 7)
+
     def _get_chdir_exception(self):
         try:
             os.chdir(self._nonexistent_dir)
