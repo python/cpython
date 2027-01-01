@@ -401,5 +401,49 @@ class DeletedFileEventTest(unittest.TestCase):
         stub.set_saved.assert_not_called()
 
 
+class SmartDedentTest(unittest.TestCase):
+
+    def _make_stub(self, prefix, selection=(None, None), indentwidth=4, tabwidth=4):
+        stub = mock.Mock(spec=Editor)
+        stub.indentwidth = indentwidth
+        stub.tabwidth = tabwidth
+        stub.get_selection_indices.return_value = selection
+        stub.text.get.return_value = prefix
+        stub.fregion = mock.Mock()
+        stub.fregion.dedent_region_event.return_value = 'break'
+        return stub
+
+    def test_dedents_leading_whitespace(self):
+        stub = self._make_stub('        ')
+        result = Editor.smart_dedent_event(stub, None)
+        self.assertEqual(result, 'break')
+        stub.reindent_to.assert_called_once_with(4)
+        stub.fregion.dedent_region_event.assert_not_called()
+        stub.text.see.assert_called_once_with('insert')
+        stub.text.undo_block_start.assert_called_once()
+        stub.text.undo_block_stop.assert_called_once()
+
+    def test_dedent_clamps_at_zero(self):
+        stub = self._make_stub('  ', indentwidth=4)
+        result = Editor.smart_dedent_event(stub, None)
+        self.assertEqual(result, 'break')
+        stub.reindent_to.assert_called_once_with(0)
+
+    def test_multiline_selection_delegates(self):
+        stub = self._make_stub('', selection=('1.0', '3.0'))
+        result = Editor.smart_dedent_event(stub, 'event')
+        self.assertEqual(result, 'break')
+        stub.fregion.dedent_region_event.assert_called_once_with('event')
+        stub.reindent_to.assert_not_called()
+        stub.text.undo_block_stop.assert_called_once()
+
+    def test_cursor_after_text_is_noop(self):
+        stub = self._make_stub('    x = 1')
+        result = Editor.smart_dedent_event(stub, None)
+        self.assertEqual(result, 'break')
+        stub.reindent_to.assert_not_called()
+        stub.fregion.dedent_region_event.assert_not_called()
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)
