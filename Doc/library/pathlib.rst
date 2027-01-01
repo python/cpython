@@ -643,7 +643,7 @@ Pure paths provide the following methods and properties:
       The *case_sensitive* parameter was added.
 
 
-.. method:: PurePath.relative_to(other, walk_up=False)
+.. method:: PurePath.relative_to(other, *, walk_up=False)
 
    Compute a version of this path relative to the path represented by
    *other*.  If it's impossible, :exc:`ValueError` is raised::
