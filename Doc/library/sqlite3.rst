@@ -708,6 +708,11 @@ Connection objects
       Make sure to :meth:`commit` before closing
       to avoid losing pending changes.
 
+      A cursor with unread rows can keep the database file open after the
+      connection is closed. On Windows, this can prevent you from deleting
+      the file. To avoid this, call :meth:`Cursor.close` on each cursor
+      before closing the connection.
+
    .. method:: execute(sql, parameters=(), /)
 
       Create a new :class:`Cursor` object and call
