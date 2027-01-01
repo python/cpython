@@ -335,14 +335,17 @@ dummy_func(
             STORE_FAST,
         };
 
-        inst(STORE_FAST_LOAD_FAST, (value1 -- value2)) {
+        inst(STORE_FAST_LOAD_FAST_BORROW, (value1 -- value2)) {
             uint32_t oparg1 = oparg >> 4;
             uint32_t oparg2 = oparg & 15;
             _PyStackRef tmp = GETLOCAL(oparg1);
             GETLOCAL(oparg1) = value1;
             DEAD(value1);
-            value2 = PyStackRef_DUP(GETLOCAL(oparg2));
+            // Release the old value before the load, like the unfused
+            // STORE_FAST; LOAD_FAST_BORROW pair: a finalizer may rebind
+            // the local.
             PyStackRef_XCLOSE(tmp);
+            value2 = PyStackRef_Borrow(GETLOCAL(oparg2));
         }
 
         inst(STORE_FAST_STORE_FAST, (value2, value1 --)) {

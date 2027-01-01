@@ -36,6 +36,7 @@ library/dis.html: opcode-DELETE_DEREF
 library/dis.html: opcode-DELETE_GLOBAL
 library/dis.html: opcode-DELETE_NAME
 library/dis.html: opcode-GET_YIELD_FROM_ITER
+library/dis.html: opcode-STORE_FAST_LOAD_FAST
 library/asyncio-llapi-index.html: event-loop-policies
 library/pickle.html: relationship-to-other-python-modules
 library/pickle.html: comparison-with-marshal

@@ -236,12 +236,18 @@ def generate_expansion_table(analysis: Analysis, out: CWriter) -> None:
         expansions: list[tuple[str, str, int]] = []  # [(name, size, offset), ...]
         if inst.is_super():
             pieces = inst.name.split("_")
-            assert len(pieces) % 2 == 0, f"{inst.name} doesn't look like a super-instr"
-            parts_per_piece = int(len(pieces) / 2)
-            name1 = "_".join(pieces[:parts_per_piece])
-            name2 = "_".join(pieces[parts_per_piece:])
-            assert name1 in analysis.instructions, f"{name1} doesn't match any instr"
-            assert name2 in analysis.instructions, f"{name2} doesn't match any instr"
+            # The two fused component instructions need not have the same
+            # number of underscore-separated parts (e.g.
+            # STORE_FAST_LOAD_FAST_BORROW = STORE_FAST + LOAD_FAST_BORROW), so
+            # try every split point and pick the one where both halves are
+            # valid instruction names.
+            for split in range(1, len(pieces)):
+                name1 = "_".join(pieces[:split])
+                name2 = "_".join(pieces[split:])
+                if name1 in analysis.instructions and name2 in analysis.instructions:
+                    break
+            else:
+                assert False, f"{inst.name} doesn't look like a super-instr"
             instr1 = analysis.instructions[name1]
             instr2 = analysis.instructions[name2]
             for part in instr1.parts:
