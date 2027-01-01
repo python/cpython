@@ -1,0 +1,5 @@
+Speed up looking up a missing key in a :class:`dict` subclass that defines
+:meth:`~object.__missing__`, such as :class:`collections.Counter` and
+:class:`collections.defaultdict`.  The :meth:`!__missing__` method is no
+longer bound or referenced for the call, so threads using their own
+dictionaries now scale on the :term:`free-threaded build`.

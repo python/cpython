@@ -125,18 +125,6 @@ _PyArg_ParseTuple_SizeT(PyObject *args, const char *format, ...)
 
 
 int
-_PyArg_ParseStack(PyObject *const *args, Py_ssize_t nargs, const char *format, ...)
-{
-    int retval;
-    va_list va;
-
-    va_start(va, format);
-    retval = vgetargs1_impl(NULL, args, nargs, format, &va, 0);
-    va_end(va);
-    return retval;
-}
-
-int
 PyArg_ParseArray(PyObject *const *args, Py_ssize_t nargs, const char *format, ...)
 {
     va_list va;
@@ -842,14 +830,8 @@ convertsimple(PyObject *arg, const char **p_format, va_list *p_va, int flags,
 
     case 'n': /* Py_ssize_t */
     {
-        PyObject *iobj;
         Py_ssize_t *p = va_arg(*p_va, Py_ssize_t *);
-        Py_ssize_t ival = -1;
-        iobj = _PyNumber_Index(arg);
-        if (iobj != NULL) {
-            ival = PyLong_AsSsize_t(iobj);
-            Py_DECREF(iobj);
-        }
+        Py_ssize_t ival = PyNumber_AsSsize_t(arg, PyExc_OverflowError);
         if (ival == -1 && PyErr_Occurred())
             RETURN_ERR_OCCURRED;
         *p = ival;
@@ -1669,6 +1651,27 @@ find_keyword_str(PyObject *kwnames, PyObject *const *kwstack, const char *key)
 
 #define IS_END_OF_FORMAT(c) (c == '\0' || c == ';' || c == ':')
 
+static void
+too_many_positional(const char *fname, int max, int exact, Py_ssize_t nargs)
+{
+    if (max == 0) {
+        PyErr_Format(PyExc_TypeError,
+                     "%.200s%s takes no positional arguments",
+                     (fname == NULL) ? "function" : fname,
+                     (fname == NULL) ? "" : "()");
+    }
+    else {
+        PyErr_Format(PyExc_TypeError,
+                     "%.200s%s takes %s %d positional argument%s (%zd given)",
+                     (fname == NULL) ? "function" : fname,
+                     (fname == NULL) ? "" : "()",
+                     exact ? "exactly" : "at most",
+                     max,
+                     max == 1 ? "" : "s",
+                     nargs);
+    }
+}
+
 static int
 vgetargskeywords_impl(PyObject *const *args, Py_ssize_t nargs,
                       PyObject *kwargs, PyObject *kwnames,
@@ -1795,23 +1798,7 @@ vgetargskeywords_impl(PyObject *const *args, Py_ssize_t nargs,
                 break;
             }
             if (max < nargs) {
-                if (max == 0) {
-                    PyErr_Format(PyExc_TypeError,
-                                 "%.200s%s takes no positional arguments",
-                                 (fname == NULL) ? "function" : fname,
-                                 (fname == NULL) ? "" : "()");
-                }
-                else {
-                    PyErr_Format(PyExc_TypeError,
-                                 "%.200s%s takes %s %d positional argument%s"
-                                 " (%zd given)",
-                                 (fname == NULL) ? "function" : fname,
-                                 (fname == NULL) ? "" : "()",
-                                 (min != INT_MAX) ? "at most" : "exactly",
-                                 max,
-                                 max == 1 ? "" : "s",
-                                 nargs);
-                }
+                too_many_positional(fname, max, min == INT_MAX, nargs);
                 return cleanreturn(0, &freelist);
             }
         }
@@ -2354,22 +2341,8 @@ vgetargskeywordsfast_impl(PyObject *const *args, Py_ssize_t nargs,
         return cleanreturn(0, &freelist);
     }
     if (parser->max < nargs) {
-        if (parser->max == 0) {
-            PyErr_Format(PyExc_TypeError,
-                         "%.200s%s takes no positional arguments",
-                         (parser->fname == NULL) ? "function" : parser->fname,
-                         (parser->fname == NULL) ? "" : "()");
-        }
-        else {
-            PyErr_Format(PyExc_TypeError,
-                         "%.200s%s takes %s %d positional argument%s (%zd given)",
-                         (parser->fname == NULL) ? "function" : parser->fname,
-                         (parser->fname == NULL) ? "" : "()",
-                         (parser->min < parser->max) ? "at most" : "exactly",
-                         parser->max,
-                         parser->max == 1 ? "" : "s",
-                         nargs);
-        }
+        too_many_positional(parser->fname, parser->max,
+                            parser->min >= parser->max, nargs);
         return cleanreturn(0, &freelist);
     }
 
@@ -2583,22 +2556,7 @@ _PyArg_UnpackKeywords(PyObject *const *args, Py_ssize_t nargs,
         return NULL;
     }
     if (!varpos && nargs > maxpos) {
-        if (maxpos == 0) {
-            PyErr_Format(PyExc_TypeError,
-                         "%.200s%s takes no positional arguments",
-                         (parser->fname == NULL) ? "function" : parser->fname,
-                         (parser->fname == NULL) ? "" : "()");
-        }
-        else {
-            PyErr_Format(PyExc_TypeError,
-                         "%.200s%s takes %s %d positional argument%s (%zd given)",
-                         (parser->fname == NULL) ? "function" : parser->fname,
-                         (parser->fname == NULL) ? "" : "()",
-                         (minpos < maxpos) ? "at most" : "exactly",
-                         maxpos,
-                         (maxpos == 1) ? "" : "s",
-                         nargs);
-        }
+        too_many_positional(parser->fname, maxpos, minpos >= maxpos, nargs);
         return NULL;
     }
     if (nargs < minposonly) {
@@ -2933,6 +2891,7 @@ _PyArg_UnpackStack(PyObject *const *args, Py_ssize_t nargs, const char *name,
 #undef _PyArg_NoKeywords
 #undef _PyArg_NoKwnames
 #undef _PyArg_NoPositional
+#undef _PyArg_NoPositionalStack
 
 /* For type constructors that don't take keyword args
  *
@@ -2967,8 +2926,15 @@ _PyArg_NoPositional(const char *funcname, PyObject *args)
         PyErr_BadInternalCall();
         return 0;
     }
-    if (PyTuple_GET_SIZE(args) == 0)
+    return _PyArg_NoPositionalStack(funcname, PyTuple_GET_SIZE(args));
+}
+
+int
+_PyArg_NoPositionalStack(const char *funcname, Py_ssize_t nargs)
+{
+    if (nargs == 0) {
         return 1;
+    }
 
     PyErr_Format(PyExc_TypeError, "%.200s() takes no positional arguments",
                     funcname);

@@ -1,0 +1,3 @@
+Enforce the recursion limit exactly when a Python ``__getitem__`` method
+recurses through the specialized ``BINARY_OP_SUBSCR_GETITEM`` instruction.
+Previously the limit could be exceeded by over a hundred frames.

@@ -17,7 +17,11 @@ extern "C" {
  */
 
 /* Type object */
+#if !defined(Py_LIMITED_API) || Py_LIMITED_API+0 < _Py_PACK_VERSION(3, 16)
 PyAPI_DATA(PyTypeObject) PyByteArray_Type;
+#else
+#define PyByteArray_Type (*(PyTypeObject*)Py_GetConstantBorrowed(Py_CONSTANT_ByteArray_Type))
+#endif
 PyAPI_DATA(PyTypeObject) PyByteArrayIter_Type;
 
 /* Type check macros */

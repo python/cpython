@@ -1,0 +1,2 @@
+Speed up :class:`float` addition, subtraction and multiplication in builds made
+with GCC using profile-guided and link-time optimizations.

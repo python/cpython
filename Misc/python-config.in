@@ -1,4 +1,3 @@
-#!@EXENAME@
 # -*- python -*-
 
 # Keep this script in sync with python-config.sh.in

@@ -1,0 +1,5 @@
+Fix :func:`locale.setlocale` on Windows for locale names that contain
+non-ASCII characters, such as ``Turkish_Türkiye.1254``, the default locale
+on Turkish Windows.  Such names were rejected even when returned by
+:func:`!locale.setlocale` itself, and silently ignored when restoring a
+saved ``LC_ALL`` value.

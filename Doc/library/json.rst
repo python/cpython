@@ -99,6 +99,12 @@ Customizing JSON object decoding::
     >>> import decimal
     >>> json.loads('1.1', parse_float=decimal.Decimal)
     Decimal('1.1')
+    >>> json.loads('{"name": "point", "coords": [[1, 2], [3, 4]]}',
+    ...     array_hook=tuple)  # doctest: +SKIP
+    {'name': 'point', 'coords': ((1, 2), (3, 4))}
+    >>> json.loads('{"name": "point", "coords": [1, 2]}',
+    ...     object_pairs_hook=frozendict, array_hook=tuple)  # doctest: +SKIP
+    frozendict({'name': 'point', 'coords': (1, 2)})
 
 Extending :class:`JSONEncoder`::
 
@@ -304,7 +310,7 @@ Basic Usage
 
    :param array_hook:
       If set, a function that is called with the result of
-      any JSON array literal decoded with as a Python list.
+      any JSON array literal decoded as a Python list.
       The return value of this function will be used
       instead of the :class:`list`.
       This feature can be used to implement custom decoders.
@@ -466,14 +472,20 @@ Encoders and Decoders
       :exc:`JSONDecodeError` will be raised if the given JSON document is not
       valid.
 
-   .. method:: raw_decode(s)
+   .. method:: raw_decode(s, idx=0)
 
-      Decode a JSON document from *s* (a :class:`str` beginning with a
-      JSON document) and return a 2-tuple of the Python representation
+      Decode a JSON document from *s* (a :class:`str` which contains a
+      JSON document) and *idx* (of :class:`int`). It returns a 2-tuple of the Python representation
       and the index in *s* where the document ended.
 
       This can be used to decode a JSON document from a string that may have
       extraneous data at the end.
+
+      The *idx* value specifies the index where the JSON
+      document is expected to begin within *s*.
+      Everything before *idx* is ignored.
+      The value of *idx* defaults to zero. If *idx* doesn't mark
+      the beginning of a JSON object, a :exc:`JSONDecodeError` is raised.
 
 
 .. class:: JSONEncoder(*, skipkeys=False, ensure_ascii=True, check_circular=True, allow_nan=True, sort_keys=False, indent=None, separators=None, default=None)
