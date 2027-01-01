@@ -1,0 +1,3 @@
+Fix matching of IPv6 addresses in the Windows proxy bypass list in
+:mod:`urllib.request`. Previously, the brackets were treated as a character
+class, so these entries never matched the address.
