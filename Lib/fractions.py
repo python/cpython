@@ -925,6 +925,7 @@ class Fraction(numbers.Rational):
                 return floor
             else:
                 return floor + 1
+        ndigits = operator.index(ndigits)
         shift = 10**abs(ndigits)
         # See _operator_fallbacks.forward to check that the results of
         # these operations will always be Fraction and therefore have

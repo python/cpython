@@ -760,6 +760,15 @@ class FractionTest(unittest.TestCase):
         self.assertTypedEquals(F(-2, 10), round(F(-15, 100), 1))
         self.assertTypedEquals(F(-2, 10), round(F(-25, 100), 1))
 
+    def testRoundIndex(self):
+        class Places:
+            def __index__(self):
+                return 1
+
+        self.assertTypedEquals(F(1, 10), round(F(1, 8), Places()))
+        with self.assertRaises(TypeError):
+            round(F(1, 8), -0.5)
+
     def testArithmetic(self):
         self.assertEqual(F(1, 2), F(1, 10) + F(2, 5))
         self.assertEqual(F(-3, 10), F(1, 10) - F(2, 5))
