@@ -79,10 +79,8 @@ class PythonAPITestCase(unittest.TestCase):
         # not enough arguments
         self.assertRaises(TypeError, PyOS_snprintf, buf)
 
-    @unittest.skipIf(sys.platform == 'win32',
-                     'variadic calls are not distinguished on Windows')
-    @unittest.skipIf(ctypes.libffi_version_info < (3, 4),
-                     'not checked by old libffi')
+    @unittest.skipIf(getattr(ctypes, 'libffi_version_info', ()) < (3, 4),
+                     'variadic arguments are not checked')
     def test_small_variadic_arguments(self):
         PyOS_snprintf = pythonapi.PyOS_snprintf
         PyOS_snprintf.argtypes = POINTER(c_char), c_size_t, c_char_p
