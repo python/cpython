@@ -720,8 +720,7 @@ class TestCopy(unittest.TestCase):
         self.assertIsNot(y.children, x.children)
         self.assertIsNot(y.children[0], x.children[0])
         self.assertIs(y.children[0][0], y)
-    
-         
+
     # Additions for Python 2.3 and pickle protocol 2
 
     def test_reduce_4tuple(self):
