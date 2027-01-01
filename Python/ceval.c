@@ -2178,11 +2178,20 @@ _PyEvalFramePushAndInit_Ex(PyThreadState *tstate, _PyStackRef func,
     bool pass_kwargs = (has_dict
                         && (co->co_flags & CO_VARKEYWORDS)
                         && co->co_argcount == co->co_posonlyargcount
-                        && co->co_kwonlyargcount == 0
-                        && _PyObject_IsUniquelyReferenced(kwargs)
-                        && _PyDict_HasOnlyStringKeys(kwargs));
+                        && co->co_kwonlyargcount == 0);
     if (pass_args) {
         nargs = 0;
+    }
+    if (pass_kwargs) {
+        if (!_PyObject_IsUniquelyReferenced(kwargs)) {
+            PyObject *copy = PyDict_Copy(kwargs);
+            if (copy == NULL) {
+                PyStackRef_CLOSE(func);
+                goto error;
+            }
+            Py_SETREF(kwargs, copy);
+        }
+        pass_kwargs = _PyDict_HasOnlyStringKeys(kwargs);
     }
     if (pass_kwargs) {
         has_dict = false;
@@ -2197,7 +2206,7 @@ _PyEvalFramePushAndInit_Ex(PyThreadState *tstate, _PyStackRef func,
             PyStackRef_CLOSE(func);
             goto error;
         }
-        size_t nkwargs = PyDict_GET_SIZE(kwargs);
+        size_t nkwargs = PyTuple_GET_SIZE(kwnames);
         assert(sizeof(PyObject *) == sizeof(_PyStackRef));
         newargs = (_PyStackRef *)object_array;
         /* Positional args are borrowed from callargs tuple, need new reference */
