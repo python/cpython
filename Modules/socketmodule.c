@@ -1925,6 +1925,11 @@ getsockaddrarg(PySocketSockObject *s, PyObject *args,
 #endif /* linux */
         {
             /* regular NULL-terminated string */
+            if (path.len > 0 && memchr(path.buf, '\0', (size_t)path.len) != NULL) {
+                PyErr_SetString(PyExc_ValueError,
+                                "AF_UNIX path must not contain null characters");
+                goto unix_out;
+            }
             if ((size_t)path.len >= sizeof addr->sun_path) {
                 PyErr_SetString(PyExc_OSError,
                                 "AF_UNIX path too long");

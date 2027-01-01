@@ -68,6 +68,10 @@ created.  Socket addresses are represented as follows:
   .. versionchanged:: 3.5
      Writable :term:`bytes-like object` is now accepted.
 
+  .. versionchanged:: next
+     Null characters are now rejected in non-abstract :const:`AF_UNIX`
+     addresses.
+
 .. _host_port:
 
 - A pair ``(host, port)`` is used for the :const:`AF_INET` address family,
