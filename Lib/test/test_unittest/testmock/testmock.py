@@ -2111,16 +2111,20 @@ class MockTest(unittest.TestCase):
     ))
     def test_mock_open_readline_size(self, data, steps):
         # readline(size) returns at most size characters, like a real file.
-        mocker = mock.mock_open(read_data=data)
-        h = mocker('bar')
+        h = mock.mock_open(read_data=data)('bar')
         for size, expected in steps:
             self.assertEqual(h.readline(size), expected)
         self.assertEqual(h.readline(), data[:0])
 
+    def test_mock_open_readline_negative_size(self):
+        mocker = mock.mock_open(read_data='abc\ndef\n')
+        h = mocker('bar')
+        self.assertEqual(h.readline(2), 'ab')
         # Calling the mock again rewinds the data.
         h = mocker('bar')
-        self.assertEqual(h.readline(-1) + h.readline(-1), data)
-        self.assertEqual(h.readline(-1), data[:0])
+        self.assertEqual(h.readline(-1), 'abc\n')
+        self.assertEqual(h.readline(-1), 'def\n')
+        self.assertEqual(h.readline(-1), '')
 
     def test_mock_open_after_eof(self):
         # read, readline and readlines should work after end of file.
