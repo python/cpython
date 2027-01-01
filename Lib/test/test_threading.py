@@ -1399,6 +1399,65 @@ class ThreadTests(BaseTestCase):
         self.assertEqual(out, b'ok')
         self.assertEqual(err, b'')
 
+    def test_start_refused_by_audit_hook(self):
+        # gh-160864: a thread whose native start is refused must not stay
+        # in threading.enumerate(), whatever the exception type.
+        code = """if 1:
+            import sys
+            import threading
+
+            exc_type = None
+
+            def hook(event, args):
+                if event == "_thread.start_joinable_thread" and exc_type:
+                    raise exc_type
+
+            sys.addaudithook(hook)
+            for exc_type in (RuntimeError, KeyboardInterrupt, SystemExit):
+                t = threading.Thread()
+                try:
+                    t.start()
+                except exc_type:
+                    pass
+                print(exc_type.__name__, t in threading.enumerate())
+        """
+        _, out, err = assert_python_ok("-c", code)
+        self.assertEqual(out.decode().splitlines(), [
+            "RuntimeError False",
+            "KeyboardInterrupt False",
+            "SystemExit False",
+        ])
+        self.assertEqual(err, b"")
+
+    def test_start_interrupted_after_native_start(self):
+        # gh-160864: if an exception arrives after the OS thread was created,
+        # the new thread still owns its _limbo entry and must start cleanly.
+        code = """if 1:
+            import sys
+            import threading
+
+            def profile(frame, event, arg):
+                if event == "c_return" and arg.__name__ == "start_joinable_thread":
+                    sys.setprofile(None)
+                    raise KeyboardInterrupt
+
+            ran = threading.Event()
+            t = threading.Thread(target=ran.set)
+            sys.setprofile(profile)
+            try:
+                t.start()
+            except KeyboardInterrupt:
+                pass
+            sys.setprofile(None)
+            # start() was interrupted before waiting for _started.
+            ran.wait({timeout})
+            t.join()
+            print(ran.is_set(), t in threading.enumerate())
+        """.format(timeout=test.support.SHORT_TIMEOUT)
+        _, out, err = assert_python_ok("-c", code)
+        self.assertEqual(out.strip(), b"True False")
+        self.assertEqual(err, b"")
+
     @cpython_only
     def test_finalize_daemon_thread_hang(self):
         # gh-87135: tests that daemon threads hang during finalization

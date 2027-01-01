@@ -1,0 +1,4 @@
+:meth:`threading.Thread.start` no longer leaves the thread in
+:func:`threading.enumerate` when starting it fails with an exception that is
+not an :exc:`Exception` subclass, such as :exc:`KeyboardInterrupt` raised by
+an audit hook.
