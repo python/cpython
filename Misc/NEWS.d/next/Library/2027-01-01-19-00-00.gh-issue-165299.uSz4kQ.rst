@@ -1,0 +1,3 @@
+Fix the size of a :class:`ctypes.Union` subclass
+which inherits from a larger union.
+Previously, accessing fields of the base union could crash.
