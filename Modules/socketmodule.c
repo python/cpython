@@ -113,6 +113,7 @@ Local naming conventions:
 #include "pycore_time.h"          // _PyTime_AsMilliseconds()
 #include "pycore_tuple.h"         // _PyTuple_FromPairSteal
 #include "pycore_pystate.h"       // _Py_AssertHoldsTstate()
+#include "pycore_signal.h"        // _PyOS_BeginSigintIO()
 
 #ifdef _Py_MEMORY_SANITIZER
 #  include <sanitizer/msan_interface.h>
@@ -964,6 +965,11 @@ internal_select(PySocketSockObject *s, int writing, PyTime_t interval,
 
    When the function is retried, recompute the timeout using a monotonic clock.
 
+   On Windows, signals do not interrupt socket functions.  If cancellable is
+   nonzero and the function is called in the main thread, Ctrl-C cancels it, so
+   it fails with WSAEINTR.  cancellable must be zero if a cancelled function
+   can already have sent or received a part of the data.
+
    sock_call_ex() must be called with the GIL held. The socket function is
    called with the GIL released. */
 static int
@@ -973,7 +979,8 @@ sock_call_ex(PySocketSockObject *s,
              void *data,
              int connect,
              int *err,
-             PyTime_t timeout)
+             PyTime_t timeout,
+             int cancellable)
 {
     int has_timeout = (timeout > 0);
     PyTime_t deadline = 0;
@@ -982,6 +989,10 @@ sock_call_ex(PySocketSockObject *s,
 
     /* sock_call() must be called with a thread state. */
     _Py_AssertHoldsTstate();
+
+#ifdef MS_WINDOWS
+    cancellable = cancellable && timeout != 0 && _PyOS_IsMainThread();
+#endif
 
     /* outer loop to retry select() when select() is interrupted by a signal
        or to retry select()+sock_func() on false positive (see above) */
@@ -1003,7 +1014,17 @@ sock_call_ex(PySocketSockObject *s,
                 }
 
                 if (interval >= 0) {
+#ifdef MS_WINDOWS
+                    if (cancellable) {
+                        _PyOS_BeginSigintIO((void *)get_sock_fd(s));
+                    }
+#endif
                     res = internal_select(s, writing, interval, connect);
+#ifdef MS_WINDOWS
+                    if (cancellable) {
+                        _PyOS_EndSigintIO();
+                    }
+#endif
                 }
                 else {
                     res = 1;
@@ -1048,9 +1069,19 @@ sock_call_ex(PySocketSockObject *s,
         /* inner loop to retry sock_func() when sock_func() is interrupted
            by a signal */
         while (1) {
+#ifdef MS_WINDOWS
+            if (cancellable) {
+                _PyOS_BeginSigintIO((void *)get_sock_fd(s));
+            }
+#endif
             Py_BEGIN_ALLOW_THREADS
             res = sock_func(s, data);
             Py_END_ALLOW_THREADS
+#ifdef MS_WINDOWS
+            if (cancellable) {
+                _PyOS_EndSigintIO();
+            }
+#endif
 
             if (res) {
                 /* sock_func() succeeded */
@@ -1101,7 +1132,23 @@ sock_call(PySocketSockObject *s,
           int (*func) (PySocketSockObject *s, void *data),
           void *data)
 {
-    return sock_call_ex(s, writing, func, data, 0, NULL, s->sock_timeout);
+    return sock_call_ex(s, writing, func, data, 0, NULL, s->sock_timeout,
+                        !writing);
+}
+
+/* Like sock_call(), but for recv*() with the specified flags. */
+static int
+sock_call_recv(PySocketSockObject *s,
+               int flags,
+               int (*func) (PySocketSockObject *s, void *data),
+               void *data)
+{
+    int cancellable = 1;
+#ifdef MSG_WAITALL
+    cancellable = !(flags & MSG_WAITALL);
+#endif
+    return sock_call_ex(s, 0, func, data, 0, NULL, s->sock_timeout,
+                        cancellable);
 }
 
 
@@ -3772,13 +3819,13 @@ internal_connect(PySocketSockObject *s, struct sockaddr *addr, int addrlen,
     if (raise) {
         /* socket.connect() raises an exception on error */
         if (sock_call_ex(s, 1, sock_connect_impl, NULL,
-                         1, NULL, s->sock_timeout) < 0)
+                         1, NULL, s->sock_timeout, 0) < 0)
             return -1;
     }
     else {
         /* socket.connect_ex() returns the error code on error */
         if (sock_call_ex(s, 1, sock_connect_impl, NULL,
-                         1, &err, s->sock_timeout) < 0)
+                         1, &err, s->sock_timeout, 0) < 0)
             return err;
     }
     return 0;
@@ -4038,7 +4085,7 @@ sock_recv_guts(PySocketSockObject *s, char* cbuf, Py_ssize_t len, int flags)
     ctx.cbuf = cbuf;
     ctx.len = len;
     ctx.flags = flags;
-    if (sock_call(s, 0, sock_recv_impl, &ctx) < 0)
+    if (sock_call_recv(s, flags, sock_recv_impl, &ctx) < 0)
         return -1;
 
     return ctx.result;
@@ -4219,7 +4266,7 @@ sock_recvfrom_guts(PySocketSockObject *s, char* cbuf, Py_ssize_t len, int flags,
     ctx.flags = flags;
     ctx.addrbuf = &addrbuf;
     ctx.addrlen = &addrlen;
-    if (sock_call(s, 0, sock_recvfrom_impl, &ctx) < 0)
+    if (sock_call_recv(s, flags, sock_recvfrom_impl, &ctx) < 0)
         return -1;
 
     *addr = makesockaddr(get_sock_fd(s), SAS2SA(&addrbuf), addrlen,
@@ -4802,7 +4849,7 @@ _socket_socket_sendall_impl(PySocketSockObject *s, Py_buffer *pbuf,
         ctx.buf = buf;
         ctx.len = len;
         ctx.flags = flags;
-        if (sock_call_ex(s, 1, sock_send_impl, &ctx, 0, NULL, timeout) < 0)
+        if (sock_call_ex(s, 1, sock_send_impl, &ctx, 0, NULL, timeout, 0) < 0)
             goto done;
         n = ctx.result;
         assert(n >= 0);

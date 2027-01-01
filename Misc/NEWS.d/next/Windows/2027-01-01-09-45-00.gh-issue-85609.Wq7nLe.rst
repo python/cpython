@@ -1,0 +1,3 @@
+Allow :kbd:`Ctrl-C` to interrupt :meth:`socket.socket.accept`,
+:meth:`socket.socket.recv` and :meth:`socket.socket.recvfrom` on Windows if
+they are called in the main thread.

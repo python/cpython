@@ -340,6 +340,32 @@ trip_signal(int sig_num)
     }
 }
 
+#ifdef MS_WINDOWS
+/* APC queued to the main thread by signal_handler().  It is run in the main
+   thread, when the thread is in an alertable wait.
+
+   The I/O for which it was queued can already be finished.  In this case it
+   does nothing, or cancels the following I/O, which is then restarted. */
+static void CALLBACK
+cancel_sigint_io(ULONG_PTR Py_UNUSED(arg))
+{
+    signal_state_t *state = &signal_global_state;
+    HANDLE handle = (HANDLE)_Py_atomic_load_ptr(&state->sigint_io);
+    if (handle != NULL) {
+        CancelIo(handle);
+    }
+}
+
+static void
+queue_cancel_sigint_io(void)
+{
+    signal_state_t *state = &signal_global_state;
+    if (state->main_thread_handle != NULL) {
+        QueueUserAPC(cancel_sigint_io, (HANDLE)state->main_thread_handle, 0);
+    }
+}
+#endif
+
 static void
 signal_handler(int sig_num)
 {
@@ -369,6 +395,11 @@ signal_handler(int sig_num)
     if (sig_num == SIGINT) {
         signal_state_t *state = &signal_global_state;
         SetEvent((HANDLE)state->sigint_event);
+        /* This must be done after trip_signal():
+           see _PyOS_BeginSigintIO(). */
+        if (_Py_atomic_load_ptr(&state->sigint_io) != NULL) {
+            queue_cancel_sigint_io();
+        }
     }
 #endif
 }
@@ -1763,6 +1794,10 @@ _PySignal_Fini(void)
         CloseHandle((HANDLE)state->sigint_event);
         state->sigint_event = NULL;
     }
+    if (state->main_thread_handle != NULL) {
+        CloseHandle((HANDLE)state->main_thread_handle);
+        state->main_thread_handle = NULL;
+    }
 #endif
 
     Py_CLEAR(state->default_handler);
@@ -2013,6 +2048,10 @@ _PySignal_Init(int install_signal_handlers)
         PyErr_SetFromWindowsErr(0);
         return -1;
     }
+    /* If this fails, Ctrl-C only does not cancel I/O: it is not a reason
+       to fail at startup. */
+    state->main_thread_handle = (void *)OpenThread(
+        THREAD_SET_CONTEXT, FALSE, (DWORD)_PyRuntime.main_thread);
 #endif
 
     for (int signum = 1; signum < Py_NSIG; signum++) {
@@ -2098,5 +2137,25 @@ void *_PyOS_SigintEvent(void)
 {
     signal_state_t *state = &signal_global_state;
     return state->sigint_event;
+}
+
+void
+_PyOS_BeginSigintIO(void *handle)
+{
+    assert(_PyOS_IsMainThread());
+    signal_state_t *state = &signal_global_state;
+    _Py_atomic_store_ptr(&state->sigint_io, handle);
+    /* If a signal arrived before the handle was set, signal_handler() did not
+       queue the APC. */
+    if (_Py_atomic_load_int(&is_tripped)) {
+        queue_cancel_sigint_io();
+    }
+}
+
+void
+_PyOS_EndSigintIO(void)
+{
+    signal_state_t *state = &signal_global_state;
+    _Py_atomic_store_ptr(&state->sigint_io, NULL);
 }
 #endif
