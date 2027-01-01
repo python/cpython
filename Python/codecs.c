@@ -28,12 +28,25 @@ static const char *codecs_builtin_error_handlers[] = {
 
 const char *Py_hexdigits = "0123456789abcdef";
 
+static int
+check_codecs_initialized(PyInterpreterState *interp)
+{
+    if (!interp->codecs.initialized) {
+        PyErr_SetString(PyExc_SystemError,
+                        "codec registry is not initialized");
+        return -1;
+    }
+    return 0;
+}
+
 /* --- Codec Registry ----------------------------------------------------- */
 
 int PyCodec_Register(PyObject *search_function)
 {
     PyInterpreterState *interp = _PyInterpreterState_GET();
-    assert(interp->codecs.initialized);
+    if (check_codecs_initialized(interp) < 0) {
+        return -1;
+    }
     if (search_function == NULL) {
         PyErr_BadArgument();
         goto onError;
@@ -621,7 +634,9 @@ PyObject *_PyCodec_DecodeText(PyObject *object,
 int PyCodec_RegisterError(const char *name, PyObject *error)
 {
     PyInterpreterState *interp = _PyInterpreterState_GET();
-    assert(interp->codecs.initialized);
+    if (check_codecs_initialized(interp) < 0) {
+        return -1;
+    }
     if (!PyCallable_Check(error)) {
         PyErr_SetString(PyExc_TypeError, "handler must be callable");
         return -1;
@@ -640,7 +655,9 @@ int _PyCodec_UnregisterError(const char *name)
         }
     }
     PyInterpreterState *interp = _PyInterpreterState_GET();
-    assert(interp->codecs.initialized);
+    if (check_codecs_initialized(interp) < 0) {
+        return -1;
+    }
     return PyDict_PopString(interp->codecs.error_registry, name, NULL);
 }
 
@@ -650,7 +667,9 @@ int _PyCodec_UnregisterError(const char *name)
 PyObject *PyCodec_LookupError(const char *name)
 {
     PyInterpreterState *interp = _PyInterpreterState_GET();
-    assert(interp->codecs.initialized);
+    if (check_codecs_initialized(interp) < 0) {
+        return NULL;
+    }
 
     if (name==NULL)
         name = "strict";
