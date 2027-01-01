@@ -1,0 +1,5 @@
+The constructor and the :attr:`~ctypes._Pointer.contents` attribute
+of :mod:`ctypes` pointers now raise :exc:`TypeError`
+if the object is not an instance of the target type
+or an array of such instances.
+Previously this could give access to memory outside of the object.

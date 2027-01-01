@@ -5,7 +5,7 @@ import sys
 import unittest
 from ctypes import (CDLL, CFUNCTYPE, Structure,
                     POINTER, pointer, _Pointer,
-                    byref, sizeof,
+                    byref, sizeof, addressof,
                     c_void_p, c_char_p,
                     c_byte, c_ubyte, c_short, c_ushort, c_int, c_uint,
                     c_long, c_ulong, c_longlong, c_ulonglong,
@@ -110,6 +110,48 @@ class PointersTestCase(unittest.TestCase):
 
         with self.assertRaises(TypeError):
             pointer(c_int(1)).contents = Forge()
+
+    def test_contents_type(self):
+        class MyInt(c_int):
+            pass
+        class Item(Structure):
+            _fields_ = [("a", c_int)]
+
+        for target, value in [
+            (c_int, c_int(1)),
+            (c_int, MyInt(1)),
+            (c_int, (c_int * 3)(1, 2, 3)),
+            (c_int, (MyInt * 3)(1, 2, 3)),
+            (c_int * 3, (c_int * 3)(1, 2, 3)),
+            (Item, Item(1)),
+            (Item, (Item * 3)()),
+            (POINTER(c_int), pointer(c_int(1))),
+        ]:
+            with self.subTest(target=target, value=value):
+                p = POINTER(target)()
+                p.contents = value
+                self.assertEqual(addressof(p.contents), addressof(value))
+                p = POINTER(target)(value)
+                self.assertEqual(addressof(p.contents), addressof(value))
+
+        for target, value in [
+            (c_double, c_int(1)),
+            (MyInt, c_int(1)),
+            (c_double, (c_int * 3)(1, 2, 3)),
+            (c_int * 3, c_int(1)),
+            (c_int * 3, (c_int * 2)(1, 2)),
+            (c_int, Item(1)),
+            (c_int, pointer(c_int(1))),
+            (c_int, 1),
+        ]:
+            with self.subTest(target=target, value=value):
+                x = target()
+                p = pointer(x)
+                with self.assertRaisesRegex(TypeError, "^expected .* instead of"):
+                    p.contents = value
+                self.assertEqual(addressof(p.contents), addressof(x))
+                with self.assertRaisesRegex(TypeError, "^expected .* instead of"):
+                    POINTER(target)(value)
 
     def test_callbacks_with_pointers(self):
         # a function type receiving a pointer
