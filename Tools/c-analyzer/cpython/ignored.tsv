@@ -233,7 +233,6 @@ Modules/_ctypes/cfield.c	-	ffi_type_void	-
 Modules/_datetimemodule.c	-	epoch	-
 Modules/_datetimemodule.c	-	max_fold_seconds	-
 Modules/_datetimemodule.c	datetime_isoformat	specs	-
-Modules/_datetimemodule.c	parse_hh_mm_ss_ff	correction	-
 Modules/_datetimemodule.c	time_isoformat	specs	-
 Modules/_datetimemodule.c	-	capi_types	-
 Modules/_datetimemodule.c	normalize_century	cache	-
@@ -268,8 +267,6 @@ Modules/_tkinter.c	-	interp_count_key	-
 Modules/_tkinter.c	-	HeadFHCD_key	-
 Modules/_interpchannelsmodule.c	-	_channelid_end_recv	-
 Modules/_interpchannelsmodule.c	-	_channelid_end_send	-
-Modules/_zoneinfo.c	-	DAYS_BEFORE_MONTH	-
-Modules/_zoneinfo.c	-	DAYS_IN_MONTH	-
 Modules/_interpretersmodule.c	-	no_exception	-
 Modules/arraymodule.c	-	descriptors	-
 Modules/arraymodule.c	-	emptybuf	-
@@ -307,17 +304,6 @@ Modules/cjkcodecs/_codecs_tw.c	-	mapping_list	-
 Modules/cjkcodecs/_codecs_tw.c	-	_codec_list	-
 Modules/cjkcodecs/_codecs_tw.c	-	codec_list	-
 Modules/cjkcodecs/cjkcodecs.h	-	__methods	-
-Modules/cmathmodule.c	-	acos_special_values	-
-Modules/cmathmodule.c	-	acosh_special_values	-
-Modules/cmathmodule.c	-	asinh_special_values	-
-Modules/cmathmodule.c	-	atanh_special_values	-
-Modules/cmathmodule.c	-	cosh_special_values	-
-Modules/cmathmodule.c	-	exp_special_values	-
-Modules/cmathmodule.c	-	log_special_values	-
-Modules/cmathmodule.c	-	rect_special_values	-
-Modules/cmathmodule.c	-	sinh_special_values	-
-Modules/cmathmodule.c	-	sqrt_special_values	-
-Modules/cmathmodule.c	-	tanh_special_values	-
 Modules/config.c	-	_PyImport_Inittab	-
 Modules/config_bootstrap.c	-	_PyImport_Inittab	-
 Modules/faulthandler.c	-	faulthandler_handlers	-
@@ -361,7 +347,6 @@ Objects/typeobject.c	-	slotdefs	-
 # It initialized only once when main interpeter starts
 Objects/typeobject.c	-	slotdefs_dups	-
 Objects/unicodeobject.c	-	stripfuncnames	-
-Objects/unicodeobject.c	-	utf7_category	-
 Objects/unicodeobject.c	unicode_decode_call_errorhandler_wchar	argparse	-
 Objects/unicodeobject.c	unicode_decode_call_errorhandler_writer	argparse	-
 Objects/unicodeobject.c	unicode_encode_call_errorhandler	argparse	-

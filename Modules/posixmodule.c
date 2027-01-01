@@ -14583,7 +14583,7 @@ conv_confname(PyObject *module, PyObject *arg, int *valuep, const char *tablenam
 
 
 #if defined(HAVE_FPATHCONF) || defined(HAVE_PATHCONF)
-static struct constdef  posix_constants_pathconf[] = {
+static const struct constdef posix_constants_pathconf[] = {
 #ifdef _PC_ABI_AIO_XFER_MAX
     {"PC_ABI_AIO_XFER_MAX",     _PC_ABI_AIO_XFER_MAX},
 #endif
@@ -14742,7 +14742,7 @@ os_pathconf_impl(PyObject *module, path_t *path, int name)
 #endif /* HAVE_PATHCONF */
 
 #ifdef HAVE_CONFSTR
-static struct constdef posix_constants_confstr[] = {
+static const struct constdef posix_constants_confstr[] = {
 #ifdef _CS_ARCHITECTURE
     {"CS_ARCHITECTURE", _CS_ARCHITECTURE},
 #endif
@@ -14956,7 +14956,7 @@ finally:
 
 
 #ifdef HAVE_SYSCONF
-static struct constdef posix_constants_sysconf[] = {
+static const struct constdef posix_constants_sysconf[] = {
 #ifdef _SC_2_CHAR_TERM
     {"SC_2_CHAR_TERM",  _SC_2_CHAR_TERM},
 #endif
@@ -15482,7 +15482,7 @@ os_sysconf_impl(PyObject *module, int name)
 
 
 static int
-setup_confname_table(struct constdef *table, size_t tablesize,
+setup_confname_table(const struct constdef *table, size_t tablesize,
                      const char *tablename, PyObject *module)
 {
     PyObject *d = PyDict_New();

@@ -109,11 +109,11 @@ typedef struct {
 
 // Constants
 static const int EPOCHORDINAL = 719163;
-static int DAYS_IN_MONTH[] = {
+static const int DAYS_IN_MONTH[] = {
     -1, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31,
 };
 
-static int DAYS_BEFORE_MONTH[] = {
+static const int DAYS_BEFORE_MONTH[] = {
     -1, 0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334,
 };
 
