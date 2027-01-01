@@ -47,11 +47,7 @@
 #define OR_DTRACE_LINE
 #endif
 
-#ifdef HAVE_COMPUTED_GOTOS
-    #ifndef USE_COMPUTED_GOTOS
-    #define USE_COMPUTED_GOTOS 1
-    #endif
-#else
+#ifndef HAVE_COMPUTED_GOTOS
     #if defined(USE_COMPUTED_GOTOS) && USE_COMPUTED_GOTOS
     #error "Computed gotos are not supported on this compiler."
     #endif
