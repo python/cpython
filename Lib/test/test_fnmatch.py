@@ -248,6 +248,18 @@ class TranslateTestCase(unittest.TestCase):
         self.assertTrue(re.match(fatre, 'cbabcaxc'))
         self.assertFalse(re.match(fatre, 'dabccbad'))
 
+    def test_translate_unclosed_brackets(self):
+        # An unclosed '[' is a literal.  Many of them used to take quadratic
+        # time, because each one scanned to the end of the pattern (gh-163137).
+        self.assertEqual(translate('[!a[b'), r'(?s:\[!a\[b)\z')
+        self.assertEqual(translate('[a]b[c'), r'(?s:[a]b\[c)\z')
+        self.assertEqual(translate(']['), r'(?s:\]\[)\z')
+        self.assertEqual(translate('[!]'), r'(?s:\[!\])\z')
+        self.assertEqual(translate('a[]b['), r'(?s:a\[\]b\[)\z')
+        n = 30_000
+        self.assertEqual(translate('[!' * n), '(?s:' + r'\[!' * n + r')\z')
+        self.assertTrue(fnmatch('[!' * n, '[!' * n))
+
     def test_translate_wildcards(self):
         for pattern, expect in [
             ('ab*', r'(?s:ab.*)\z'),
