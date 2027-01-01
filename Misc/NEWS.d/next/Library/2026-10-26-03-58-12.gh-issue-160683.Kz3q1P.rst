@@ -1,0 +1,3 @@
+Fix remote debugging with :mod:`pdb` on Windows: interrupting the debugged
+process with :kbd:`Ctrl-C` no longer stops working after the session was
+idle for two minutes.

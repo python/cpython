@@ -246,9 +246,9 @@ def library_recipes():
 
     result.extend([
           dict(
-              name="OpenSSL 3.5.8",
-              url="https://github.com/openssl/openssl/releases/download/openssl-3.5.8/openssl-3.5.8.tar.gz",
-              checksum="a8f84a39918ec6415ce765d9b429d313ba97b8143169c172e734b9514464f5b2",
+              name="OpenSSL 3.5.10",
+              url="https://github.com/openssl/openssl/releases/download/openssl-3.5.10/openssl-3.5.10.tar.gz",
+              checksum="809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03",
               buildrecipe=build_universal_openssl,
               configure=None,
               install=None,
@@ -264,10 +264,10 @@ def library_recipes():
             tk_patches = ['backport_gh71383_fix.patch', 'tk868_on_10_8_10_9.patch', 'backport_gh110950_fix.patch']
 
         else:
-            tcl_tk_ver='9.0.4'
-            tcl_checksum='d0aed49230bc02a65c1e0229e65f34590a4b037ec40d546f32573b467f7551ea'
+            tcl_tk_ver='9.0.5'
+            tcl_checksum='30976086a2aa577dca715736085d089ba32b4171f4fdac1798e115cf1b4e678d'
 
-            tk_checksum='d7a146d2917eb8b5cc95276dbf0e3d03c7464d2b19c1675357857c989301dbb4'
+            tk_checksum='89034276e316d4b0df9c94f3e7437e574d574751fc74880fc8bf0fffed69c629'
             tk_patches = []
 
 
@@ -648,7 +648,7 @@ def parseOptions(args=None):
         args = sys.argv[1:]
 
     try:
-        options, args = getopt.getopt(args, '?hb',
+        options, args = getopt.getopt(args, '?hb:',
                 [ 'build-dir=', 'third-party=', 'sdk-path=' , 'src-dir=',
                   'dep-target=', 'universal-archs=', 'help' ])
     except getopt.GetoptError:
@@ -665,7 +665,7 @@ def parseOptions(args=None):
             print(USAGE)
             sys.exit(0)
 
-        elif k in ('-d', '--build-dir'):
+        elif k in ('-b', '--build-dir'):
             WORKDIR=v
 
         elif k in ('--third-party',):
@@ -1402,7 +1402,10 @@ def patchFile(inPath, outPath):
     data = data.replace('$FULL_VERSION', getFullVersion())
     data = data.replace('$VERSION', getVersion())
     data = data.replace('$MACOSX_DEPLOYMENT_TARGET', ''.join((DEPTARGET, ' or later')))
-    data = data.replace('$ARCHITECTURES', ", ".join(universal_opts_map[UNIVERSALARCHS]))
+    archs = universal_opts_map[UNIVERSALARCHS]
+    data = data.replace('$ARCHITECTURES', ", ".join(archs))
+    data = data.replace('$ARCHITECTURE_NOUN',
+                        "architecture" if len(archs) == 1 else "architectures")
     data = data.replace('$INSTALL_SIZE', installSize())
     data = data.replace('$THIRD_PARTY_LIBS', "\\\n".join(THIRD_PARTY_LIBS))
 
@@ -1550,7 +1553,7 @@ def buildInstaller():
     # Zap all compiled files
     for dirpath, _, filenames in os.walk(os.path.join(WORKDIR, '_root')):
         for fn in filenames:
-            if fn.endswith('.pyc') or fn.endswith('.pyo'):
+            if fn.endswith('.pyc'):
                 os.unlink(os.path.join(dirpath, fn))
 
     outdir = os.path.join(WORKDIR, 'installer')

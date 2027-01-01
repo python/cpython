@@ -572,7 +572,11 @@ def fromfd(fd, family, type, proto=0):
     descriptor.  The remaining arguments are the same as for socket().
     """
     nfd = dup(fd)
-    return socket(family, type, proto, nfd)
+    try:
+        return socket(family, type, proto, nfd)
+    except:
+        close(nfd)
+        raise
 
 if hasattr(_socket.socket, "sendmsg"):
     def send_fds(sock, buffers, fds, flags=0, address=None):
@@ -866,6 +870,8 @@ def create_connection(address, timeout=_GLOBAL_DEFAULT_TIMEOUT,
     """
 
     host, port = address
+    if isinstance(port, int) and not 0 <= port <= 0xffff:
+        raise OverflowError("create_connection(): port must be 0-65535.")
     exceptions = []
     for res in getaddrinfo(host, port, 0, SOCK_STREAM):
         af, socktype, proto, canonname, sa = res

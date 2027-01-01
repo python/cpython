@@ -1,0 +1,1 @@
+A second SIGINT received by a program being debugged with :mod:`pdb` before it stops after the first one no longer stops in the pdb SIGINT handler.

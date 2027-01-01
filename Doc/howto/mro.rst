@@ -1,6 +1,6 @@
 .. _python_2.3_mro:
 
-The Python 2.3 Method Resolution Order
+The Python 2.3 method resolution order
 ======================================
 
 .. note::
@@ -348,7 +348,7 @@ straightforward to compute the linearizations of O, X, Y, A and B:
 
  .. code-block:: text
 
-  L[O] = 0
+  L[O] = O
   L[X] = X O
   L[Y] = Y O
   L[A] = A X Y O

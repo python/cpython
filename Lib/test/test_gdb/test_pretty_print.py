@@ -71,6 +71,12 @@ class PrettyPrintTests(DebuggerTests):
         self.assertGdbRepr(1000000000000)
         self.assertGdbRepr(-1000000000000000)
 
+    @support.requires_resource('cpu')
+    def test_float(self):
+        'Verify the pretty-printing of various float values'
+        self.assertGdbRepr(1.5)
+        self.assertGdbRepr(1e-9)
+
     def test_singletons(self):
         'Verify the pretty-printing of True, False and None'
         self.assertGdbRepr(True)
@@ -103,13 +109,16 @@ class PrettyPrintTests(DebuggerTests):
         self.assertGdbRepr(b'And now for something hopefully the same')
         self.assertGdbRepr(b'string with embedded NUL here \0 and then some more text')
         self.assertGdbRepr(b'this is a tab:\t'
+                           b' this is a slash:\\'
                            b' this is a slash-N:\n'
                            b' this is a slash-R:\r'
                            )
+        # Test double quotes (")
+        self.assertGdbRepr(b"it's a quote")
 
         self.assertGdbRepr(b'this is byte 255:\xff and byte 128:\x80')
 
-        self.assertGdbRepr(bytes([b for b in range(255)]))
+        self.assertGdbRepr(bytes([b for b in range(256)]))
 
     @support.requires_resource('cpu')
     def test_strings(self):
@@ -122,7 +131,7 @@ class PrettyPrintTests(DebuggerTests):
             'python import gdb; print(gdb.host_charset())')
 
         encoding = stdout.strip()
-        if stderr or not encoding:
+        if not encoding:
             raise RuntimeError(
                 f'unable to determine the host charset of gdb\n'
                 f'stdout={stdout!r}\n'

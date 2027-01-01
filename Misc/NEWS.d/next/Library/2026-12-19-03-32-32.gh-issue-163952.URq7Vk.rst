@@ -1,0 +1,2 @@
+Fix a data race when hashing :class:`uuid.UUID` objects concurrently in the
+:term:`free-threaded build`. Patch by Jahiem Allen.

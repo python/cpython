@@ -666,14 +666,12 @@ class ModifiedInterpreter(InteractiveInterpreter):
             self.tkconsole.root.bell()
             return
         item = debugobj_r.StubObjectTreeItem(self.rpcclt, oid)
-        from idlelib.tree import ScrolledCanvas, TreeNode
+        from idlelib.tree import TreeWidget
         top = Toplevel(self.tkconsole.root, class_='Idle')
-        theme = idleConf.CurrentTheme()
-        background = idleConf.GetHighlight(theme, 'normal')['background']
-        sc = ScrolledCanvas(top, bg=background, highlightthickness=0)
-        sc.frame.pack(expand=1, fill="both")
-        node = TreeNode(sc.canvas, None, item)
-        node.expand()
+        tree = TreeWidget(top, item, columns=("value",),
+                          headings=("Name", "Value"))
+        tree.pack(expand=True, fill="both")
+        tree.expand()
         # XXX Should GC the remote tree when closing the window
 
     gid = 0
@@ -761,6 +759,17 @@ class ModifiedInterpreter(InteractiveInterpreter):
         tkconsole.colorize_syntax_error(text, pos)
         tkconsole.resetoutput()
         self.write(f"{type.__name__}: {msg}\n")
+        # The standard interpreter sets sys.last_* for an unhandled
+        # SyntaxError, but IDLE catches it here in the GUI process, so set
+        # them in the user process instead (gh-89723).
+        if self.rpcclt:
+            self.rpcclt.remotequeue("exec", "setup_last_exception",
+                                    (value,), {})
+        else:
+            value = value.with_traceback(None)
+            sys.last_exc = sys.last_value = value
+            sys.last_type = type
+            sys.last_traceback = None
         tkconsole.showprompt()
 
     def showtraceback(self):
@@ -1452,6 +1461,10 @@ class PyShell(OutputWindow):
         self.ctip.remove_calltip_window()
 
     def write(self, s, tags=()):
+        # Output is not undoable: insert it below the undo delegator and
+        # reset the undo stack, which refers to positions after it (gh-67804).
+        if not self.undo.undoblock:
+            self.undo.reset_undo()
         text = self.text
         # Move the prompt (the "console" tag on the preceding newline)
         # after output which comes while it is shown (gh-75512).
@@ -1460,13 +1473,11 @@ class PyShell(OutputWindow):
         if at_prompt:
             text.tag_remove("console", "iomark-1c")
             text.tag_remove("stdin", "iomark-1c")
-        try:
-            text.mark_gravity("iomark", "right")
-            count = OutputWindow.write(self, s, tags, "iomark")
-            text.mark_gravity("iomark", "left")
-        except:
-            raise ###pass  # ### 11Aug07 KBK if we are expecting exceptions
-                           # let's find out what they are and be specific.
+        text.mark_gravity("iomark", "right")
+        self.undo.delegate.insert("iomark", s, tags)
+        text.mark_gravity("iomark", "left")
+        text.see("iomark")
+        text.update()
         if at_prompt and s.endswith('\n'):
             text.tag_add("console", "iomark-1c")
             self.shell_sidebar.update_sidebar()
@@ -1474,7 +1485,7 @@ class PyShell(OutputWindow):
             self.canceled = False
             if not use_subprocess:
                 raise KeyboardInterrupt
-        return count
+        return len(s)
 
     def rmenu_check_cut(self):
         try:
