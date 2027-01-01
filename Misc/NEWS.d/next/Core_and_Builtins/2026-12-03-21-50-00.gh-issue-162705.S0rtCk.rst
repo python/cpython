@@ -1,0 +1,3 @@
+A long :meth:`list.sort` or :func:`sorted` call can now be interrupted by
+signals. On the :term:`free-threaded build`, it also no longer holds up the
+release of memory freed by other threads.

@@ -1,7 +1,10 @@
 from test import support
+import _thread
+import operator
 import random
+import signal
 import unittest
-from functools import cmp_to_key
+from functools import cmp_to_key, partial
 
 verbose = support.verbose
 nerrors = 0
@@ -185,6 +188,27 @@ class TestBugs(unittest.TestCase):
                 return (x > y) - (x < y)
             self.assertRaises(ValueError, L.sort, key=cmp_to_key(mutating_cmp))
             memorywaster = [memorywaster]
+
+    def test_signal_interrupts_sort(self):
+        # gh-162705: a signal handler can interrupt a long sort.
+        class Interrupted(Exception):
+            pass
+
+        def handler(signum, frame):
+            if not lst:  # the list is only empty while it is being sorted
+                raise Interrupted
+
+        expected = list(range(1000))
+        lst = expected[:]
+        random.Random(42).shuffle(lst)
+        old_handler = signal.signal(signal.SIGINT, handler)
+        self.addCleanup(signal.signal, signal.SIGINT, old_handler)
+        # Make SIGINT pending and start the sort with no Python code in
+        # between, so that only the sort itself can run the handler.
+        calls = [partial(_thread.interrupt_main, signal.SIGINT), lst.sort]
+        with self.assertRaises(Interrupted):
+            list(map(operator.call, calls))
+        self.assertEqual(sorted(lst), expected)
 
 #==============================================================================
 
