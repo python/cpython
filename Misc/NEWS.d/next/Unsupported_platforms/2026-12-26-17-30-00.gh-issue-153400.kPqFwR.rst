@@ -1,0 +1,2 @@
+Fix :func:`os.getrandom` raising :exc:`OSError` on Solaris when
+called with a size of zero and default flags.
