@@ -2106,6 +2106,8 @@ class MockTest(unittest.TestCase):
          [(2, 'ab'), (10, 'c\n'), (-1, 'def\n'), (0, ''), (5, '')]),
         (b'abc\ndef\n',
          [(2, b'ab'), (10, b'c\n'), (-1, b'def\n'), (0, b''), (5, b'')]),
+        ('abc\n', [(2, 'ab'), (-1, 'c\n')]),
+        (b'abc\n', [(2, b'ab'), (-1, b'c\n')]),
     ))
     def test_mock_open_readline_size(self, data, steps):
         # readline(size) returns at most size characters, like a real file.
