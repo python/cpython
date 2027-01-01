@@ -7173,9 +7173,7 @@
                 JUMP_TO_JUMP_TARGET();
             }
             STAT_INC(BINARY_OP, hit);
-            PyObject *res_o = (c < 128)
-            ? (PyObject*)&_Py_SINGLETON(strings).ascii[c]
-        : (PyObject*)&_Py_SINGLETON(strings).latin1[c - 128];
+            PyObject *res_o = _Py_LATIN1_CHR(c);
             s = str_st;
             i = sub_st;
             res = PyStackRef_FromPyObjectBorrow(res_o);
