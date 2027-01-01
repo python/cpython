@@ -4518,7 +4518,7 @@ struct static_exception {
     const char *name;
 };
 
-static struct static_exception static_exceptions[] = {
+static const struct static_exception static_exceptions[] = {
 #define ITEM(NAME) {&_PyExc_##NAME, #NAME}
     // Level 1
     ITEM(BaseException),

@@ -4575,7 +4575,7 @@ unicode_decode_call_errorhandler_writer(
  *     everything else (i.e. +\~ and non-printing codes 0-8 11-12 14-31 127)
  */
 
-static
+static const
 char utf7_category[128] = {
 /* nul soh stx etx eot enq ack bel bs  ht  nl  vt  np  cr  so  si  */
     3,  3,  3,  3,  3,  3,  3,  3,  3,  2,  2,  3,  3,  2,  3,  3,
