@@ -38,16 +38,12 @@ except ImportError:
 
 
 def patch_replace(old_test):
-    def new_replace(self, target):
-        raise OSError(errno.EXDEV, "Cross-device link", self, target)
+    def new_replace(src, dst):
+        raise OSError(errno.EXDEV, "Cross-device link", src, dst)
 
     def new_test(self):
-        old_replace = self.cls.replace
-        self.cls.replace = new_replace
-        try:
+        with mock.patch('os.replace', new_replace):
             old_test(self)
-        finally:
-            self.cls.replace = old_replace
     return new_test
 
 

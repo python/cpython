@@ -1,0 +1,2 @@
+Fix the cross-filesystem :meth:`pathlib.Path.move` tests in ``test_pathlib``
+so that they test the copy and delete fallback.
