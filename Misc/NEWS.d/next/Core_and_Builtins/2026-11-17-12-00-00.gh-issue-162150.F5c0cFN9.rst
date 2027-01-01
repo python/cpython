@@ -1,0 +1,2 @@
+Speed up creating :class:`int` objects of up to 64 bits, such as results of
+:func:`time.time_ns` and :func:`hash`, by reusing freed objects.
