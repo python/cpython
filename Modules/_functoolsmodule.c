@@ -345,116 +345,84 @@ partial_vectorcall(PyObject *self, PyObject *const *args,
 
     /* Total sizes */
     Py_ssize_t tot_nargs = pto_nargs + nargs - pto_phcount;
-    Py_ssize_t tot_nkwds = pto_nkwds + nkwds;
-    Py_ssize_t tot_nargskw = tot_nargs + tot_nkwds;
+    Py_ssize_t n_kw = 0;  // stored keyword values held on the stack
 
-    PyObject *pto_kw_merged = NULL;  // pto_kw with duplicates merged (if any)
-    PyObject *tot_kwnames;
+    PyObject *tot_kwnames = kwnames;
 
     /* Allocate Stack
      * Note, _PY_FASTCALL_SMALL_STACK is optimal for positional only
      * This case might have keyword arguments
-     *  furthermore, it might use extra stack space for temporary key storage
      *  thus, double small_stack size is used, which is 10 * 8 = 80 bytes */
     PyObject *small_stack[_PY_FASTCALL_SMALL_STACK * 2];
-    PyObject **tmp_stack, **stack;
-    Py_ssize_t init_stack_size = tot_nargskw;
+    PyObject **stack = small_stack;
+
+    /* Merging may run user code (a key's __eq__) and so may the callee;
+     * either can change p.keywords.  Settle which dict supplies the
+     * keywords first, then hold references to its items for the call. */
+    Py_ssize_t n_tail = nkwds;  // call keywords passed after the stored ones
     if (pto_nkwds) {
-        // If pto_nkwds, allocate additional space for temporary new keys
-        init_stack_size += nkwds;
-    }
-    if (init_stack_size <= (Py_ssize_t)Py_ARRAY_LENGTH(small_stack)) {
-        stack = small_stack;
-    }
-    else {
-        stack = PyMem_Malloc(init_stack_size * sizeof(PyObject *));
-        if (stack == NULL) {
-            PyErr_NoMemory();
-            goto done;
-        }
-    }
-
-    /* Copy keywords to stack */
-    if (!pto_nkwds) {
-        tot_kwnames = kwnames;
-        if (nkwds) {
-            /* if !pto_nkwds & nkwds, then simply append kw */
-            memcpy(stack + tot_nargs, args + nargs, nkwds * sizeof(PyObject*));
-        }
-    }
-    else {
-        /* stack is now         [<positionals>, <pto_kwds>, <kwds>, <kwds_keys>]
-         * Will resize later to [<positionals>, <merged_kwds>] */
-        PyObject *key, *val;
-
-        /* Merge kw to pto_kw or add to tail (if not duplicate) */
-        Py_ssize_t n_tail = 0;
-        for (Py_ssize_t i = 0; i < nkwds; ++i) {
-            key = PyTuple_GET_ITEM(kwnames, i);
-            val = args[nargs + i];
-            int contains = PyDict_Contains(partial_keywords, key);
+        for (Py_ssize_t i = 0; i < nkwds; i++) {
+            int contains = PyDict_Contains(partial_keywords,
+                                           PyTuple_GET_ITEM(kwnames, i));
             if (contains < 0) {
-                goto clean_stack;
+                goto done;
             }
-            else if (contains == 1) {
-                if (pto_kw_merged == NULL) {
-                    pto_kw_merged = PyDict_Copy(partial_keywords);
-                    if (pto_kw_merged == NULL) {
-                        goto clean_stack;
+            if (contains) {
+                Py_SETREF(partial_keywords, PyDict_Copy(partial_keywords));
+                if (partial_keywords == NULL) {
+                    goto done;
+                }
+                for (Py_ssize_t j = 0; j < nkwds; j++) {
+                    if (PyDict_SetItem(partial_keywords,
+                                       PyTuple_GET_ITEM(kwnames, j),
+                                       args[nargs + j]) < 0) {
+                        goto done;
                     }
                 }
-                if (PyDict_SetItem(pto_kw_merged, key, val) < 0) {
-                    Py_DECREF(pto_kw_merged);
-                    goto clean_stack;
-                }
-            }
-            else {
-                /* Copy keyword tail to stack */
-                stack[tot_nargs + pto_nkwds + n_tail] = val;
-                stack[tot_nargskw + n_tail] = key;
-                n_tail++;
+                n_tail = 0;
+                break;
             }
         }
-        Py_ssize_t n_merges = nkwds - n_tail;
+    }
 
-        /* Create total kwnames */
-        tot_kwnames = PyTuple_New(tot_nkwds - n_merges);
-        if (tot_kwnames == NULL) {
-            Py_XDECREF(pto_kw_merged);
-            goto clean_stack;
+    if (!pto_nkwds) {
+        if (tot_nargs + nkwds > (Py_ssize_t)Py_ARRAY_LENGTH(small_stack)) {
+            stack = PyMem_Malloc((tot_nargs + nkwds) * sizeof(PyObject *));
         }
-        for (Py_ssize_t i = 0; i < n_tail; ++i) {
-            key = Py_NewRef(stack[tot_nargskw + i]);
-            PyTuple_SET_ITEM(tot_kwnames, pto_nkwds + i, key);
+    }
+    else {
+        Py_BEGIN_CRITICAL_SECTION(partial_keywords);
+        Py_ssize_t init_stack_size =
+            tot_nargs + PyDict_GET_SIZE(partial_keywords) + n_tail;
+        if (init_stack_size > (Py_ssize_t)Py_ARRAY_LENGTH(small_stack)) {
+            stack = PyMem_Malloc(init_stack_size * sizeof(PyObject *));
         }
-
-        /* Copy pto_keywords with overlapping call keywords merged
-         * Note, tail is already coppied. */
-        Py_ssize_t pos = 0, i = 0;
-        PyObject *keyword_dict = n_merges ? pto_kw_merged : partial_keywords;
-        Py_BEGIN_CRITICAL_SECTION(keyword_dict);
-        while (PyDict_Next(keyword_dict, &pos, &key, &val)) {
-            assert(i < pto_nkwds);
-            PyTuple_SET_ITEM(tot_kwnames, i, Py_NewRef(key));
-            stack[tot_nargs + i] = val;
-            i++;
+        tot_kwnames = PyTuple_New(init_stack_size - tot_nargs);
+        if (stack != NULL && tot_kwnames != NULL) {
+            PyObject *key, *val;
+            Py_ssize_t pos = 0;
+            while (PyDict_Next(partial_keywords, &pos, &key, &val)) {
+                stack[tot_nargs + n_kw] = Py_NewRef(val);
+                PyTuple_SET_ITEM(tot_kwnames, n_kw, Py_NewRef(key));
+                n_kw++;
+            }
+            for (Py_ssize_t i = 0; i < n_tail; i++) {
+                PyTuple_SET_ITEM(tot_kwnames, n_kw + i,
+                                 Py_NewRef(PyTuple_GET_ITEM(kwnames, i)));
+            }
         }
         Py_END_CRITICAL_SECTION();
-        assert(i == pto_nkwds);
-        Py_XDECREF(pto_kw_merged);
-
-        /* Resize Stack if the removing overallocation saves some noticable memory
-         * NOTE: This whole block can be removed without breaking anything */
-        Py_ssize_t noveralloc = n_merges + nkwds;
-        if (stack != small_stack && noveralloc > 6 && noveralloc > init_stack_size / 10) {
-            tmp_stack = PyMem_Realloc(stack, (tot_nargskw - n_merges) * sizeof(PyObject *));
-            if (tmp_stack == NULL) {
-                Py_DECREF(tot_kwnames);
-                PyErr_NoMemory();
-                goto clean_stack;
-            }
-            stack = tmp_stack;
+        if (tot_kwnames == NULL) {
+            goto clean_stack;
         }
+    }
+    if (stack == NULL) {
+        PyErr_NoMemory();
+        goto clean_stack;
+    }
+    if (n_tail) {
+        memcpy(stack + tot_nargs + n_kw, args + nargs,
+               n_tail * sizeof(PyObject *));
     }
 
     /* Copy Positionals to stack */
@@ -482,19 +450,22 @@ partial_vectorcall(PyObject *self, PyObject *const *args,
 
     result = _PyObject_VectorcallTstate(tstate, partial_function, stack,
                                         tot_nargs, tot_kwnames);
-    if (pto_nkwds) {
-        Py_DECREF(tot_kwnames);
-    }
 
  clean_stack:
+    for (Py_ssize_t i = 0; i < n_kw; i++) {
+        Py_DECREF(stack[tot_nargs + i]);
+    }
     if (stack != small_stack) {
         PyMem_Free(stack);
+    }
+    if (pto_nkwds) {
+        Py_XDECREF(tot_kwnames);
     }
 
  done:
     Py_DECREF(partial_function);
     Py_DECREF(partial_args);
-    Py_DECREF(partial_keywords);
+    Py_XDECREF(partial_keywords);
     return result;
 }
 
