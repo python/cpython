@@ -1,0 +1,2 @@
+Add support of ``list + list_proxy`` for list proxies of
+:mod:`multiprocessing.managers`.
