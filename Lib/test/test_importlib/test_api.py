@@ -78,6 +78,14 @@ class ImportModuleTests:
             module = self.init.import_module(name)
             self.assertTrue(sys._is_interned(module.__name__))
 
+    @support.cpython_only
+    def test_missing_module_name_not_interned(self):
+        with test_util.temp_module('pkg', pkg=True):
+            name = '.'.join(['pkg', 'missing'])
+            with self.assertRaises(ModuleNotFoundError):
+                self.init.import_module(name)
+            self.assertFalse(sys._is_interned(name))
+
     def test_relative_import_wo_package(self):
         # Relative imports cannot happen without the 'package' argument being
         # set.

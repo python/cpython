@@ -1202,10 +1202,6 @@ def _sanity_check(name, package, level):
 _ERR_MSG_PREFIX = 'No module named '
 
 def _find_and_load_unlocked(name, import_, *, lazy_submodule=False):
-    # Interned strings are immortal on the free-threaded build, so threads
-    # creating functions in the module don't contend on __name__'s refcount.
-    if type(name) is str:
-        name = sys.intern(name)
     path = None
     parent = name.rpartition('.')[0]
     parent_spec = None
@@ -1244,6 +1240,10 @@ def _find_and_load_unlocked(name, import_, *, lazy_submodule=False):
             return None
         raise ModuleNotFoundError(f'{_ERR_MSG_PREFIX}{name!r}', name=name)
     else:
+        # Interned strings are immortal on the free-threaded build, so threads
+        # creating functions in the module don't contend on __name__'s refcount.
+        if type(spec.name) is str:
+            spec.name = sys.intern(spec.name)
         if parent_spec:
             # Temporarily add child we are currently importing to parent's
             # _uninitialized_submodules for circular import tracking.
