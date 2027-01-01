@@ -608,14 +608,17 @@ class TestSelfStackTrace(RemoteInspectionTestBase):
     @skip_if_not_supported
     @requires_subinterpreters
     @bigmemtest(size=256, memuse=8 * 2**20, dry_run=False)
-    def test_all_awaited_by_interpreter_limit(self, limit):
+    def test_async_interpreter_limit(self, limit):
         for _ in range(limit - 1):
             self.addCleanup(interpreters.create().close)
         RemoteUnwinder(os.getpid()).get_all_awaited_by()
+        RemoteUnwinder(os.getpid()).get_async_stack_trace()
 
         self.addCleanup(interpreters.create().close)
         with self.assertRaisesRegex(RuntimeError, "Interpreter list exceeds"):
             RemoteUnwinder(os.getpid()).get_all_awaited_by()
+        with self.assertRaisesRegex(RuntimeError, "Interpreter list exceeds"):
+            RemoteUnwinder(os.getpid()).get_async_stack_trace()
 
     @skip_if_not_supported
     def test_recursive_coroutine_stack_is_not_truncated(self):
