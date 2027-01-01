@@ -973,6 +973,11 @@ _PyObject_ClearFreeLists(struct _Py_freelists *freelists, int is_finalization)
     clear_freelist(&freelists->pycmethodobject, is_finalization, PyObject_GC_Del);
     clear_freelist(&freelists->pymethodobjects, is_finalization, free_object);
     clear_freelist(&freelists->tracebacks, is_finalization, PyObject_GC_Del);
+#ifdef Py_GIL_DISABLED
+    for (int k = 0; k < Py_dtoa_bigints_NFREELISTS; k++) {
+        clear_freelist(&freelists->dtoa_bigints[k], is_finalization, PyMem_Free);
+    }
+#endif
 }
 
 /*

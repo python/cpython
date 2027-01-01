@@ -1,0 +1,2 @@
+Speed up conversions between :class:`float` values and decimal strings in
+the :term:`free-threaded build`.
