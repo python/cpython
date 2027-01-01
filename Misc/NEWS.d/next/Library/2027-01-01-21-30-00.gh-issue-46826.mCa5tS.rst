@@ -1,0 +1,5 @@
+Add protocol-independent multicast constants to the :mod:`socket` module:
+``MCAST_JOIN_GROUP``, ``MCAST_LEAVE_GROUP``, ``MCAST_JOIN_SOURCE_GROUP``,
+``MCAST_LEAVE_SOURCE_GROUP``, ``MCAST_BLOCK_SOURCE`` and
+``MCAST_UNBLOCK_SOURCE``.
+They make source-specific multicast available for IPv6.

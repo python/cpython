@@ -9004,6 +9004,26 @@ socket_exec(PyObject *m)
     ADD_INT_MACRO(m, IP_DROP_SOURCE_MEMBERSHIP);
 #endif
 
+    /* Protocol-independent multicast [gs]etsockopt options, defined in RFC3678 */
+#ifdef MCAST_JOIN_GROUP
+    ADD_INT_MACRO(m, MCAST_JOIN_GROUP);
+#endif
+#ifdef MCAST_LEAVE_GROUP
+    ADD_INT_MACRO(m, MCAST_LEAVE_GROUP);
+#endif
+#ifdef MCAST_JOIN_SOURCE_GROUP
+    ADD_INT_MACRO(m, MCAST_JOIN_SOURCE_GROUP);
+#endif
+#ifdef MCAST_LEAVE_SOURCE_GROUP
+    ADD_INT_MACRO(m, MCAST_LEAVE_SOURCE_GROUP);
+#endif
+#ifdef MCAST_BLOCK_SOURCE
+    ADD_INT_MACRO(m, MCAST_BLOCK_SOURCE);
+#endif
+#ifdef MCAST_UNBLOCK_SOURCE
+    ADD_INT_MACRO(m, MCAST_UNBLOCK_SOURCE);
+#endif
+
     /* IPv6 [gs]etsockopt options, defined in RFC2553 */
 #ifdef  IPV6_JOIN_GROUP
     ADD_INT_MACRO(m, IPV6_JOIN_GROUP);

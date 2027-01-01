@@ -423,6 +423,7 @@ The AF_* and SOCK_* constants are now :class:`AddressFamily` and
           INADDR_*
           IP_*
           IPV6_*
+          MCAST_*
           EAI_*
           AI_*
           NI_*
@@ -487,6 +488,11 @@ The AF_* and SOCK_* constants are now :class:`AddressFamily` and
    .. versionchanged:: 3.15
       ``IPV6_HDRINCL`` was added.
       Added support for ``SO_PASSRIGHTS`` on Linux platforms when available.
+
+   .. versionchanged:: next
+      Added ``MCAST_JOIN_GROUP``, ``MCAST_LEAVE_GROUP``,
+      ``MCAST_JOIN_SOURCE_GROUP``, ``MCAST_LEAVE_SOURCE_GROUP``,
+      ``MCAST_BLOCK_SOURCE`` and ``MCAST_UNBLOCK_SOURCE``.
 
 
 .. data:: AF_CAN
