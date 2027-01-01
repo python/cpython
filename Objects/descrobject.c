@@ -575,9 +575,8 @@ wrapperdescr_vectorcall(PyObject *self, PyObject *const *args,
         break;
     }
     default:
-        /* flags changed after PyDescr_NewWrapper() checked them */
-        PyErr_Format(PyExc_SystemError, "wrapper %s(): bad call flags",
-                     base->name);
+        /* PyDescr_NewWrapper() rejects other flags */
+        Py_UNREACHABLE();
     }
     _Py_LeaveRecursiveCallTstate(tstate);
     return result;

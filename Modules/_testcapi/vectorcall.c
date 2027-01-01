@@ -267,28 +267,26 @@ call_wrapped(PyObject *callable, PyObject *const *args, size_t nargsf,
     return PyObject_Vectorcall(func, args, nargsf, kwnames);
 }
 
+/* Indexed by flags */
 static const struct wrapperbase vectorcall_wrapperbases[] = {
-    {"f", 0, NULL, (wrapperfunc)(void(*)(void))call_wrapped, NULL,
-     PyWrapperFlag_VECTORCALL},
-    {"f", 0, NULL, (wrapperfunc)(void(*)(void))call_wrapped, NULL,
-     PyWrapperFlag_VECTORCALL | PyWrapperFlag_KEYWORDS},
-    {"f", 0, NULL, NULL, NULL, 4},
+    [2] = {"f", 0, NULL, (wrapperfunc)(void(*)(void))call_wrapped, NULL, 2},
+    [3] = {"f", 0, NULL, (wrapperfunc)(void(*)(void))call_wrapped, NULL, 3},
+    [4] = {"f", 0, NULL, NULL, NULL, 4},  /* unknown flag */
 };
 
+/* The descriptor borrows func */
 static PyObject *
 vectorcall_wrapper_descr(PyObject *module, PyObject *args)
 {
-    Py_ssize_t i;
+    int flags;
     PyObject *func;
-    if (!PyArg_ParseTuple(args, "nO", &i, &func)) {
+    if (!PyArg_ParseTuple(args, "iO", &flags, &func)) {
         return NULL;
     }
-    if (i < 0 || i >= (Py_ssize_t)Py_ARRAY_LENGTH(vectorcall_wrapperbases)) {
-        PyErr_SetString(PyExc_IndexError, "no such wrapperbase");
-        return NULL;
-    }
+    assert(flags >= 2 && flags <= 4);
     return PyDescr_NewWrapper(
-        &PyList_Type, (struct wrapperbase *)&vectorcall_wrapperbases[i], func);
+        &PyList_Type, (struct wrapperbase *)&vectorcall_wrapperbases[flags],
+        func);
 }
 
 static PyMethodDef TestMethods[] = {

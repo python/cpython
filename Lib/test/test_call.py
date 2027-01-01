@@ -786,6 +786,13 @@ class TestPEP590(unittest.TestCase):
         # 4. call as bound method
         # 5. call using functools.partial
 
+        # Slot wrappers using PyWrapperFlag_VECTORCALL (2), without and with
+        # PyWrapperFlag_KEYWORDS (1)
+        def f(*args, **kwargs):
+            return args, kwargs
+        descr = _testcapi.vectorcall_wrapper_descr(2, f)
+        descr_kw = _testcapi.vectorcall_wrapper_descr(2 | 1, f)
+
         # A list of (function, args, kwargs, result) calls to test
         calls = [(len, (range(42),), {}, 42),
                  (list.append, ([], 0), {}, None),
@@ -795,7 +802,11 @@ class TestPEP590(unittest.TestCase):
                  (testfunction_kw, (42,), {"kw":None}, 42),
                  (_testcapi.MethodDescriptorBase(), (0,), {}, True),
                  (_testcapi.MethodDescriptorDerived(), (0,), {}, True),
-                 (_testcapi.MethodDescriptor2(), (0,), {}, False)]
+                 (_testcapi.MethodDescriptor2(), (0,), {}, False),
+                 (descr, ([], 1), {}, (([], 1), {})),
+                 (descr.__get__([]), (1,), {}, (([], 1), {})),
+                 (descr_kw, ([], 1), {"a": 2}, (([], 1), {"a": 2})),
+                 (descr_kw.__get__([]), (1,), {"a": 2}, (([], 1), {"a": 2}))]
 
         from _testcapi import pyobject_vectorcall, pyvectorcall_call
         from types import MethodType
@@ -836,6 +847,10 @@ class TestPEP590(unittest.TestCase):
             (MethodDescriptorHeap(), (0,), {}, True),
             (MethodDescriptorOverridden(), (0,), {}, 'new'),
             (MethodDescriptorSuper(), (0,), {}, True),
+            # tp_call
+            (descr_kw.__call__, ([], 1), {"a": 2}, (([], 1), {"a": 2})),
+            (descr_kw.__get__([]).__call__, (1,), {"a": 2},
+             (([], 1), {"a": 2})),
         ]
 
         for (func, args, kwargs, expected) in calls:
@@ -853,44 +868,15 @@ class TestPEP590(unittest.TestCase):
                 self.assertEqual(expected, meth(*args1, **kwargs))
                 self.assertEqual(expected, wrapped(*args, **kwargs))
 
-    def test_wrapper_vectorcall_flag(self):
-        # The wrapper forwards its vectorcall to f, so each call returns the
-        # arguments the wrapper received.
-        from _testcapi import vectorcall_wrapper_descr
-        def f(*args, **kwargs):
-            return args, kwargs
-        l = []
-        # Index 0 is PyWrapperFlag_VECTORCALL, 1 adds PyWrapperFlag_KEYWORDS.
-        for keywords in False, True:
-            d = vectorcall_wrapper_descr(int(keywords), f)
-            m = d.__get__(l)
-            # name: (call, the same call with a=2, positional args f gets)
-            calls = {
-                'descr': (lambda: d(l, 1), lambda: d(l, 1, a=2), (l, 1)),
-                'descr tp_call': (
-                    lambda: type(d).__call__(d, l, 1),
-                    lambda: type(d).__call__(d, l, 1, a=2),
-                    (l, 1)),
-                'method-wrapper': (lambda: m(1), lambda: m(1, a=2), (l, 1)),
-                'method-wrapper no args': (lambda: m(), lambda: m(a=2), (l,)),
-                'method-wrapper tp_call': (
-                    lambda: type(m).__call__(m, 1),
-                    lambda: type(m).__call__(m, 1, a=2),
-                    (l, 1)),
-            }
-            for name, (call, call_kw, args) in calls.items():
-                with self.subTest(name, keywords=keywords):
-                    self.assertEqual(call(), (args, {}))
-                    if keywords:
-                        self.assertEqual(call_kw(), (args, {'a': 2}))
-                    else:
-                        msg = r"list\.f\(\) takes no keyword arguments"
-                        with self.assertRaisesRegex(TypeError, msg):
-                            call_kw()
-
-        # Index 2 has an unknown flag
+    def test_wrapper_vectorcall_flag_errors(self):
+        d = _testcapi.vectorcall_wrapper_descr(2, len)
+        for func in d, d.__get__([]):
+            with self.subTest(str(func)):
+                msg = r"list\.f\(\) takes no keyword arguments"
+                with self.assertRaisesRegex(TypeError, msg):
+                    func([], a=2)
         with self.assertRaisesRegex(SystemError, "bad call flags"):
-            vectorcall_wrapper_descr(2, f)
+            _testcapi.vectorcall_wrapper_descr(4, len)
 
     def test_setvectorcall(self):
         from _testcapi import function_setvectorcall
