@@ -70,6 +70,8 @@ jobs:
         cache-dependency-path: 'Doc/pylock.toml'
     - name: 'Install build dependencies'
       run: make -C Doc/ venv
+    - name: 'Test documentation extensions'
+      run: Doc/venv/bin/python -m unittest discover -s Doc/tools/extensions
 
     # To annotate PRs with Sphinx nitpicks (missing references)
     - name: 'Build HTML documentation'
