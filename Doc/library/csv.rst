@@ -58,14 +58,11 @@ The :mod:`!csv` module defines the following functions:
    strings, each in the reader's defined csv format.
    A csvfile is most commonly a file-like object or list.
    If *csvfile* is a file object,
-   it should be opened with ``newline=''``. [1]_  An optional
-   *dialect* parameter can be given which is used to define a set of parameters
-   specific to a particular CSV dialect.  It may be an instance of a subclass of
-   the :class:`Dialect` class or one of the strings returned by the
-   :func:`list_dialects` function.  The other optional *fmtparams* keyword arguments
-   can be given to override individual formatting parameters in the current
-   dialect.  For full details about the dialect and formatting parameters, see
-   section :ref:`csv-fmt-params`.
+   it should be opened with ``newline=''``. [1]_
+
+   The optional *dialect* parameter specifies the CSV format to read.
+   The *fmtparams* keyword arguments override individual formatting parameters
+   of the dialect.  See :ref:`csv-fmt-params` for details.
 
    Each row read from the csv file is returned as a list of strings.  No
    automatic data type conversion is performed unless the :data:`QUOTE_NONNUMERIC` format
@@ -102,14 +99,11 @@ The :mod:`!csv` module defines the following functions:
    Return a writer object responsible for converting the user's data into delimited
    strings on the given file-like object.  *csvfile* can be any object with a
    :meth:`~io.TextIOBase.write` method.  If *csvfile* is a file object, it should be opened with
-   ``newline=''`` [1]_.  An optional *dialect*
-   parameter can be given which is used to define a set of parameters specific to a
-   particular CSV dialect.  It may be an instance of a subclass of the
-   :class:`Dialect` class or one of the strings returned by the
-   :func:`list_dialects` function.  The other optional *fmtparams* keyword arguments
-   can be given to override individual formatting parameters in the current
-   dialect.  For full details about dialects and formatting parameters, see
-   the :ref:`csv-fmt-params` section.
+   ``newline=''`` [1]_.
+
+   The optional *dialect* parameter specifies the CSV format to write.
+   The *fmtparams* keyword arguments override individual formatting parameters
+   of the dialect.  See :ref:`csv-fmt-params` for details.
 
    To make it as easy as possible to interface with modules which implement the DB API,
    the value :const:`None` is written as the empty string.
@@ -162,9 +156,10 @@ The :mod:`!csv` module defines the following functions:
 
 .. function:: get_dialect(name)
 
-   Return the dialect associated with *name*.  An :exc:`Error` is raised if
-   *name* is not a registered dialect name.  This function returns an immutable
-   :class:`Dialect`.
+   Return an immutable object describing the dialect registered under *name*.
+   The object has the attributes listed in :ref:`csv-fmt-params`
+   and need not be an instance of :class:`Dialect`.
+   Raise :exc:`Error` if *name* is not registered.
 
 .. function:: list_dialects()
 
@@ -487,15 +482,14 @@ The :mod:`!csv` module defines the following exception:
 Dialects and formatting parameters
 ----------------------------------
 
-To make it easier to specify the format of input and output records, specific
-formatting parameters are grouped together into dialects.  A dialect is a
-subclass of the :class:`Dialect` class containing various attributes
-describing the format of the CSV file.  When creating :class:`reader` or
-:class:`writer` objects, the programmer can specify a string or a subclass of
-the :class:`Dialect` class as the dialect parameter.  In addition to, or instead
-of, the *dialect* parameter, the programmer can also specify individual
-formatting parameters, which have the same names as the attributes defined below
-for the :class:`Dialect` class.
+A dialect groups the formatting parameters that describe a CSV file.
+The *dialect* argument to :func:`reader` and :func:`writer` can be
+a registered name returned by :func:`list_dialects`,
+an object returned by :func:`get_dialect`,
+a :class:`Dialect` subclass, or an instance of such a subclass.
+
+You can also specify individual formatting parameters as keyword arguments
+with the same names as the attributes below.
 
 Dialects support the following attributes:
 
