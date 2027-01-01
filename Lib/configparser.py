@@ -977,6 +977,10 @@ class RawConfigParser(MutableMapping):
         `vars` argument, which must be a dictionary whose contents overrides
         any pre-existing defaults.
 
+        When *section* is given, options inherited from the DEFAULT section are
+        included (same as get()).  Use parser[section].items() for options
+        defined only in that section.
+
         The section DEFAULT is special.
         """
         if section is _UNSET:

@@ -1218,8 +1218,10 @@ ConfigParser Objects
       *section_proxy* pairs, including DEFAULTSECT.
 
       Otherwise, return a list of *name*, *value* pairs for the options in the
-      given *section*.  Optional arguments have the same meaning as for the
-      :meth:`get` method.
+      given *section*.  This includes options inherited from DEFAULTSECT (the
+      same way :meth:`get` falls back to defaults).  Optional arguments have
+      the same meaning as for the :meth:`get` method.  To list only the options
+      defined in *section* itself, use ``parser[section].items()`` instead.
 
       .. versionchanged:: 3.8
          Items present in *vars* no longer appear in the result.  The previous

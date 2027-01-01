@@ -1,0 +1,3 @@
+Clarified that :meth:`configparser.ConfigParser.items` includes options
+inherited from the default section when a section name is given, and
+documented how to list only section-local options.
