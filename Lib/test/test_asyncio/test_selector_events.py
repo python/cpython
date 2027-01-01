@@ -571,6 +571,26 @@ class SelectorTransportTests(test_utils.TestCase):
         self.assertFalse(self.loop.readers)
         self.assertEqual(1, self.loop.remove_reader_count[7])
 
+    def test_del_resurrected(self):
+        # gh-130141: a transport resurrected from __del__ must not
+        # remove its old fd from the event loop
+        tr = _SelectorTransport(self.loop, self.sock, self.protocol, None)
+        with self.assertWarns(ResourceWarning) as cm:
+            del tr
+            support.gc_collect()
+        # the recorded warning keeps the transport alive
+        tr = cm.warnings[0].source
+        self.assertTrue(tr.is_closing())
+        self.assertEqual(tr._sock_fd, -1)
+
+        # fd is reused
+        self.loop.reset_counters()
+        self.loop._add_reader(7, mock.sentinel)
+        tr.close()
+        tr.abort()
+        self.assertEqual(self.loop.remove_reader_count[7], 0)
+        self.assertIn(7, self.loop.readers)
+
     @mock.patch('asyncio.log.logger.error')
     def test_fatal_error(self, m_exc):
         exc = OSError()
