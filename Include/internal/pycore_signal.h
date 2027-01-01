@@ -72,6 +72,14 @@ struct _signals_runtime_state {
     /* This would be "HANDLE sigint_event" if <windows.h> were always included.
        It isn't so we must cast to HANDLE everywhere "sigint_event" is used. */
     void *sigint_event;
+
+    /* Handle of the main thread, used to queue an APC to it on Ctrl-C.
+       It can be NULL. */
+    void *main_thread_handle;
+
+    /* Handle of the file or socket on which the main thread can be blocked,
+       or NULL.  It should be accessed using atomic ops. */
+    void *sigint_io;
 #endif
 
     /* True if the main interpreter thread exited due to an unhandled
@@ -100,6 +108,13 @@ PyAPI_FUNC(int) _PyOS_IsMainThread(void);
 // <windows.h> is not included by Python.h so use void* instead of HANDLE.
 // Export for '_multiprocessing' shared extension
 PyAPI_FUNC(void*) _PyOS_SigintEvent(void);
+
+// Set the handle of the I/O which Ctrl-C should cancel, and return the previous
+// one, which should be restored after the I/O.  The wait for the I/O must be
+// alertable.  Call PyErr_CheckSignals() between setting the handle and starting
+// the I/O.  It must only be called in the main thread.
+// Export for '_socket' shared extension
+PyAPI_FUNC(void*) _PyOS_SetSigintIO(void *handle);
 #endif
 
 #ifdef __cplusplus

@@ -7637,6 +7637,127 @@ class TestMSWindowsTCPFlags(unittest.TestCase):
             "New TCP flags were discovered. See bpo-32394 for more information")
 
 
+@unittest.skipUnless(sys.platform == "win32", "requires Windows")
+class WindowsCtrlCTest(unittest.TestCase):
+    # gh-85609: Ctrl-C should interrupt accept() and recv*() in the main thread.
+
+    def setUp(self):
+        if threading.current_thread() is not threading.main_thread():
+            self.skipTest("requires the main thread")
+        self.unblocked = False
+
+    def set_handler(self, handler):
+        old_handler = signal.signal(signal.SIGINT, handler)
+        self.addCleanup(signal.signal, signal.SIGINT, old_handler)
+
+    def start_timer(self, delay, func):
+        timer = threading.Timer(delay, func)
+        self.addCleanup(timer.join)
+        self.addCleanup(timer.cancel)
+        timer.start()
+
+    def send_sigint(self):
+        # The C signal handler is run in a thread other than the main thread,
+        # like for Ctrl-C in the console.
+        signal.raise_signal(signal.SIGINT)
+
+    def check_interrupt(self, func, unblock):
+        def fallback():
+            # Do not hang if the call was not interrupted.
+            self.unblocked = True
+            unblock()
+
+        self.set_handler(signal.default_int_handler)
+        self.start_timer(support.SHORT_TIMEOUT, fallback)
+        self.start_timer(0.2, self.send_sigint)
+        with self.assertRaises(KeyboardInterrupt):
+            func()
+            # If func() was not interrupted, the signal is handled here.
+            time.sleep(support.SHORT_TIMEOUT)
+        self.assertFalse(self.unblocked, "the call was not interrupted")
+
+    def test_accept(self):
+        with (socket.create_server(("127.0.0.1", 0)) as server,
+              socket.socket() as client):
+            self.check_interrupt(
+                server.accept,
+                lambda: client.connect(server.getsockname()))
+            # The socket is still usable.
+            client.connect(server.getsockname())
+            conn, _ = server.accept()
+            conn.close()
+
+    def test_recv(self):
+        a, b = socket.socketpair()
+        with a, b:
+            self.check_interrupt(lambda: a.recv(1), lambda: b.send(b"x"))
+            # No data is lost.
+            b.send(b"y")
+            self.assertEqual(a.recv(1), b"y")
+
+    def test_recvfrom(self):
+        with (socket.socket(type=socket.SOCK_DGRAM) as a,
+              socket.socket(type=socket.SOCK_DGRAM) as b):
+            a.bind(("127.0.0.1", 0))
+            self.check_interrupt(lambda: a.recvfrom(1),
+                                 lambda: b.sendto(b"x", a.getsockname()))
+
+    def test_timeout(self):
+        # If there is a timeout, the thread is blocked in select().
+        a, b = socket.socketpair()
+        with a, b:
+            a.settimeout(support.LONG_TIMEOUT)
+            self.check_interrupt(lambda: a.recv(1), lambda: b.send(b"x"))
+
+    def check_restart(self, func, unblock):
+        # The call is restarted if the handler does not raise (PEP 475).
+        handled = []
+        self.set_handler(lambda *args: handled.append(self.unblocked))
+
+        def set_unblocked():
+            self.unblocked = True
+            unblock()
+
+        self.start_timer(1.0, set_unblocked)
+        self.start_timer(0.2, self.send_sigint)
+        result = func()
+        self.assertEqual(handled, [False])
+        return result
+
+    def test_accept_restart(self):
+        with (socket.create_server(("127.0.0.1", 0)) as server,
+              socket.socket() as client):
+            conn, addr = self.check_restart(
+                server.accept,
+                lambda: client.connect(server.getsockname()))
+            with conn:
+                self.assertEqual(addr, client.getsockname())
+
+    def test_recv_restart(self):
+        a, b = socket.socketpair()
+        with a, b:
+            data = self.check_restart(lambda: a.recv(1), lambda: b.send(b"x"))
+            self.assertEqual(data, b"x")
+
+    def test_timeout_restart(self):
+        a, b = socket.socketpair()
+        with a, b:
+            a.settimeout(support.LONG_TIMEOUT)
+            data = self.check_restart(lambda: a.recv(1), lambda: b.send(b"x"))
+            self.assertEqual(data, b"x")
+
+    def test_recvfrom_restart(self):
+        with (socket.socket(type=socket.SOCK_DGRAM) as a,
+              socket.socket(type=socket.SOCK_DGRAM) as b):
+            a.bind(("127.0.0.1", 0))
+            b.bind(("127.0.0.1", 0))
+            data, addr = self.check_restart(
+                lambda: a.recvfrom(1),
+                lambda: b.sendto(b"x", a.getsockname()))
+            self.assertEqual(data, b"x")
+            self.assertEqual(addr, b.getsockname())
+
+
 class CreateServerTest(unittest.TestCase):
 
     def test_address(self):

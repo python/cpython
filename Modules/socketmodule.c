@@ -113,6 +113,7 @@ Local naming conventions:
 #include "pycore_time.h"          // _PyTime_AsMilliseconds()
 #include "pycore_tuple.h"         // _PyTuple_FromPairSteal
 #include "pycore_pystate.h"       // _Py_AssertHoldsTstate()
+#include "pycore_signal.h"        // _PyOS_SetSigintIO()
 
 #ifdef _Py_MEMORY_SANITIZER
 #  include <sanitizer/msan_interface.h>
@@ -1101,6 +1102,22 @@ sock_call(PySocketSockObject *s,
           int (*func) (PySocketSockObject *s, void *data),
           void *data)
 {
+#ifdef MS_WINDOWS
+    /* Signals do not interrupt Winsock functions.  Let Ctrl-C cancel the wait
+       in the main thread: Winsock functions then fail with WSAEINTR, which is
+       handled in sock_call_ex().  Do not do this for writing, because part of
+       the data can already be sent. */
+    if (!writing && s->sock_timeout != 0 && _PyOS_IsMainThread()) {
+        void *previous = _PyOS_SetSigintIO((void *)get_sock_fd(s));
+        int res = PyErr_CheckSignals();
+        if (res == 0) {
+            res = sock_call_ex(s, writing, func, data, 0, NULL,
+                               s->sock_timeout);
+        }
+        (void)_PyOS_SetSigintIO(previous);
+        return res;
+    }
+#endif
     return sock_call_ex(s, writing, func, data, 0, NULL, s->sock_timeout);
 }
 
