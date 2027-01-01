@@ -1933,6 +1933,31 @@ def _no_init_or_replace_init(self, *args, **kwargs):
     cls.__init__(self, *args, **kwargs)
 
 
+class _ProtocolInit:
+    def __init__(self, init):
+        self._init = init
+
+    @property
+    def __isabstractmethod__(self):
+        return getattr(self._init, '__isabstractmethod__', False)
+
+    def __get__(self, instance, owner=None):
+        if instance is not None:
+            cls = type(instance)
+            # _is_protocol may still be inherited from a protocol base
+            # while __init_subclass__ hooks are running, so look at the
+            # class itself, mirroring Protocol.__init_subclass__
+            is_protocol = cls.__dict__.get(
+                '_is_protocol', any(b is Protocol for b in cls.__bases__))
+            if is_protocol:
+                raise TypeError('Protocols cannot be instantiated')
+        init = self._init
+        get = getattr(type(init), '__get__', None)
+        if get is not None:
+            return get(init, instance, owner)
+        return init
+
+
 def _caller(depth=1, default='__main__'):
     try:
         return sys._getframemodulename(depth + 1) or default
@@ -2211,9 +2236,11 @@ class Protocol(Generic, metaclass=_ProtocolMeta):
         if '__subclasshook__' not in cls.__dict__:
             cls.__subclasshook__ = _proto_hook
 
-        # Prohibit instantiation for protocol classes
-        if cls._is_protocol and cls.__init__ is Protocol.__init__:
-            cls.__init__ = _no_init_or_replace_init
+        if cls._is_protocol:
+            if cls.__init__ is Protocol.__init__:
+                cls.__init__ = _no_init_or_replace_init
+            elif '__init__' in cls.__dict__:
+                cls.__init__ = _ProtocolInit(cls.__dict__['__init__'])
 
 
 class _AnnotatedAlias(_NotIterable, _GenericAlias, _root=True):

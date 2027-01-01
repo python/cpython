@@ -1,0 +1,2 @@
+Prevent instantiation of :class:`typing.Protocol` subclasses that declare
+their own ``__init__`` method.
