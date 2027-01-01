@@ -1,0 +1,2 @@
+Improve the scaling of class attribute loads through instances (``obj.attr``)
+in the :term:`free-threaded build`.

@@ -889,6 +889,10 @@ extern int _PyObject_GetMethodStackRef(PyThreadState *ts, _PyStackRef *self,
 // return a deferred reference to reduce reference count contention.
 PyAPI_FUNC(_PyStackRef) _PyObject_GetAttrStackRef(PyObject *obj, PyObject *name);
 
+// Like _PyObject_GenericGetAttrWithDict but returns a _PyStackRef.
+extern _PyStackRef _PyObject_GenericGetAttrWithDictStackRef(
+    PyObject *obj, PyObject *name, PyObject *dict, int suppress);
+
 // Cache the provided init method in the specialization cache of type if the
 // provided type version matches the current version of the type.
 //
