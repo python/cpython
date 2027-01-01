@@ -1,0 +1,3 @@
+Fix :mod:`asyncio` selector transports removing an unrelated file descriptor
+from the event loop when closed after being resurrected during garbage
+collection.

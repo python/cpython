@@ -15,7 +15,7 @@ jobs:
     runs-on: ubuntu-26.04-arm
     timeout-minutes: 60
     env:
-      WASMTIME_VERSION: 48.0.2
+      WASMTIME_VERSION: 51.0.2
     steps:
     - uses: actions/checkout@v7.0.1
       with:
@@ -43,7 +43,7 @@ jobs:
         version: ${{ steps.wasi-sdk-version.outputs.version }}
         add-to-path: false
     - name: "Install Python"
-      uses: actions/setup-python@v7.0.0
+      uses: actions/setup-python@v7.1.0
       with:
         python-version: '3.x'
     - name: "Runner image version"

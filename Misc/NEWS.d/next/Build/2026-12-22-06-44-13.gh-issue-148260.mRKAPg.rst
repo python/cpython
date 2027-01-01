@@ -1,0 +1,2 @@
+Fix the ``configure`` thread stack size check on musl when run by a shell
+that does not support ``&>``, such as dash.

@@ -1922,7 +1922,9 @@ min_max(PyObject *const *args, Py_ssize_t nargs, PyObject *kwnames, int op)
     _PyArg_Parser *_parser = (op == Py_LT) ? &_parser_min : &_parser_max;
 
     if (nargs == 0) {
-        PyErr_Format(PyExc_TypeError, "%s expected at least 1 argument, got 0", name);
+        PyErr_Format(PyExc_TypeError,
+                     "%s() takes at least 1 positional argument (0 given)",
+                     name);
         return NULL;
     }
 

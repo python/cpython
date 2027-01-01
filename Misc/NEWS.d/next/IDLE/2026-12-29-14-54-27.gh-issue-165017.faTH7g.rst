@@ -1,0 +1,1 @@
+IDLE's :menuselection:`Check Module` and :menuselection:`Run Module` no longer run :mod:`tabnanny`. Patch by Hugo van Kemenade.

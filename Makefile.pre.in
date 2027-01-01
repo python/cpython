@@ -1591,6 +1591,16 @@ $(LIBHACL_HMAC_LIB_STATIC): $(LIBHACL_HMAC_OBJS)
 	$(AR) $(ARFLAGS) $@ $(LIBHACL_HMAC_OBJS)
 
 ##########################################################################
+# Generate _ssl_data.h
+#
+# Error codes of the SSL library that _ssl is built against. This cannot depend
+# on $(BUILDPYTHON), because _ssl can be a static module.
+OPENSSL_INCLUDE_DIR=@OPENSSL_INCLUDE_DIR@
+
+Modules/_ssl_data.h: $(srcdir)/Tools/ssl/make_ssl_data.py $(FREEZE_MODULE_DEPS) Makefile
+	$(PYTHON_FOR_FREEZE) $(srcdir)/Tools/ssl/make_ssl_data.py "$(OPENSSL_INCLUDE_DIR)" $@
+
+##########################################################################
 # create relative links from build/lib.platform/egg.so to Modules/egg.so
 # pybuilddir.txt is created too late. We cannot use it in Makefile
 # targets. ln --relative is not portable.
@@ -2156,6 +2166,7 @@ Objects/unicodeobject.o: $(srcdir)/Objects/unicodeobject.c $(UNICODE_DEPS)
 
 Objects/dictobject.o: $(srcdir)/Objects/stringlib/eq.h
 Objects/setobject.o: $(srcdir)/Objects/stringlib/eq.h
+Objects/unicodeobject.o: $(srcdir)/Objects/stringlib/eq.h
 
 Objects/obmalloc.o: $(srcdir)/Objects/mimalloc/alloc.c \
 		$(srcdir)/Objects/mimalloc/alloc-aligned.c \
@@ -2434,6 +2445,7 @@ install: @FRAMEWORKINSTALLFIRST@ @INSTALLTARGETS@ @FRAMEWORKINSTALLLAST@
 		$(RUNSHARED_FOR_BUILD) $(PYTHON_FOR_BUILD) -m ensurepip \
 			$$ensurepip --root=$(DESTDIR)/ ; \
 	fi
+	$(RELOCATE_PIP_SCRIPTS)
 
 .PHONY: altinstall
 altinstall: commoninstall
@@ -2445,6 +2457,7 @@ altinstall: commoninstall
 		$(RUNSHARED_FOR_BUILD) $(PYTHON_FOR_BUILD) -m ensurepip \
 			$$ensurepip --root=$(DESTDIR)/ ; \
 	fi
+	$(RELOCATE_PIP_SCRIPTS)
 
 .PHONY: commoninstall
 commoninstall:  check-clean-src @FRAMEWORKALTINSTALLFIRST@ \
@@ -2939,6 +2952,23 @@ LIBPL_SCRIPT_HEADER= \
 		printf '%s\n' '\#!$(EXENAME)'; \
 	fi
 
+# With --enable-relocatable, give pip's scripts the header of the other scripts
+# in $(BINDIR). pip's own header is one or three lines long. Skip a script that
+# doesn't name $(BINDIR)/python$(VERSION), as it belongs to another Python.
+RELOCATE_PIP_SCRIPTS= \
+	if test "$(RELOCATABLE)" = yes && test "x$(ENSUREPIP)" != "xno"; then \
+		for name in pip3 pip$(VERSION); do \
+			script=$(DESTDIR)$(BINDIR)/$$name; \
+			case `grep -nF '$(BINDIR)/python$(VERSION)' $$script 2>/dev/null` in \
+				1:*) header=1 ;; \
+				2:*) header=1,3 ;; \
+				*) continue ;; \
+			esac; \
+			body=`sed "$${header}d" $$script` && \
+			($(BIN_SCRIPT_HEADER); printf '%s\n' "$$body") > $$script || exit 1; \
+		done; \
+	fi
+
 # bpo-21536: Misc/python-config.sh is generated in the build directory
 # from $(srcdir)Misc/python-config.sh.in.
 python-config: $(srcdir)/Misc/python-config.in Misc/python-config.sh $(srcdir)/Misc/relocatable-script-header.in
@@ -3410,6 +3440,7 @@ clean-retain-profile: pycremoval
 	-rm -f Python/frozen_modules/MANIFEST
 	-find build -type f -a ! -name '*.gc??' -exec rm -f {} ';'
 	-rm -f Include/pydtrace_probes.h
+	-rm -f Modules/_ssl_data.h
 	-rm -f profile-gen-stamp
 	-rm -rf Platforms/Apple/iOS/testbed/Python.xcframework/ios-*/bin
 	-rm -rf Platforms/Apple/iOS/testbed/Python.xcframework/ios-*/lib
@@ -3582,7 +3613,7 @@ MODULE__HMAC_DEPS=$(srcdir)/Modules/hashlib.h $(LIBHACL_HMAC_HEADERS) $(LIBHACL_
 MODULE__HMAC_LDEPS=$(LIBHACL_HMAC_LIB_@LIBHACL_LDEPS_LIBTYPE@)
 
 MODULE__SOCKET_DEPS=$(srcdir)/Modules/socketmodule.h $(srcdir)/Modules/addrinfo.h $(srcdir)/Modules/getaddrinfo.c $(srcdir)/Modules/getnameinfo.c
-MODULE__SSL_DEPS=$(srcdir)/Modules/_ssl.h $(srcdir)/Modules/_openssl_mem.h $(srcdir)/Modules/_ssl/cert.c $(srcdir)/Modules/_ssl/debughelpers.c $(srcdir)/Modules/_ssl/misc.c $(srcdir)/Modules/_ssl/distrusted_spki.h $(srcdir)/Modules/_ssl_data_111.h $(srcdir)/Modules/_ssl_data_300.h $(srcdir)/Modules/socketmodule.h
+MODULE__SSL_DEPS=$(srcdir)/Modules/_ssl.h $(srcdir)/Modules/_openssl_mem.h $(srcdir)/Modules/_ssl/cert.c $(srcdir)/Modules/_ssl/debughelpers.c $(srcdir)/Modules/_ssl/misc.c $(srcdir)/Modules/_ssl/distrusted_spki.h Modules/_ssl_data.h $(srcdir)/Modules/socketmodule.h
 MODULE__TESTCAPI_DEPS=$(srcdir)/Modules/_testcapi/parts.h $(srcdir)/Modules/_testcapi/util.h
 MODULE__TESTLIMITEDCAPI_DEPS=$(srcdir)/Modules/_testlimitedcapi/testcapi_long.h $(srcdir)/Modules/_testlimitedcapi/parts.h $(srcdir)/Modules/_testlimitedcapi/util.h
 MODULE__TESTINTERNALCAPI_DEPS=$(srcdir)/Modules/_testinternalcapi/parts.h $(srcdir)/Parser/tokenizer/source.h $(srcdir)/Parser/tokenizer/types.h $(srcdir)/Python/ceval.h $(srcdir)/Modules/_testinternalcapi/test_targets.h $(srcdir)/Modules/_testinternalcapi/test_cases.c.h

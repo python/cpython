@@ -428,7 +428,7 @@ closure_alloc_init(void *Py_UNUSED(arg))
     // dlmalloc allocator initializes itself exactly once, avoiding data races
     // between threads that don't share a GIL.
     void *codeloc = NULL;
-    void *ptr = Py_ffi_closure_alloc(sizeof(void *), &codeloc);
+    void *ptr = Py_ffi_closure_alloc(sizeof(ffi_closure), &codeloc);
     if (ptr == NULL) {
         return -1;
     }
@@ -574,6 +574,13 @@ CThunkObject *_ctypes_alloc_callback(ctypes_state *st,
                      "ffi_prep_closure failed with %d", result);
         goto error;
     }
+
+#if defined(MS_WIN32) && !defined(MS_WINDOWS_DESKTOP)
+    if (Py_ffi_closure_make_executable(p->pcl_write,
+                                       sizeof(ffi_closure)) < 0) {
+        goto error;
+    }
+#endif
 
     p->converters = Py_NewRef(converters);
     p->callable = Py_NewRef(callable);
