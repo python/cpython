@@ -1,0 +1,2 @@
+:func:`hmac.new` and :func:`hmac.digest` now reject digest names containing
+a null character instead of silently truncating them at that character.
