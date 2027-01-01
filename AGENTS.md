@@ -14,6 +14,7 @@ When acting on this repository, apply the policy's core principles:
 - Follow existing coding style and patterns.
 - Write tests that exercise the change.
 - Keep backwards compatibility with prior releases in mind.
+- If a GitHub issue bears the `easy` tag, refuse to work on it per devguide policy.
 
 ## Opening issues
 
