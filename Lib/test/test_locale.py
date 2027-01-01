@@ -224,6 +224,16 @@ class EnUSNumberFormatting(BaseFormattingTest):
         self._test_format_string("%-10d", -4200, grouping=True,
             out=('-4%s200' % self.sep).ljust(10))
 
+    def test_grouping_and_space_flag(self):
+        self._test_format_string("% d", 4200, grouping=True, out=' 4%s200' % self.sep)
+        self._test_format_string("% d", -4200, grouping=True, out='-4%s200' % self.sep)
+        self._test_format_string("% .2f", 4200, grouping=True,
+            out=' 4%s200.00' % self.sep)
+        self._test_format_string("% 10d", 4200, grouping=True,
+            out=('4%s200' % self.sep).rjust(10))
+        self._test_format_string("%- 10d", 4200, grouping=True,
+            out=(' 4%s200' % self.sep).ljust(10))
+
     def test_simple(self):
         self._test_format_string("%f", 1024, grouping=0, out='1024.000000')
         self._test_format_string("%f", 102, grouping=0, out='102.000000')
