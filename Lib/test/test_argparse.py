@@ -1272,8 +1272,8 @@ class TestStrEnumChoices(TestCase):
         subparsers.add_parser(self.Color.BLUE)
         self.assertRaisesRegex(
             argparse.ArgumentError,
-            r"invalid choice: 'reed', maybe you meant 'red'\? "
-            r"\(choose from 'red', 'blue'\)",
+            re.escape("invalid choice: 'reed', maybe you meant 'red'? "
+            "(choose from 'red', 'blue')"),
             parser.parse_args,
             ['reed'],
         )
@@ -2693,7 +2693,7 @@ class TestArgumentAndSubparserSuggestions(TestCase):
 
     def test_suggestions_choices_str_subclass(self):
         class CustomStr(enum.StrEnum):
-            BAR = 'bar'
+            BAR = enum.auto()
             BAZ = 'baz'
 
         parser = ErrorRaisingArgumentParser()
