@@ -1,0 +1,4 @@
+.. cve: CVE-2026-116566
+
+Reject null characters in the netloc of URLs parsed by :mod:`urllib.parse`,
+raising :exc:`ValueError`.

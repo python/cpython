@@ -387,7 +387,7 @@ class urlopen_HttpTests(unittest.TestCase, FakeHTTPMixin):
 
     @unittest.skipUnless(ssl, "ssl module required")
     def test_url_host_with_control_char_rejected(self):
-        for char_no in list(range(0, 0x21)) + [0x7f]:
+        for char_no in list(range(1, 0x21)) + [0x7f]:
             char = chr(char_no)
             schemeless_url = f"//localhost{char}/test/"
             self.fakehttp(b"HTTP/1.1 200 OK\r\n\r\nHello.")
@@ -401,6 +401,10 @@ class urlopen_HttpTests(unittest.TestCase, FakeHTTPMixin):
                     urllib.request.urlopen(f"https:{schemeless_url}")
             finally:
                 self.unfakehttp()
+
+    def test_url_host_with_nul_rejected(self):
+        with self.assertRaisesRegex(ValueError, "null character"):
+            urllib.request.urlopen("http://localhost\x00/test/")
 
     @unittest.skipUnless(ssl, "ssl module required")
     def test_url_host_with_newline_header_injection_rejected(self):
