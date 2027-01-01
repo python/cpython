@@ -1,0 +1,2 @@
+Fix :kbd:`Alt+Enter` inserts newline instead of accepting current block on
+Windows in the new :term:`REPL` (:mod:`!_pyrepl`).
