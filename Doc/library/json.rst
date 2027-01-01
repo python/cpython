@@ -118,6 +118,8 @@ Extending :class:`JSONEncoder`::
     ...
     >>> json.dumps(2 + 1j, cls=ComplexEncoder)
     '[2.0, 1.0]'
+    >>> json.dumps(2 + 1j, cls=ComplexEncoder, default=str)
+    '"(2+1j)"'
     >>> ComplexEncoder().encode(2 + 1j)
     '[2.0, 1.0]'
     >>> list(ComplexEncoder().iterencode(2 + 1j))
@@ -234,6 +236,8 @@ Basic Usage
       It should return a JSON encodable version of the object
       or raise a :exc:`TypeError`.
       If ``None`` (the default), :exc:`!TypeError` is raised.
+      If both *cls* and *default* are given, *default* takes precedence
+      over the :meth:`~JSONEncoder.default` method of the *cls* encoder.
    :type default: :term:`callable` | None
 
    :param bool sort_keys:
