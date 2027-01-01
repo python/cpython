@@ -137,18 +137,18 @@ A :class:`POP3` instance has the following methods:
    .. versionadded:: 3.4
 
 
-.. method:: POP3.user(username)
+.. method:: POP3.user(user)
 
    Send user command, response should indicate that a password is required.
 
 
-.. method:: POP3.pass_(password)
+.. method:: POP3.pass_(pswd)
 
    Send password, response includes message count and mailbox size. Note: the
    mailbox on the server is locked until :meth:`~POP3.quit` is called.
 
 
-.. method:: POP3.apop(user, secret)
+.. method:: POP3.apop(user, password)
 
    Use the more secure APOP authentication to log into the POP3 server.
 
