@@ -2914,11 +2914,17 @@ def _refold_with_ew(parse_tree, lines, maxlen, encoding, *, policy):
     wrap_as_ew_blocked = 0
     want_encoding = False  # This is set to True if we need to encode this part
     end_ew_not_allowed = Terminal('', 'wrap_as_ew_blocked')
+    end_ew_combine = Terminal('', 'end_ew_combine')
     parts = list(parse_tree)
     while parts:
         part = parts.pop(0)
         if part is end_ew_not_allowed:
             wrap_as_ew_blocked -= 1
+            continue
+        if part is end_ew_combine:
+            # Text after this point (such as an address) must not be merged
+            # into an encoded word that came before it.
+            last_ew = None
             continue
         if part.token_type == 'mime-parameters':
             # Mime parameter folding (using RFC2231) is extra special.
@@ -2971,7 +2977,10 @@ def _refold_with_ew(parse_tree, lines, maxlen, encoding, *, policy):
                 # to unpacking the subparts and wrapping them.
             if not hasattr(part, 'encode'):
                 # It's not a Terminal, do each piece individually.
-                parts = list(part) + parts
+                newparts = list(part)
+                if not part.ew_combine_allowed:
+                    newparts.append(end_ew_combine)
+                parts = newparts + parts
                 want_encoding = False
                 continue
             elif part.as_ew_allowed:
@@ -3032,6 +3041,8 @@ def _refold_with_ew(parse_tree, lines, maxlen, encoding, *, policy):
                      for p in newparts] +
                     [ValueTerminal('"', 'ptext')])
                 _refold_without_ew(newparts, lines, maxlen, encoding, policy=policy)
+                last_ew = None
+                last_word_is_ew = False
                 continue
             if part.token_type == 'comment':
                 newparts = (
@@ -3043,6 +3054,8 @@ def _refold_with_ew(parse_tree, lines, maxlen, encoding, *, policy):
             if not part.as_ew_allowed:
                 wrap_as_ew_blocked += 1
                 newparts.append(end_ew_not_allowed)
+            if not part.ew_combine_allowed:
+                newparts.append(end_ew_combine)
             parts = newparts + parts
             continue
         if part.as_ew_allowed and not wrap_as_ew_blocked:
