@@ -1336,6 +1336,11 @@ write::
    :class:`threading.local` will *not* survive across different callbacks, even when
    those calls are made from the same C thread.
 
+If a callback function raises an exception
+or its result cannot be converted to the result type,
+the exception is reported using :func:`sys.unraisablehook`,
+and zero (or a null pointer, or a zeroed structure) is returned to the C code.
+
 Callback functions can return structures and unions by value, in addition to
 the simple types:
 
