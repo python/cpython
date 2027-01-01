@@ -615,11 +615,12 @@ class FaultHandlerTests(unittest.TestCase):
         else:
             lineno = 10
         # When the traceback is dumped, the waiter thread may be in the
-        # `self.running.set()` call or in `self.stop.wait()`.
+        # `self.running.set()` call or in `self.stop.wait()`.  There are no
+        # threading.py frames above run() if Event is implemented in C.
         regex = fr"""
             ^{THREAD_HEADER}
             (?:  File ".*threading.py", line [0-9]+ in [_a-z]+
-            ){{1,3}}  File "<string>", line (?:22|23) in run
+            ){{0,3}}  File "<string>", line (?:22|23) in run
               File ".*threading.py", line [0-9]+ in _bootstrap_inner
               File ".*threading.py", line [0-9]+ in _bootstrap
 

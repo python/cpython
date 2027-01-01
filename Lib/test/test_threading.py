@@ -2356,8 +2356,25 @@ class CRLockTests(lock_tests.RLockTests):
             CustomRLock(1, b=2)
         self.assertEqual(warnings_log, [])
 
-class EventTests(lock_tests.EventTests):
+class PyEventTests(lock_tests.EventTests):
+    eventtype = staticmethod(threading._PyEvent)
+
+@unittest.skipIf(threading._EventBase is None, 'need _thread._EventBase')
+class CEventTests(lock_tests.EventTests):
     eventtype = staticmethod(threading.Event)
+
+    def test_subclass(self):
+        class MyEvent(threading.Event):
+            def __init__(self, name):
+                super().__init__()
+                self.name = name
+
+        evt = MyEvent('spam')
+        self.assertEqual(evt.name, 'spam')
+        self.assertFalse(evt.is_set())
+        evt.set()
+        self.assertTrue(evt.wait(timeout=0))
+        self.assertRegex(repr(evt), r"MyEvent at .*: set>")
 
 class ConditionAsRLockTests(lock_tests.RLockTests):
     # Condition uses an RLock by default and exports its API.

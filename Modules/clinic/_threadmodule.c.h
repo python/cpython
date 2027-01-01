@@ -711,6 +711,158 @@ _thread_RLock__at_fork_reinit(PyObject *self, PyObject *Py_UNUSED(ignored))
 
 #endif /* defined(HAVE_FORK) */
 
+PyDoc_STRVAR(_thread__EventBase_is_set__doc__,
+"is_set($self, /)\n"
+"--\n"
+"\n"
+"Return true if and only if the internal flag is true.");
+
+#define _THREAD__EVENTBASE_IS_SET_METHODDEF    \
+    {"is_set", (PyCFunction)_thread__EventBase_is_set, METH_NOARGS, _thread__EventBase_is_set__doc__},
+
+static PyObject *
+_thread__EventBase_is_set_impl(eventobject *self);
+
+static PyObject *
+_thread__EventBase_is_set(PyObject *self, PyObject *Py_UNUSED(ignored))
+{
+    return _thread__EventBase_is_set_impl((eventobject *)self);
+}
+
+PyDoc_STRVAR(_thread__EventBase_set__doc__,
+"set($self, /)\n"
+"--\n"
+"\n"
+"Set the internal flag to true.\n"
+"\n"
+"All threads waiting for it to become true are awakened. Threads\n"
+"that call wait() once the flag is true will not block at all.");
+
+#define _THREAD__EVENTBASE_SET_METHODDEF    \
+    {"set", (PyCFunction)_thread__EventBase_set, METH_NOARGS, _thread__EventBase_set__doc__},
+
+static PyObject *
+_thread__EventBase_set_impl(eventobject *self);
+
+static PyObject *
+_thread__EventBase_set(PyObject *self, PyObject *Py_UNUSED(ignored))
+{
+    return _thread__EventBase_set_impl((eventobject *)self);
+}
+
+PyDoc_STRVAR(_thread__EventBase_clear__doc__,
+"clear($self, /)\n"
+"--\n"
+"\n"
+"Reset the internal flag to false.\n"
+"\n"
+"Subsequently, threads calling wait() will block until set() is\n"
+"called to set the internal flag to true again.");
+
+#define _THREAD__EVENTBASE_CLEAR_METHODDEF    \
+    {"clear", (PyCFunction)_thread__EventBase_clear, METH_NOARGS, _thread__EventBase_clear__doc__},
+
+static PyObject *
+_thread__EventBase_clear_impl(eventobject *self);
+
+static PyObject *
+_thread__EventBase_clear(PyObject *self, PyObject *Py_UNUSED(ignored))
+{
+    return _thread__EventBase_clear_impl((eventobject *)self);
+}
+
+PyDoc_STRVAR(_thread__EventBase_wait__doc__,
+"wait($self, /, timeout=None)\n"
+"--\n"
+"\n"
+"Block until the internal flag is true.\n"
+"\n"
+"If the internal flag is true on entry, return immediately.\n"
+"Otherwise, block until another thread calls set() to set the flag\n"
+"to true, or until the optional timeout occurs.\n"
+"\n"
+"When the timeout argument is present and not None, it should be a\n"
+"floating-point number specifying a timeout for the operation in\n"
+"seconds (or fractions thereof).\n"
+"\n"
+"This method returns the internal flag on exit, so it will always\n"
+"return ``True`` except if a timeout is given and the operation\n"
+"times out, when it will return ``False``.");
+
+#define _THREAD__EVENTBASE_WAIT_METHODDEF    \
+    {"wait", _PyCFunction_CAST(_thread__EventBase_wait), METH_FASTCALL|METH_KEYWORDS, _thread__EventBase_wait__doc__},
+
+static PyObject *
+_thread__EventBase_wait_impl(eventobject *self, PyObject *timeout_obj);
+
+static PyObject *
+_thread__EventBase_wait(PyObject *self, PyObject *const *args, Py_ssize_t nargs, PyObject *kwnames)
+{
+    PyObject *return_value = NULL;
+    #if defined(Py_BUILD_CORE) && !defined(Py_BUILD_CORE_MODULE)
+
+    #define NUM_KEYWORDS 1
+    static struct {
+        PyGC_Head _this_is_not_used;
+        PyObject_VAR_HEAD
+        Py_hash_t ob_hash;
+        PyObject *ob_item[NUM_KEYWORDS];
+    } _kwtuple = {
+        .ob_base = PyVarObject_HEAD_INIT(&PyTuple_Type, NUM_KEYWORDS)
+        .ob_hash = -1,
+        .ob_item = { &_Py_ID(timeout), },
+    };
+    #undef NUM_KEYWORDS
+    #define KWTUPLE (&_kwtuple.ob_base.ob_base)
+
+    #else  // !Py_BUILD_CORE
+    #  define KWTUPLE NULL
+    #endif  // !Py_BUILD_CORE
+
+    static const char * const _keywords[] = {"timeout", NULL};
+    static _PyArg_Parser _parser = {
+        .keywords = _keywords,
+        .fname = "wait",
+        .kwtuple = KWTUPLE,
+    };
+    #undef KWTUPLE
+    PyObject *argsbuf[1];
+    Py_ssize_t noptargs = nargs + (kwnames ? PyTuple_GET_SIZE(kwnames) : 0) - 0;
+    PyObject *timeout_obj = Py_None;
+
+    args = _PyArg_UnpackKeywords(args, nargs, NULL, kwnames, &_parser,
+            /*minpos*/ 0, /*maxpos*/ 1, /*minkw*/ 0, /*varpos*/ 0, argsbuf);
+    if (!args) {
+        goto exit;
+    }
+    if (!noptargs) {
+        goto skip_optional_pos;
+    }
+    timeout_obj = args[0];
+skip_optional_pos:
+    return_value = _thread__EventBase_wait_impl((eventobject *)self, timeout_obj);
+
+exit:
+    return return_value;
+}
+
+PyDoc_STRVAR(_thread__EventBase__at_fork_reinit__doc__,
+"_at_fork_reinit($self, /)\n"
+"--\n"
+"\n");
+
+#define _THREAD__EVENTBASE__AT_FORK_REINIT_METHODDEF    \
+    {"_at_fork_reinit", (PyCFunction)_thread__EventBase__at_fork_reinit, METH_NOARGS, _thread__EventBase__at_fork_reinit__doc__},
+
+static PyObject *
+_thread__EventBase__at_fork_reinit_impl(eventobject *self);
+
+static PyObject *
+_thread__EventBase__at_fork_reinit(PyObject *self, PyObject *Py_UNUSED(ignored))
+{
+    return _thread__EventBase__at_fork_reinit_impl((eventobject *)self);
+}
+
 PyDoc_STRVAR(_thread_daemon_threads_allowed__doc__,
 "daemon_threads_allowed($module, /)\n"
 "--\n"
@@ -1263,4 +1415,4 @@ exit:
 #endif /* !defined(_THREAD_SET_NAME_METHODDEF) */
 #define _THREAD__THREADHANDLE_IDENT_GETSETDEF {"ident", (getter)_thread__ThreadHandle_ident_get, (setter)NULL, NULL},
 
-/*[clinic end generated code: output=760b0251ceee4ff5 input=a9049054013a1b77]*/
+/*[clinic end generated code: output=6daaa86b92a0317d input=a9049054013a1b77]*/

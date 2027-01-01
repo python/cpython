@@ -566,8 +566,6 @@ class EventTests(BaseTestCase):
         evt = self.eventtype()
         self.assertRaises(ValueError, evt.wait, float('nan'))
 
-    # Use private attributes (event._cond._waiters)
-    @support.cpython_only
     def test_set_and_clear(self):
         # gh-57711: check that wait() returns true even when the event is
         # cleared before the waiting thread is woken up.
@@ -580,9 +578,13 @@ class EventTests(BaseTestCase):
         with Bunch(f, N):
             # Wait until all threads are registered as waiters in
             # event.wait().
-            for _ in support.sleeping_retry(support.SHORT_TIMEOUT):
-                if len(event._cond._waiters) >= N:
-                    break
+            if hasattr(event, '_cond'):
+                # Use private attributes of the Python implementation.
+                for _ in support.sleeping_retry(support.SHORT_TIMEOUT):
+                    if len(event._cond._waiters) >= N:
+                        break
+            else:
+                wait_threads_blocked(N)
 
             # Threads unblocked
             event.set()
@@ -592,19 +594,26 @@ class EventTests(BaseTestCase):
 
     @requires_fork
     def test_at_fork_reinit(self):
-        # ensure that condition is still using a Lock after reset
         evt = self.eventtype()
-        with evt._cond:
-            self.assertFalse(evt._cond.acquire(False))
+        if hasattr(evt, '_cond'):
+            # ensure that condition is still using a Lock after reset
+            with evt._cond:
+                self.assertFalse(evt._cond.acquire(False))
+            evt._at_fork_reinit()
+            with evt._cond:
+                self.assertFalse(evt._cond.acquire(False))
+        # the flag is kept
+        self.assertFalse(evt.is_set())
+        evt.set()
         evt._at_fork_reinit()
-        with evt._cond:
-            self.assertFalse(evt._cond.acquire(False))
+        self.assertTrue(evt.is_set())
+        self.assertTrue(evt.wait(0))
 
     def test_repr(self):
         evt = self.eventtype()
-        self.assertRegex(repr(evt), r"<\w+\.Event at .*: unset>")
+        self.assertRegex(repr(evt), r"<\w+\.\w*Event at .*: unset>")
         evt.set()
-        self.assertRegex(repr(evt), r"<\w+\.Event at .*: set>")
+        self.assertRegex(repr(evt), r"<\w+\.\w*Event at .*: set>")
 
 
 class ConditionTests(BaseTestCase):

@@ -1,0 +1,5 @@
+The core of :class:`threading.Event` is now implemented in C.  In the
+:term:`free-threaded build`, a true result from
+:meth:`~threading.Event.is_set` is now ordered after the
+:meth:`~threading.Event.set` call that it observed.  Creating, setting,
+clearing and waiting on events is also faster.
