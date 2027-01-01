@@ -1,0 +1,4 @@
+Fix a new :exc:`MemoryError` sometimes starting with
+:attr:`~BaseException.__suppress_context__` already true after an earlier
+:exc:`!MemoryError` was raised ``from None``, so that its exception context
+was not shown in tracebacks.
