@@ -916,6 +916,33 @@ class TestRetrievingSourceCode(GetSourceBase):
         # Check filename override
         self.assertEqual(inspect.getmodule(None, modfile), mod)
 
+    def test_getmodule_prunes_caches(self):
+        # Simulate modules that have been removed from sys.modules.
+        last = 4 * len(sys.modules)
+        files = {f"removed_{i}": f"removed_{i}.py" for i in range(last + 1)}
+        paths = {path: name for name, path in files.items()}
+        files[mod.__name__] = mod.__file__
+        paths[modfile] = mod.__name__
+        with (unittest.mock.patch.object(inspect, "_filesbymodname", files),
+              unittest.mock.patch.object(inspect, "modulesbyfile", paths),
+              unittest.mock.patch.object(inspect, "_pending_paths", []),
+              unittest.mock.patch.object(inspect, "_pending_names", [])):
+            self.assertIsNone(inspect.getmodule(None, "missing_module.py"))
+            self.assertNotIn(f"removed_{last}", files)
+            self.assertNotIn(f"removed_{last}.py", paths)
+            self.assertTrue(inspect._pending_paths)
+            self.assertTrue(inspect._pending_names)
+            for _ in range(len(files)):
+                if not (inspect._pending_paths or inspect._pending_names):
+                    break
+                self.assertIsNone(inspect.getmodule(None, "missing_module.py"))
+            self.assertFalse(inspect._pending_paths)
+            self.assertFalse(inspect._pending_names)
+            self.assertFalse(any(name.startswith("removed_") for name in files))
+            self.assertFalse(any(path.startswith("removed_") for path in paths))
+            self.assertEqual(files[mod.__name__], mod.__file__)
+            self.assertIs(inspect.getmodule(None, modfile), mod)
+
     def test_getmodule_file_not_found(self):
         # See bpo-45406
         def _getabsfile(obj, _filename):
