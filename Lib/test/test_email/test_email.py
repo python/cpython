@@ -2425,6 +2425,33 @@ Re: =?mac-iceland?q?r=8Aksm=9Arg=8Cs?= baz foo bar =?mac-iceland?q?r=8Aksm?=
                               (b' rg ', None), (b'\xe5', 'iso-8859-1'),
                               (b' sbord', None)])
 
+    def test_rfc2047_whitespace_between_encoded_words(self):
+        # Whitespace between two encoded words is dropped, judged by the
+        # words' original neighbours, even if a neighbour is itself an
+        # encoded word that decodes to whitespace.
+        eq = self.assertEqual
+        eq(decode_header('=?utf-8?q?a?= =?utf-8?q? ?==?utf-8?q?b?= '
+                         '=?utf-8?q?c?='),
+           [(b'a bc', 'utf-8')])
+        eq(decode_header('=?utf-8?q?a?= =?utf-8?q? ?= =?utf-8?q?b?='),
+           [(b'a b', 'utf-8')])
+        eq(decode_header('x =?utf-8?q?a?= =?iso-8859-1?q?b?=  '
+                         '=?utf-8?q?c?= y'),
+           [(b'x ', None), (b'a', 'utf-8'), (b'b', 'iso-8859-1'),
+            (b'c', 'utf-8'), (b' y', None)])
+
+    def test_rfc2047_many_encoded_words(self):
+        # gh-136063: decoding used to take quadratic time in the number
+        # of encoded words.
+        n = 100_000
+        s = ' '.join(['=?utf-8?q?ab?='] * n)
+        self.assertEqual(decode_header(s), [(b'ab' * n, 'utf-8')])
+        s = ' '.join(['=?utf-8?q?ab?=', 'x'] * n)
+        dh = decode_header(s)
+        self.assertEqual(len(dh), 2 * n)
+        self.assertEqual(dh[:3], [(b'ab', 'utf-8'), (b' x ', None),
+                                  (b'ab', 'utf-8')])
+
     def test_rfc2047_B_bad_padding(self):
         s = '=?iso-8859-1?B?%s?='
         data = [                                # only test complete bytes

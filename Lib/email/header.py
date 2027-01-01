@@ -87,29 +87,34 @@ def decode_header(header):
     # (encoded_string, encoding, charset).  For unencoded strings, the last
     # two parts will be None.
     words = []
+    # Whether the word that originally preceded words[-1] was encoded.
+    # Whitespace between two encoded words is dropped (see below); the
+    # check must use the original neighbours, not those left after a drop.
+    prev_encoded = False
     for line in header.splitlines():
-        parts = ecre.split(line)
-        first = True
-        while parts:
-            unencoded = parts.pop(0)
-            if first:
-                unencoded = unencoded.lstrip()
-                first = False
+        # ecre has three groups, so split() returns an unencoded chunk
+        # followed by zero or more (charset, encoding, encoded, unencoded)
+        # groups.  Iterate rather than popping from the front of the list,
+        # which is quadratic in the number of encoded words.
+        parts = iter(ecre.split(line))
+        unencoded = next(parts).lstrip()
+        while True:
             if unencoded:
+                prev_encoded = bool(words) and bool(words[-1][1])
                 words.append((unencoded, None, None))
-            if parts:
-                charset = parts.pop(0).lower()
-                encoding = parts.pop(0).lower()
-                encoded = parts.pop(0)
-                words.append((encoded, encoding, charset))
-    # Now loop over words and remove words that consist of whitespace
-    # between two encoded strings.
-    droplist = []
-    for n, w in enumerate(words):
-        if n>1 and w[1] and words[n-2][1] and words[n-1][0].isspace():
-            droplist.append(n-1)
-    for d in reversed(droplist):
-        del words[d]
+            charset = next(parts, None)
+            if charset is None:
+                break
+            encoding = next(parts).lower()
+            encoded = next(parts)
+            last_encoded = bool(words) and bool(words[-1][1])
+            # Remove a word that consists of whitespace between two
+            # encoded strings.
+            if prev_encoded and words[-1][0].isspace():
+                words.pop()
+            prev_encoded = last_encoded
+            words.append((encoded, encoding, charset.lower()))
+            unencoded = next(parts)
 
     # The next step is to decode each encoded word by applying the reverse
     # base64 or quopri transformation.  decoded_words is now a list of the
@@ -135,25 +140,32 @@ def decode_header(header):
         else:
             raise AssertionError('Unexpected encoding: ' + encoding)
     # Now convert all words to bytes and collapse consecutive runs of
-    # similarly encoded words.
+    # similarly encoded words.  Collect each run in a list and join once,
+    # since repeated bytes concatenation is quadratic.
     collapsed = []
-    last_word = last_charset = None
+    run = None
+    last_charset = None
     for word, charset in decoded_words:
         if isinstance(word, str):
             word = bytes(word, 'raw-unicode-escape')
-        if last_word is None:
-            last_word = word
+        if run is None:
+            run = [word]
             last_charset = charset
         elif charset != last_charset:
-            collapsed.append((last_word, last_charset))
-            last_word = word
+            collapsed.append((_join_run(run, last_charset), last_charset))
+            run = [word]
             last_charset = charset
-        elif last_charset is None:
-            last_word += BSPACE + word
         else:
-            last_word += word
-    collapsed.append((last_word, last_charset))
+            run.append(word)
+    collapsed.append((_join_run(run, last_charset) if run else None,
+                      last_charset))
     return collapsed
+
+
+def _join_run(run, charset):
+    if len(run) == 1:
+        return run[0]
+    return (BSPACE if charset is None else b'').join(run)
 
 
 def make_header(decoded_seq, maxlinelen=None, header_name=None,
