@@ -5231,7 +5231,11 @@
             int matches = PyErr_GivenExceptionMatches(exc_value, PyExc_StopIteration);
             _PyFrame_StackPointerInvalidate(frame);
             if (matches) {
-                value = PyStackRef_FromPyObjectNew(((PyStopIterationObject *)exc_value)->value);
+                assert(stack_pointer == _PyFrame_GetStackPointer(frame));
+                _PyFrame_StackPointerValidate(frame);
+                PyObject *val = _PyGen_GetStopIterationValue(exc_value);
+                _PyFrame_StackPointerInvalidate(frame);
+                value = PyStackRef_FromPyObjectSteal(val);
                 assert(stack_pointer == _PyFrame_GetStackPointer(frame));
                 _PyFrame_StackPointerValidate(frame);
                 _PyStackRef tmp = sub_iter;

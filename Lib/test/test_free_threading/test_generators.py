@@ -231,3 +231,139 @@ class TestFTGenerators(unittest.TestCase):
 
         threading_helper.run_concurrently([runner, reader])
         self.assertEqual(len(frames), 1)
+
+    def test_stopiteration_value_yield_from_race(self):
+        exc = StopIteration((0, object()))
+
+        class RaiseSharedStop:
+            def __iter__(self):
+                return self
+
+            def __next__(self):
+                raise exc
+
+        def gen():
+            res = yield from RaiseSharedStop()
+            yield res
+
+        def check_value(val):
+            self.assertTrue(
+                val is None or (isinstance(val, tuple) and len(val) == 2),
+                val,
+            )
+
+        for use_init in (False, True):
+            with self.subTest(use_init=use_init):
+                done = threading.Event()
+                # Use one writer for __init__ because BaseException_init
+                # updates BaseException.args without a critical section.
+                n_writers = 1 if use_init else 2
+                barrier = Barrier(2 + n_writers)
+
+                def reader():
+                    barrier.wait()
+                    while not done.is_set():
+                        g = gen()
+                        check_value(next(g))
+
+                def writer():
+                    barrier.wait()
+                    try:
+                        for i in range(2000):
+                            if use_init:
+                                exc.__init__((i, object()))
+                            elif i % 3 == 0:
+                                del exc.value
+                            else:
+                                exc.value = (i, object())
+                    finally:
+                        done.set()
+
+                funcs = [reader, reader] + [writer] * n_writers
+                threading_helper.run_concurrently(funcs)
+
+    def test_stopiteration_value_throw_race(self):
+        exc = StopIteration((0, object()))
+
+        class ThrowSharedStop:
+            def __iter__(self):
+                return self
+
+            def __next__(self):
+                return 1
+
+            def throw(self, *args):
+                raise exc
+
+        def gen():
+            res = yield from ThrowSharedStop()
+            yield res
+
+        def check_value(val):
+            self.assertTrue(
+                val is None or (isinstance(val, tuple) and len(val) == 2),
+                val,
+            )
+
+        for use_init in (False, True):
+            with self.subTest(use_init=use_init):
+                done = threading.Event()
+                n_writers = 1 if use_init else 2
+                barrier = Barrier(2 + n_writers)
+
+                def reader():
+                    barrier.wait()
+                    while not done.is_set():
+                        g = gen()
+                        next(g)
+                        check_value(g.throw(ValueError))
+
+                def writer():
+                    barrier.wait()
+                    try:
+                        for i in range(2000):
+                            if use_init:
+                                exc.__init__((i, object()))
+                            elif i % 3 == 0:
+                                del exc.value
+                            else:
+                                exc.value = (i, object())
+                    finally:
+                        done.set()
+
+                funcs = [reader, reader] + [writer] * n_writers
+                threading_helper.run_concurrently(funcs)
+
+    def test_stopiteration_uninitialized_value(self):
+        exc = StopIteration.__new__(StopIteration)
+
+        class RaiseUninitializedStop:
+            def __iter__(self):
+                return self
+
+            def __next__(self):
+                raise exc
+
+        class ThrowUninitializedStop:
+            def __iter__(self):
+                return self
+
+            def __next__(self):
+                return 1
+
+            def throw(self, *args):
+                raise exc
+
+        def yf_gen():
+            res = yield from RaiseUninitializedStop()
+            yield res
+
+        def throw_gen():
+            res = yield from ThrowUninitializedStop()
+            yield res
+
+        self.assertIsNone(next(yf_gen()))
+
+        g = throw_gen()
+        self.assertEqual(next(g), 1)
+        self.assertIsNone(g.throw(ValueError))

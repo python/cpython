@@ -1,0 +1,3 @@
+Fix a data race on ``StopIteration.value`` in free-threaded builds when a
+shared ``StopIteration`` instance is mutated concurrently with ``yield from``
+or ``generator.throw()``, and handle ``NULL`` ``value`` safely.

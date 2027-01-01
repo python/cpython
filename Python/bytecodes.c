@@ -1727,7 +1727,8 @@ dummy_func(
             assert(exc_value && PyExceptionInstance_Check(exc_value));
             int matches = PyErr_GivenExceptionMatches(exc_value, PyExc_StopIteration);
             if (matches) {
-                value = PyStackRef_FromPyObjectNew(((PyStopIterationObject *)exc_value)->value);
+                PyObject *val = _PyGen_GetStopIterationValue(exc_value);
+                value = PyStackRef_FromPyObjectSteal(val);
                 DECREF_INPUTS();
                 null_out = null_in;
                 none = PyStackRef_None;

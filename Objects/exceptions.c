@@ -739,12 +739,18 @@ StopIteration_init(PyObject *op, PyObject *args, PyObject *kwds)
     if (BaseException_init(op, args, kwds) == -1)
         return -1;
     PyStopIterationObject *self = PyStopIterationObject_CAST(op);
-    Py_CLEAR(self->value);
     if (size > 0)
         value = PyTuple_GET_ITEM(args, 0);
     else
         value = Py_None;
-    self->value = Py_NewRef(value);
+    PyObject *old_value;
+    Py_BEGIN_CRITICAL_SECTION(self);
+    old_value = self->value;
+    // Match PyMember_SetOne: PyMember_GetOne and _LOAD_ATTR_SLOT read
+    // _Py_T_OBJECT lock-free via FT_ATOMIC_LOAD_PTR.
+    FT_ATOMIC_STORE_PTR_RELEASE(self->value, Py_NewRef(value));
+    Py_END_CRITICAL_SECTION();
+    Py_XDECREF(old_value);
     return 0;
 }
 
