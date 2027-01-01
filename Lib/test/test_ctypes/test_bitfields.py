@@ -1,3 +1,4 @@
+import itertools
 import os
 import sys
 from typing import Annotated
@@ -7,7 +8,7 @@ from ctypes import (CDLL, Structure, sizeof, POINTER, byref, alignment,
                     c_byte, c_ubyte, c_char, c_char_p, c_void_p, c_wchar,
                     c_uint8, c_uint16, c_uint32, c_uint64,
                     c_short, c_ushort, c_int, c_uint, c_long, c_ulong,
-                    c_longlong, c_ulonglong,
+                    c_longlong, c_ulonglong, c_bool,
                     Union)
 from ctypes.util import struct, CFieldInfo
 from test import support
@@ -547,6 +548,25 @@ class BitFieldTest(unittest.TestCase, StructCheckMixin):
         self.assertEqual(x.a, 10)
         x.a = 0xFEDCBA9876543211
         self.assertEqual(x.a, 0xFEDCBA9876543211)
+
+    def test_bool(self):
+        # gh-90914: Setting one field changed the others.
+        class X(Structure):
+            _fields_ = [("a", c_bool, 1), ("b", c_bool, 1), ("c", c_bool, 1)]
+        class Y(Structure):
+            _fields_ = [("a", c_uint8, 1), ("b", c_uint8, 1), ("c", c_uint8, 1)]
+        self.check_struct(X)
+        for values in itertools.product([False, True], repeat=3):
+            with self.subTest(values=values):
+                x = X(*values)
+                self.assertEqual(bytes(x), bytes(Y(*values)))
+                self.assertEqual((x.a, x.b, x.c), values)
+                self.assertIs(type(x.b), bool)
+        x = X(a=True, c=True)
+        x.b = 256
+        self.assertEqual((x.a, x.b, x.c), (True, True, True))
+        x.b = []
+        self.assertEqual((x.a, x.b, x.c), (True, False, True))
 
     def test_uint32_swap_little_endian(self):
         # Issue #23319

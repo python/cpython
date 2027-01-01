@@ -1,0 +1,2 @@
+Fix :class:`ctypes.c_bool` bit fields.
+Setting one field also changed other bit fields in the same byte.
