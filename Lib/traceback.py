@@ -1993,17 +1993,26 @@ def _compute_suggestion_error(exc_value, tb, wrong_name):
     try:
         import _suggestions
     except ImportError:
-        candidates = d
+        suggestion = _generate_suggestions(d, wrong_name)
     else:
         suggestion = _suggestions._generate_suggestions(d, wrong_name)
-        if suggestion:
-            return suggestion
-        # Don't repeat the search in pure Python.
-        candidates = []
+    if suggestion:
+        return suggestion
 
-    # Compute closest match
+    # If no direct attribute match found, check for nested attributes
+    if (isinstance(exc_value, AttributeError)
+            and len(d) <= _MAX_CANDIDATE_ITEMS
+            and len(wrong_name) <= _MAX_STRING_SIZE):
+        with suppress(Exception):
+            return _check_for_nested_attribute(exc_value.obj, wrong_name, d)
 
-    if len(d) > _MAX_CANDIDATE_ITEMS:
+    return None
+
+
+def _generate_suggestions(candidates, wrong_name):
+    # A Python implementation of Python/suggestions.c:_Py_CalculateSuggestions.
+
+    if len(candidates) > _MAX_CANDIDATE_ITEMS:
         return None
     wrong_name_len = len(wrong_name)
     if wrong_name_len > _MAX_STRING_SIZE:
@@ -2024,14 +2033,6 @@ def _compute_suggestion_error(exc_value, tb, wrong_name):
         if not suggestion or current_distance < best_distance:
             suggestion = possible_name
             best_distance = current_distance
-
-    # If no direct attribute match found, check for nested attributes
-    if not suggestion and isinstance(exc_value, AttributeError):
-        with suppress(Exception):
-            nested_suggestion = _check_for_nested_attribute(exc_value.obj, wrong_name, d)
-            if nested_suggestion:
-                return nested_suggestion
-
     return suggestion
 
 
