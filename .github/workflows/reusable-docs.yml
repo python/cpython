@@ -22,7 +22,7 @@ jobs:
       with:
         persist-credentials: false
     - name: 'Set up Python'
-      uses: actions/setup-python@v7.0.0
+      uses: actions/setup-python@v7.1.0
       with:
         python-version: '3'
         cache: 'pip'
@@ -34,7 +34,7 @@ jobs:
     - name: 'Build HTML documentation'
       run: make -C Doc/ SPHINXOPTS="-q" SPHINXERRORHANDLING="-W --keep-going" html
     - name: 'Upload'
-      uses: actions/upload-artifact@v7.0.1
+      uses: actions/upload-artifact@v7.0.2
       with:
         name: doc-html
         path: Doc/build/html
@@ -47,7 +47,7 @@ jobs:
     steps:
     - uses: actions/checkout@v7.0.1
     - name: 'Set up Python'
-      uses: actions/setup-python@v7.0.0
+      uses: actions/setup-python@v7.1.0
       with:
         python-version: '3.11'  # known to work with Sphinx 4.2
         cache: 'pip'
