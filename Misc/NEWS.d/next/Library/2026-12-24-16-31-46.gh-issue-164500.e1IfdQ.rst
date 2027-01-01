@@ -1,0 +1,3 @@
+Fix the error message of :func:`shutil.rmtree` when it is called on a symbolic
+link on platforms that use the file descriptor based implementation. Since
+Python 3.12.4 and 3.13.0 it was shown as ``[Errno None] None``.
