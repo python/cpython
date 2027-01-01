@@ -4446,6 +4446,31 @@ class CodecCacheTest(unittest.TestCase):
 
         self.assertLessEqual(len(encodings._cache), encodings._MAXCACHE)
 
+    @support.cpython_only
+    def test_search_cache_bounded(self):
+        # The codec registry keeps the 500 most recently added names.
+        searched = []
+
+        def search_function(encoding):
+            searched.append(encoding)
+            return (1, 2, 3, 4)
+
+        codecs.register(search_function)
+        self.addCleanup(codecs.unregister, search_function)
+
+        names = [f'test.cache{i}' for i in range(501)]
+        for name in names:
+            codecs.lookup(name)
+        self.assertEqual(searched, names)
+        # An interned name could outlive its cache entry.
+        self.assertFalse(sys._is_interned(searched[0]))
+
+        # Only the oldest name was evicted, so only it is searched for again.
+        searched.clear()
+        for name in reversed(names):
+            codecs.lookup(name)
+        self.assertEqual(searched, names[:1])
+
 
 if __name__ == "__main__":
     unittest.main()
