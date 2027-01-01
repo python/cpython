@@ -64,7 +64,7 @@ of the methods of list objects:
    Return zero-based index of the first occurrence of *value* in the list.
    Raises a :exc:`ValueError` if there is no such item.
 
-   The optional arguments *start* and *end* are interpreted as in the slice
+   The optional arguments *start* and *stop* are interpreted as in the slice
    notation and are used to limit the search to a particular subsequence of
    the list.  The returned index is computed relative to the beginning of the full
    sequence rather than the *start* argument.
