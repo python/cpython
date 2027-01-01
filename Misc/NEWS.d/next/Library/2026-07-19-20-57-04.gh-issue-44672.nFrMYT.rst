@@ -1,0 +1,2 @@
+Allow :func:`urllib.request.urlopen` to fetch ``ftp://`` URLs whose host name
+resolves only to IPv6 addresses.
