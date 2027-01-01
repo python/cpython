@@ -468,6 +468,23 @@ extern void ctype_free_stginfo_members(StgInfo *info);
 
 typedef int(* PPROC)(void);
 
+/* converters of variadic functions contain Ellipsis before the converters
+   of variadic arguments.  Return its index, or -1 if there is no Ellipsis. */
+static inline Py_ssize_t
+_ctypes_variadic_index(PyObject *converters)
+{
+    if (converters != NULL) {
+        for (Py_ssize_t i = 0; i < PyTuple_GET_SIZE(converters); i++) {
+            if (PyTuple_GET_ITEM(converters, i) == Py_Ellipsis) {
+                return i;
+            }
+        }
+    }
+    return -1;
+}
+
+const char *_ctypes_variadic_type_error(ffi_type *type);
+
 PyObject *_ctypes_callproc(ctypes_state *st,
                     PPROC pProc,
                     PyObject *arguments,

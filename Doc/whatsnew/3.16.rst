@@ -366,6 +366,11 @@ ctypes
   :class:`~ctypes.Structure` and :class:`~ctypes.Union` instances by value.
   (Contributed by Russell Keith-Magee in :gh:`49960`.)
 
+* :ref:`Variadic functions <ctypes-calling-variadic-functions>`
+  can now be explicitly declared by using ``...`` in
+  :attr:`~ctypes._CFuncPtr.argtypes`.
+  (Contributed by Serhiy Storchaka in :gh:`114810`.)
+
 
 curses
 ------
