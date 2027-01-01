@@ -226,8 +226,9 @@ MakeAnonFields(PyObject *type)
 
 
 int
-_replace_array_elements(ctypes_state *st, PyObject *layout_fields,
-                        Py_ssize_t ffi_ofs, StgInfo *baseinfo, StgInfo *stginfo);
+_replace_ffi_elements(ctypes_state *st, PyObject *layout_fields,
+                      Py_ssize_t ffi_ofs, StgInfo *baseinfo, StgInfo *stginfo,
+                      bool replace_arrays, bool replace_bitfields);
 
 /*
   Retrieve the (optional) _pack_ attribute from a type, the _fields_ attribute,
@@ -238,6 +239,7 @@ PyCStructUnionType_update_stginfo(PyObject *type, PyObject *fields, int isStruct
 {
     Py_ssize_t ffi_ofs;
     int arrays_seen = 0;
+    int bitfields_seen = 0;
 
     int retval = -1;
     // The following are NULL or hold strong references.
@@ -392,7 +394,13 @@ PyCStructUnionType_update_stginfo(PyObject *type, PyObject *fields, int isStruct
                    baseinfo->ffi_type_pointer.elements,
                    sizeof(ffi_type *) * (baseinfo->length));
         }
-        ffi_ofs = baseinfo->length;
+        /* There can be fewer elements than fields if the base has bit fields. */
+        ffi_ofs = 0;
+        while (ffi_ofs < baseinfo->length
+               && stginfo->ffi_type_pointer.elements[ffi_ofs] != NULL)
+        {
+            ffi_ofs++;
+        }
     } else {
         stginfo->ffi_type_pointer.type = FFI_TYPE_STRUCT;
         stginfo->ffi_type_pointer.elements = PyMem_New(ffi_type *, len + 1);
@@ -426,6 +434,9 @@ PyCStructUnionType_update_stginfo(PyObject *type, PyObject *fields, int isStruct
         if (PyCArrayTypeObject_Check(st, prop->proto)) {
             arrays_seen = 1;
         }
+        if (prop->bitfield_size) {
+            bitfields_seen = 1;
+        }
 
         StgInfo *info;
         if (PyStgInfo_FromType(st, prop->proto, &info) < 0) {
@@ -451,7 +462,7 @@ PyCStructUnionType_update_stginfo(PyObject *type, PyObject *fields, int isStruct
 
     stginfo->size = total_size;
     stginfo->align = total_align;
-    stginfo->length = ffi_ofs + len;
+    stginfo->length = (baseinfo ? baseinfo->length : 0) + len;
 
 /*
  * The value of MAX_STRUCT_SIZE depends on the platform Python is running on.
@@ -464,8 +475,11 @@ PyCStructUnionType_update_stginfo(PyObject *type, PyObject *fields, int isStruct
 #  define MAX_STRUCT_SIZE 16
 #endif
 
-    if (arrays_seen && (total_size <= MAX_STRUCT_SIZE)) {
-        if (_replace_array_elements(st, layout_fields, ffi_ofs, baseinfo, stginfo) < 0) {
+    bool replace_arrays = arrays_seen && (total_size <= MAX_STRUCT_SIZE);
+    bool replace_bitfields = bitfields_seen && isStruct;
+    if (replace_arrays || replace_bitfields) {
+        if (_replace_ffi_elements(st, layout_fields, ffi_ofs, baseinfo, stginfo,
+                                  replace_arrays, replace_bitfields) < 0) {
             goto error;
         }
     }
@@ -494,12 +508,53 @@ error:;
 }
 
 /*
-  Replace array elements at stginfo->ffi_type_pointer.elements.
+  Find the group of bit fields which starts at the field i: consecutive bit
+  fields with overlapping storage units.  Save the range of bytes which they
+  occupy, clipped to not overlap the surrounding fields.
+  Return the index of the first field after the group.
+*/
+static Py_ssize_t
+find_bitfield_group(PyObject *layout_fields, Py_ssize_t i,
+                    Py_ssize_t prev_end, Py_ssize_t total_size,
+                    Py_ssize_t *pstart, Py_ssize_t *pend)
+{
+    CFieldObject *prop = (CFieldObject *)PyTuple_GET_ITEM(layout_fields, i);
+    assert(prop->bitfield_size);
+    Py_ssize_t end = prop->byte_offset + prop->byte_size;
+    Py_ssize_t limit = total_size;
+
+    *pstart = Py_MAX(prop->byte_offset, prev_end);
+    while (++i < PyTuple_GET_SIZE(layout_fields)) {
+        prop = (CFieldObject *)PyTuple_GET_ITEM(layout_fields, i);
+        if (!prop->bitfield_size) {
+            limit = prop->byte_offset;
+            break;
+        }
+        if (prop->byte_offset >= end) {
+            break;
+        }
+        end = Py_MAX(end, prop->byte_offset + prop->byte_size);
+    }
+    *pend = Py_MIN(end, limit);
+    assert(*pstart < *pend);
+    return i;
+}
+
+/* Return the offset of the end of the element, as calculated by libffi. */
+static Py_ssize_t
+ffi_element_end(Py_ssize_t offset, ffi_type *type)
+{
+    return _Py_SIZE_ROUND_UP(offset, type->alignment) + type->size;
+}
+
+/*
+  Replace array and bit field elements at stginfo->ffi_type_pointer.elements.
   Return -1 if error occurred.
 */
 int
-_replace_array_elements(ctypes_state *st, PyObject *layout_fields,
-                        Py_ssize_t ffi_ofs, StgInfo *baseinfo, StgInfo *stginfo)
+_replace_ffi_elements(ctypes_state *st, PyObject *layout_fields,
+                      Py_ssize_t ffi_ofs, StgInfo *baseinfo, StgInfo *stginfo,
+                      bool replace_arrays, bool replace_bitfields)
 {
     /*
      * See bpo-22273 and gh-110190. Arrays are normally treated as
@@ -518,7 +573,7 @@ _replace_array_elements(ctypes_state *st, PyObject *layout_fields,
      *      * PowerPC 64 Little Endian: 64 bytes or less
      *
      * In that case, there can't be more than 16, 32 or 64 elements after
-     * unrolling arrays, as we (will) disallow bitfields.
+     * unrolling arrays.
      * So we can collect the true ffi_type values in a fixed-size local
      * array on the stack and, if any arrays were seen, replace the
      * ffi_type_pointer.elements with a more accurate set, to allow
@@ -561,6 +616,12 @@ _replace_array_elements(ctypes_state *st, PyObject *layout_fields,
      * elements copied across as is, and all array elements replaced with
      * an equivalent struct which has as many fields as the array has
      * elements, plus one NULL pointer.
+     *
+     * libffi does not support bit fields (see gh-60780).  Bit fields which
+     * share the storage are replaced with a single equivalent struct of
+     * bytes.  Otherwise libffi would calculate wrong offsets for them and for
+     * the following fields.  A bit field which does not share its storage
+     * unit with other fields is passed as an ordinary field.
      */
 
     Py_ssize_t num_ffi_type_pointers = 0;  /* for the dummy fields */
@@ -589,7 +650,12 @@ _replace_array_elements(ctypes_state *st, PyObject *layout_fields,
         }
         assert(info);
 
-        if (!PyCArrayTypeObject_Check(st, prop->proto)) {
+        if (replace_bitfields && prop->bitfield_size) {
+            /* Upper bound: as if every bit field were a separate struct. */
+            num_ffi_types++;
+            num_ffi_type_pointers += prop->byte_size + 1;
+        }
+        else if (!replace_arrays || !PyCArrayTypeObject_Check(st, prop->proto)) {
             /* Not an array. Just need an ffi_type pointer. */
             num_ffi_type_pointers++;
         }
@@ -625,7 +691,7 @@ _replace_array_elements(ctypes_state *st, PyObject *layout_fields,
      * dummy fields standing in for array elements, and the
      * ffi_types representing the dummy structures.
      */
-    alloc_size = (ffi_ofs + 1 + len + num_ffi_type_pointers) * sizeof(ffi_type *) +
+    alloc_size = (stginfo->length + 1 + num_ffi_type_pointers) * sizeof(ffi_type *) +
                   num_ffi_types * sizeof(ffi_type);
     type_block = PyMem_Malloc(alloc_size);
 
@@ -634,14 +700,14 @@ _replace_array_elements(ctypes_state *st, PyObject *layout_fields,
         goto error;
     }
     /*
-     * the first block takes up ffi_ofs + len + 1 which is the pointers *
+     * the first block takes up stginfo->length + 1 which is the pointers
      * for this struct/union. The second block takes up
-     * num_ffi_type_pointers, so the sum of these is ffi_ofs + len + 1 +
+     * num_ffi_type_pointers, so the sum of these is stginfo->length + 1 +
      * num_ffi_type_pointers as allocated above. The last bit is the
      * num_ffi_types structs.
      */
     element_types = (ffi_type **) type_block;
-    dummy_types = &element_types[ffi_ofs + len + 1];
+    dummy_types = &element_types[stginfo->length + 1];
     structs = (ffi_type *) &dummy_types[num_ffi_type_pointers];
 
     if (num_ffi_types > 0) {
@@ -653,6 +719,12 @@ _replace_array_elements(ctypes_state *st, PyObject *layout_fields,
             ffi_ofs * sizeof(ffi_type *));
     }
     element_index = ffi_ofs;
+
+    Py_ssize_t prev_end = baseinfo ? baseinfo->size : 0;
+    Py_ssize_t ffi_end = 0;  /* the same, but as calculated by libffi */
+    for (Py_ssize_t i = 0; i < ffi_ofs; ++i) {
+        ffi_end = ffi_element_end(ffi_end, element_types[i]);
+    }
 
     /* second pass to actually set the type pointers */
     for (Py_ssize_t i = 0; i < len; ++i) {
@@ -668,7 +740,37 @@ _replace_array_elements(ctypes_state *st, PyObject *layout_fields,
         assert(info);
 
         assert(element_index < (ffi_ofs + len)); /* will be used below */
-        if (!PyCArrayTypeObject_Check(st, prop->proto)) {
+        if (replace_bitfields && prop->bitfield_size) {
+            Py_ssize_t start, end;
+            Py_ssize_t next = find_bitfield_group(layout_fields, i, prev_end,
+                                                  stginfo->size, &start, &end);
+            if (next == i + 1 && end - start == prop->byte_size) {
+                /* It does not share its storage unit. */
+                element_types[element_index++] = &info->ffi_type_pointer;
+            }
+            else {
+                /* Make libffi place the struct at the right offset. */
+                unsigned short alignment = 1;
+                while ((Py_ssize_t)_Py_SIZE_ROUND_UP(ffi_end, alignment) < start) {
+                    alignment *= 2;
+                }
+                element_types[element_index++] = &structs[struct_index];
+                structs[struct_index].size = end - start;
+                structs[struct_index].alignment = alignment;
+                structs[struct_index].type = FFI_TYPE_STRUCT;
+                structs[struct_index].elements = &dummy_types[dummy_index];
+                ++struct_index;
+                for (Py_ssize_t j = start; j < end; j++) {
+                    assert(dummy_index < num_ffi_type_pointers);
+                    dummy_types[dummy_index++] = &ffi_type_uint8;
+                }
+                assert(dummy_index < num_ffi_type_pointers);
+                dummy_types[dummy_index++] = NULL;
+            }
+            prev_end = end;
+            i = next - 1;
+        }
+        else if (!replace_arrays || !PyCArrayTypeObject_Check(st, prop->proto)) {
             /* Not an array. Just copy over the element ffi_type. */
             element_types[element_index++] = &info->ffi_type_pointer;
         }
@@ -711,9 +813,16 @@ _replace_array_elements(ctypes_state *st, PyObject *layout_fields,
             assert(dummy_index < (num_ffi_type_pointers));
             dummy_types[dummy_index++] = NULL;
         }
+        if (!prop->bitfield_size) {
+            prev_end = prop->byte_offset + prop->byte_size;
+        }
+        ffi_end = ffi_element_end(ffi_end, element_types[element_index - 1]);
     }
 
-    element_types[element_index] = NULL;
+    /* PyCStgInfo_clone() copies an element for every field. */
+    while (element_index <= stginfo->length) {
+        element_types[element_index++] = NULL;
+    }
     /*
      * Replace the old elements with the new, taking into account
      * base class elements where necessary.

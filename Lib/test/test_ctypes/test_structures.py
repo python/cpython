@@ -809,7 +809,25 @@ class StructureTestCase(unittest.TestCase, StructCheckMixin):
         self.assertEqual(test5.nested.an_int, 0)
         self.assertEqual(test5.another_int, 0)
 
-    @unittest.skipIf(True, 'Test disabled for now - see gh-60779/gh-60780')
+        # a union with bitfields
+        class Test8(Union):
+            _fields_ = [
+                ('A', c_int, 1),
+                ('B', c_int, 2),
+                ('C', c_int, 3),
+                ('D', c_int, 2),
+            ]
+        self.check_union(Test8)
+
+        test8 = Test8()
+        with self.assertRaises(TypeError) as ctx:
+            func = dll._testfunc_bitfield_by_value2
+            func.restype = c_long
+            func.argtypes = (Test8,)
+            result = func(test8)
+        self.assertEqual(ctx.exception.args[0], 'item 1 in _argtypes_ passes '
+                         'a union by value, which is unsupported.')
+
     def test_bitfield_by_value(self):
         # See gh-60780
 
@@ -832,15 +850,16 @@ class StructureTestCase(unittest.TestCase, StructCheckMixin):
         test6.C = 7
         test6.D = 3
         dll = CDLL(_ctypes_test.__file__)
-        with self.assertRaises(TypeError) as ctx:
-            func = dll._testfunc_bitfield_by_value1
-            func.restype = c_long
-            func.argtypes = (Test6,)
-            result = func(test6)
-        self.assertEqual(ctx.exception.args[0], 'item 1 in _argtypes_ passes '
-                         'a struct/union with a bitfield by value, which is '
-                         'unsupported.')
-        # passing by reference should be OK
+        func = dll._testfunc_bitfield_by_value1
+        func.restype = c_long
+        func.argtypes = (Test6,)
+        result = func(test6)
+        self.assertEqual(result, -4)
+        self.assertEqual(test6.A, -1)
+        self.assertEqual(test6.B, -1)
+        self.assertEqual(test6.C, -1)
+        self.assertEqual(test6.D, -1)
+
         func = dll._testfunc_bitfield_by_reference1
         func.restype = c_long
         func.argtypes = (POINTER(Test6),)
@@ -875,24 +894,69 @@ class StructureTestCase(unittest.TestCase, StructCheckMixin):
         self.assertEqual(test7.C, 0)
         self.assertEqual(test7.D, 0)
 
-        # for a union with bitfields, the union check happens first
-        class Test8(Union):
+    def test_bitfield_by_value_mixed(self):
+        # See gh-60780.  Bit fields share the storage.
+
+        # These should mirror the structures in Modules/_ctypes/_ctypes_test.c
+
+        class Test10(Structure):
             _fields_ = [
                 ('A', c_int, 1),
                 ('B', c_int, 2),
                 ('C', c_int, 3),
                 ('D', c_int, 2),
+                ('x', c_double),
             ]
-        self.check_union(Test8)
+        self.check_struct(Test10)
 
-        test8 = Test8()
-        with self.assertRaises(TypeError) as ctx:
-            func = dll._testfunc_bitfield_by_value2
-            func.restype = c_long
-            func.argtypes = (Test8,)
-            result = func(test8)
-        self.assertEqual(ctx.exception.args[0], 'item 1 in _argtypes_ passes '
-                         'a union by value, which is unsupported.')
+        class Test11(Structure):
+            _fields_ = [
+                ('x', c_float),
+                ('A', c_uint, 3),
+                ('B', c_uint, 20),
+                ('C', c_uint, 20),
+            ]
+        self.check_struct(Test11)
+
+        class Test12(Test10):
+            _fields_ = [
+                ('E', c_int, 4),
+                ('F', c_int, 4),
+            ]
+
+        class Sub(Test10):
+            pass
+
+        class SubSub(Test12):
+            pass
+
+        dll = CDLL(_ctypes_test.__file__)
+        for name, arg, x, total in [
+            ('_testfunc_bitfield_by_value3',
+             Test10(-1, 1, -3, -2, 0.5), 0.5, -5),
+            ('_testfunc_bitfield_by_value3',
+             Sub(-1, 1, -3, -2, 0.5), 0.5, -5),
+            ('_testfunc_bitfield_by_value4',
+             Test11(1.5, 5, 1000, 2000), 1.5, 3005),
+            ('_testfunc_bitfield_by_value5',
+             Test12(-1, 1, -3, -2, 0.5, 7, -8), 0.5, -6),
+            ('_testfunc_bitfield_by_value5',
+             SubSub(-1, 1, -3, -2, 0.5, 7, -8), 0.5, -6),
+        ]:
+            with self.subTest(name=name, type=type(arg).__name__):
+                func = dll[name]
+                func.restype = c_double
+                func.argtypes = (type(arg), POINTER(c_int))
+                result = c_int()
+                self.assertEqual(func(arg, byref(result)), x)
+                self.assertEqual(result.value, total)
+
+        func = dll._testfunc_bitfield_ret_struct
+        func.argtypes = ()
+        func.restype = Test10
+        result = func()
+        self.assertEqual((result.A, result.B, result.C, result.D, result.x),
+                         (-1, 1, -3, -2, 0.5))
 
     @subTests("use_struct_util", [False, True])
     def test_do_not_share_pointer_type_cache_via_stginfo_clone(self, use_struct_util):
