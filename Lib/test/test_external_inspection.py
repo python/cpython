@@ -661,11 +661,6 @@ class TestSelfStackTrace(RemoteInspectionTestBase):
         self.assertIn("sub_worker", names)
         self.assertIn("main", names)
 
-    @skip_if_not_supported
-    @unittest.skipIf(
-        sys.platform == "linux" and not PROCESS_VM_READV_SUPPORTED,
-        "Test only runs on Linux with process_vm_readv support",
-    )
     def test_future_waiter_has_empty_stack(self):
         async def main():
             task = asyncio.current_task()

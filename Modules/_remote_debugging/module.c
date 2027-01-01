@@ -1010,7 +1010,11 @@ _remote_debugging_RemoteUnwinder_get_all_awaited_by_impl(RemoteUnwinderObject *s
         set_exception_cause(self, PyExc_MemoryError, "Failed to create awaited_by result list");
         goto result_err;
     }
- в
+
+    // gh-158880: Tasks live in every interpreter, not only the one at the list head
+    if (iterate_unwinder_interpreters(self, process_interpreter_for_awaited_by,
+                                      result) < 0) {
+        goto result_err;
     }
 
     _Py_RemoteDebug_ClearCache(&self->handle);
