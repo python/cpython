@@ -1,0 +1,4 @@
+Wait for the ``stdin`` pipe transport to finish closing in
+:meth:`asyncio.subprocess.Process.communicate` before returning, preventing
+intermittent :exc:`ResourceWarning` about unclosed pipe file descriptors when
+the event loop closes immediately afterward.

@@ -178,6 +178,26 @@ class SubprocessMixin:
         self.assertEqual(exitcode, 0)
         self.assertEqual(stdout, b'')
 
+    def test_communicate_closes_stdin_pipe(self):
+        # gh-150714: Process.communicate() must wait for stdin's pipe transport
+        # to finish closing before returning, so closing the loop immediately
+        # afterward does not leave an unclosed pipe file descriptor.
+        async def run():
+            proc = await asyncio.create_subprocess_exec(
+                *PROGRAM_BLOCKED,
+                stdin=subprocess.PIPE,
+            )
+            try:
+                await proc._feed_stdin(None)
+                stdin_transport = proc._transport.get_pipe_transport(0)
+                if hasattr(stdin_transport, '_pipe'):
+                    self.assertIsNone(stdin_transport._pipe)
+            finally:
+                proc.kill()
+                await proc.wait()
+
+        self.loop.run_until_complete(run())
+
     def test_communicate_cancelled_mid_read_retry(self):
         # gh-139373: output read before communicate() was cancelled must
         # be returned by a subsequent communicate() call.
@@ -382,6 +402,7 @@ class SubprocessMixin:
 
                 proc.send_signal(signal.SIGHUP)
                 returncode = await proc.wait()
+                await proc.stdout.read()
                 return returncode
 
             returncode = self.loop.run_until_complete(send_signal(proc))
@@ -434,6 +455,7 @@ class SubprocessMixin:
             self.assertRaises((BrokenPipeError, ConnectionResetError),
                               self.loop.run_until_complete, coro)
         self.loop.run_until_complete(proc.wait())
+        self.loop.run_until_complete(proc.stdin.wait_closed())
 
     def test_stdin_wait_closed_cancelled(self):
         # gh-162217: cancelling a task waiting in stdin.wait_closed() must
