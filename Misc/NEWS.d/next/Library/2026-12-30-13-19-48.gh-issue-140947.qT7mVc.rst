@@ -1,0 +1,3 @@
+Fix protocol callbacks of :mod:`asyncio` servers being called in the context
+of the caller instead of the context of the server on SSL transports and on
+the Windows proactor event loop. Patch by Kumar Aditya.

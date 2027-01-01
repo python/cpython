@@ -278,7 +278,7 @@ class SSLProtocol(protocols.BufferedProtocol):
                  server_side=False, server_hostname=None,
                  call_connection_made=True,
                  ssl_handshake_timeout=None,
-                 ssl_shutdown_timeout=None):
+                 ssl_shutdown_timeout=None, context=None):
         if ssl is None:
             raise RuntimeError("stdlib ssl module not available")
 
@@ -301,6 +301,9 @@ class SSLProtocol(protocols.BufferedProtocol):
         else:
             self._server_hostname = None
         self._sslcontext = sslcontext
+        # The context to run the app protocol callbacks in, None means
+        # the current context at the time the callback is scheduled.
+        self._context = context
         # SSL-specific extra info. More info are set when the handshake
         # completes.
         self._extra = dict(sslcontext=sslcontext)
@@ -838,7 +841,8 @@ class SSLProtocol(protocols.BufferedProtocol):
                         else:
                             break
                     else:
-                        self._loop.call_soon(self._do_read)
+                        self._loop.call_soon(self._do_read,
+                                             context=self._context)
         except SSLAgainErrors:
             pass
         if offset > 0:
@@ -950,7 +954,7 @@ class SSLProtocol(protocols.BufferedProtocol):
                     self._do_flush()
                 elif self._state == SSLProtocolState.SHUTDOWN:
                     self._do_shutdown()
-            self._loop.call_soon(resume)
+            self._loop.call_soon(resume, context=self._context)
 
     # Flow control for reads from SSL socket
 
