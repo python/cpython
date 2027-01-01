@@ -405,7 +405,7 @@ const _PyUnicode_DatabaseRecord _PyUnicode_Database_Records[] = {
 #define TOTAL_FIRST 391
 #define TOTAL_LAST 72
 struct reindex{int start;short count,index;};
-static struct reindex nfc_first[] = {
+static const struct reindex nfc_first[] = {
     { 60, 2, 0},
     { 65, 15, 3},
     { 82, 8, 19},
@@ -633,7 +633,7 @@ static struct reindex nfc_first[] = {
     {0x7fffffff, 0, 0}
 };
 
-static struct reindex nfc_last[] = {
+static const struct reindex nfc_last[] = {
   { 768, 4, 0},
   { 774, 6, 5},
   { 783, 0, 12},
@@ -685,7 +685,7 @@ static struct reindex nfc_last[] = {
 };
 
 /* string literals */
-const char *_PyUnicode_CategoryNames[] = {
+static const char * const _PyUnicode_CategoryNames[] = {
     "Cn",
     "Lu",
     "Ll",
@@ -719,7 +719,7 @@ const char *_PyUnicode_CategoryNames[] = {
     "So",
     NULL
 };
-const char *_PyUnicode_BidirectionalNames[] = {
+static const char * const _PyUnicode_BidirectionalNames[] = {
     "",
     "L",
     "LRE",
@@ -746,7 +746,7 @@ const char *_PyUnicode_BidirectionalNames[] = {
     "PDI",
     NULL
 };
-const char *_PyUnicode_EastAsianWidthNames[] = {
+static const char * const _PyUnicode_EastAsianWidthNames[] = {
     "N",
     "H",
     "W",
@@ -1514,7 +1514,7 @@ static const _PyUnicode_Block _PyUnicode_Blocks[] = {
 };
 #define BLOCK_COUNT 353
 
-static const char *decomp_prefix[] = {
+static const char * const decomp_prefix[] = {
     "",
     "<noBreak>",
     "<compat>",

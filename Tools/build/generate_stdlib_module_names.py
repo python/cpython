@@ -144,7 +144,7 @@ def write_modules(fp: TextIO, names: set[str]) -> None:
           file=fp)
     print("// List used to create sys.stdlib_module_names.", file=fp)
     print(file=fp)
-    print("static const char* _Py_stdlib_module_names[] = {", file=fp)
+    print("static const char * const _Py_stdlib_module_names[] = {", file=fp)
     for name in sorted(names):
         print(f'"{name}",', file=fp)
     print("};", file=fp)

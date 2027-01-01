@@ -189,9 +189,9 @@ def generate_cache_table(analysis: Analysis, out: CWriter) -> None:
 
 def generate_name_table(analysis: Analysis, out: CWriter) -> None:
     table_size = 256 + len(analysis.pseudos)
-    out.emit(f"PyAPI_DATA(const char) *_PyOpcode_OpName[{table_size}];\n")
+    out.emit(f"PyAPI_DATA(const char) * const _PyOpcode_OpName[{table_size}];\n")
     out.emit("#ifdef NEED_OPCODE_METADATA\n")
-    out.emit(f"const char *_PyOpcode_OpName[{table_size}] = {{\n")
+    out.emit(f"const char * const _PyOpcode_OpName[{table_size}] = {{\n")
     names = list(analysis.instructions) + list(analysis.pseudos)
     for name in sorted(names):
         out.emit(f'[{name}] = "{name}",\n')
