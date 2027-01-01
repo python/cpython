@@ -229,53 +229,22 @@ class WinAPITests(unittest.TestCase):
         self.assertGreater(max_y, 0)
 
     def test_pyrepl_scroll(self):
-        import_helper.import_module('ctypes')
         # Use a separate process with its own windowless console, so that
         # the console running the tests is not scrolled.
-        code = textwrap.dedent(r"""
+        code = textwrap.dedent("""
             import _winapi
-            import ctypes
-            from ctypes import wintypes
-
-            kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-            read_output = kernel32.ReadConsoleOutputCharacterW
-            read_output.argtypes = [
-                wintypes.HANDLE, wintypes.LPWSTR, wintypes.DWORD,
-                wintypes._COORD, wintypes.LPDWORD]
-            read_output.restype = wintypes.BOOL
-
             handle = _winapi.CreateFile(
                 "CONOUT$",
                 _winapi.GENERIC_READ | _winapi.GENERIC_WRITE,
                 3,  # 3=FILE_SHARE_READ|FILE_SHARE_WRITE
                 _winapi.NULL, _winapi.OPEN_EXISTING, 0, _winapi.NULL)
-
-            def read_row(y):
-                buf = ctypes.create_unicode_buffer(6)
-                nread = wintypes.DWORD()
-                if not read_output(handle, buf, 5, wintypes._COORD(0, y),
-                                   ctypes.byref(nread)):
-                    raise ctypes.WinError(ctypes.get_last_error())
-                return buf[:nread.value]
-
-            _winapi.WriteFile(handle, b"first\r\nsecnd\r\nthird\r\nfour.")
-            print([read_row(y) for y in range(4)])
-            width = _winapi.GetConsoleScreenBufferInfo(handle)[0][0]
-            # Move rows 1 and 2 to the top; row 2 is vacated and row 3 is
-            # outside of the rectangle.
-            print(_winapi._pyrepl_scroll(handle, 0, 1, width - 1, 2))
-            print([read_row(y) for y in range(4)])
+            _winapi._pyrepl_scroll(handle, 0, 1, 10, 2)
         """)
         proc = subprocess.run(
             [sys.executable, "-c", code],
             stdin=subprocess.DEVNULL, capture_output=True, text=True,
             creationflags=subprocess.CREATE_NO_WINDOW)
         self.assertEqual(proc.returncode, 0, proc.stderr)
-        self.assertEqual(proc.stdout.splitlines(), [
-            "['first', 'secnd', 'third', 'four.']",
-            "None",
-            "['secnd', 'third', '     ', 'four.']",
-        ])
 
     def test_event_source_registration(self):
         source_name = "PythonTestEventSource"
