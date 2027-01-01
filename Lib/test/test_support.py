@@ -686,6 +686,18 @@ class TestSupport(unittest.TestCase):
         self.check_print_warning("a\nb",
                                  'Warning -- a\nWarning -- b\n')
 
+    def test_check_warnings_lazy_import(self):
+        # gh-156570: check_warnings() failed with KeyError if the warnings
+        # module was not imported yet.
+        code = textwrap.dedent("""
+            from test.support import warnings_helper
+
+            with warnings_helper.check_warnings(("msg", UserWarning)):
+                import warnings
+                warnings.warn("msg", UserWarning)
+        """)
+        script_helper.assert_python_ok("-X", "lazy_imports=all", "-c", code)
+
     def test_has_strftime_extensions(self):
         if sys.platform == "win32":
             self.assertFalse(support.has_strftime_extensions)
