@@ -1089,10 +1089,11 @@ def _make_tarball(base_name, base_dir, compress="gzip", verbose=0, dry_run=0,
         return tarinfo
 
     if not dry_run:
-        tar = tarfile.open(archive_name, 'w|%s' % tar_compression)
         arcname = base_dir
         if root_dir is not None:
             base_dir = os.path.join(root_dir, base_dir)
+        os.lstat(base_dir)  # Fail before overwriting an existing archive.
+        tar = tarfile.open(archive_name, 'w|%s' % tar_compression)
         try:
             tar.add(base_dir, arcname, filter=_set_uid_gid)
         finally:
@@ -1125,12 +1126,13 @@ def _make_zipfile(base_name, base_dir, verbose=0, dry_run=0,
                     zip_filename, base_dir)
 
     if not dry_run:
+        arcname = os.path.normpath(base_dir)
+        if root_dir is not None:
+            base_dir = os.path.join(root_dir, base_dir)
+        base_dir = os.path.normpath(base_dir)
+        os.stat(base_dir)  # Fail before overwriting an existing archive.
         with zipfile.ZipFile(zip_filename, "w",
                              compression=zipfile.ZIP_DEFLATED) as zf:
-            arcname = os.path.normpath(base_dir)
-            if root_dir is not None:
-                base_dir = os.path.join(root_dir, base_dir)
-            base_dir = os.path.normpath(base_dir)
             zip_stat = os.stat(zip_filename)
             if arcname != os.curdir:
                 zf.write(base_dir, arcname)
