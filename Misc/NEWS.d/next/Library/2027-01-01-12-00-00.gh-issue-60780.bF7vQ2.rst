@@ -1,0 +1,4 @@
+Fix passing :mod:`ctypes` structures with bit fields to functions by value
+and returning them from functions.
+Previously, this could crash or corrupt the arguments
+if several bit fields shared the same storage.
