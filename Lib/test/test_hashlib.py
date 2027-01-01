@@ -1251,6 +1251,47 @@ class HashLibTestCase(unittest.TestCase):
                     with self.assertRaisesRegex(TypeError, "immutable type"):
                         hash_type.value = False
 
+    @unittest.skipIf(_hashlib is None, "requires OpenSSL bindings")
+    def test_unsupported_algorithm_clears_openssl_error_queue(self):
+        try:
+            import ctypes
+        except ImportError:
+            self.skipTest("requires ctypes")
+        if not hasattr(self._hashlib, '__file__'):
+            self.skipTest("requires shared _hashlib extension")
+        try:
+            lib = ctypes.CDLL(self._hashlib.__file__)
+            err_peek_last_error = lib.ERR_peek_last_error
+            err_clear_error = lib.ERR_clear_error
+        except (OSError, AttributeError):
+            self.skipTest("ERR_peek_last_error symbol unavailable")
+        err_peek_last_error.restype = ctypes.c_ulong
+        err_clear_error.restype = None
+        self.addCleanup(err_clear_error)
+
+        calls = [
+            ('new', lambda: self._hashlib.new('nonexistent_digest_12345')),
+            ('pbkdf2_hmac', lambda: self._hashlib.pbkdf2_hmac(
+                'nonexistent_digest_12345', b'pass', b'salt', 1
+            )),
+        ]
+        if 'shake_128' in openssl_md_meth_names:
+            calls.extend([
+                ('hmac_new', lambda: self._hashlib.hmac_new(
+                    b'key', digestmod='shake_128'
+                )),
+                ('hmac_digest', lambda: self._hashlib.hmac_digest(
+                    b'key', b'msg', 'shake_128'
+                )),
+            ])
+
+        for label, call in calls:
+            with self.subTest(call=label):
+                err_clear_error()
+                with self.assertRaises(ValueError):
+                    call()
+                self.assertEqual(err_peek_last_error(), 0)
+
 
 class KDFTests(unittest.TestCase):
 
