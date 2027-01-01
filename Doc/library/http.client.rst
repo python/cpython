@@ -219,6 +219,15 @@ The following exceptions are raised as appropriate:
    is received in the HTTP protocol from the server.
 
 
+.. exception:: MalformedHeaderLine
+
+   A subclass of :exc:`HTTPException`.  Raised if a header line that is
+   not a valid field line is received, for example one with whitespace
+   before the colon or with no colon at all.
+
+   .. versionadded:: 3.16
+
+
 .. exception:: RemoteDisconnected
 
    A subclass of :exc:`ConnectionResetError` and :exc:`BadStatusLine`.  Raised

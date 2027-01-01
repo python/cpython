@@ -69,8 +69,9 @@ Req-started-unread-response    _CS_REQ_STARTED    <response_class>
 Req-sent-unread-response       _CS_REQ_SENT       <response_class>
 """
 
-import email.parser
+import email.errors
 import email.message
+import email.parser
 import errno
 import http
 import io
@@ -93,7 +94,8 @@ __all__ = ["HTTPResponse", "HTTPConnection",
            "UnknownTransferEncoding", "UnimplementedFileMode",
            "IncompleteRead", "InvalidURL", "ImproperConnectionState",
            "CannotSendRequest", "CannotSendHeader", "ResponseNotReady",
-           "BadStatusLine", "LineTooLong", "RemoteDisconnected",
+           "BadStatusLine", "LineTooLong", "MalformedHeaderLine",
+           "RemoteDisconnected",
            "ProxyTunnelError", "error", "responses"]
 
 HTTP_PORT = 80
@@ -278,7 +280,21 @@ def _parse_header_lines(header_lines, _class=HTTPMessage):
 
     """
     hstring = b''.join(header_lines).decode('iso-8859-1')
-    return email.parser.Parser(_class=_class).parsestr(hstring)
+    msg = email.parser.Parser(_class=_class).parsestr(hstring)
+    for defect in msg.defects:
+        if isinstance(defect, email.errors.MissingHeaderBodySeparatorDefect):
+            # The email parser treats a line that is not a valid header
+            # field (for example, one with whitespace before the colon,
+            # such as "Transfer-Encoding : chunked", or with no colon at
+            # all) as the start of the message body, silently discarding
+            # it and every header field after it.  In HTTP that can hide
+            # framing fields such as Content-Length or Transfer-Encoding
+            # that another parser honours, desynchronising the connection
+            # (RFC 9112, section 5.1 requires rejecting whitespace between
+            # a field name and its colon).  Refuse the message instead of
+            # guessing at its framing.
+            raise MalformedHeaderLine("malformed header line")
+    return msg
 
 def parse_headers(fp, _class=HTTPMessage, *, _max_headers=None):
     """Parses only RFC 5322 headers from a file pointer."""
@@ -1709,6 +1725,10 @@ class LineTooLong(HTTPException):
     def __init__(self, line_type):
         HTTPException.__init__(self, "got more than %d bytes when reading %s"
                                      % (_MAXLINE, line_type))
+
+class MalformedHeaderLine(HTTPException):
+    """A header line that is not a valid field line was received."""
+    pass
 
 class RemoteDisconnected(ConnectionResetError, BadStatusLine):
     def __init__(self, *pos, **kw):
