@@ -249,7 +249,8 @@ class ThreadPoolExecutor(_base.Executor):
                     work_item = self._work_queue.get_nowait()
                 except queue.Empty:
                     break
-                if work_item is not None:
+                if (work_item is not None
+                        and work_item.future.set_running_or_notify_cancel()):
                     work_item.future.set_exception(self.BROKEN(self._broken))
 
     def shutdown(self, wait=True, *, cancel_futures=False):
