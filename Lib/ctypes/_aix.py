@@ -211,8 +211,9 @@ def get_member(name, members):
     Name is the library name without any prefix like lib, suffix like .so,
     or version number.
     Given a list of members find and return the most appropriate result
-    Priority is given to generic libXXX.so, then a versioned libXXX.so.a.b.c
-    and finally, legacy AIX naming scheme.
+    Priority is given to generic libXXX.so (or libXXX64.so for a 64-bit
+    build), then a versioned libXXX.so.a.b.c and finally, legacy AIX
+    naming scheme.
     """
     # look first for a generic match - prepend lib and append .so
     expr = rf'lib{name}\.so'
@@ -239,8 +240,8 @@ def get_libpaths():
     as "loader header information".
     The command /usr/bin/dump -H extracts this info.
     Prefix searched libraries with LD_LIBRARY_PATH (preferred),
-    or LIBPATH if defined. These paths are appended to the paths
-    to libraries the python executable is linked with.
+    or LIBPATH if defined. The paths that the python executable
+    was linked with are appended after them.
     This mimics AIX dlopen() behavior.
     """
     libpaths = environ.get("LD_LIBRARY_PATH")
@@ -264,8 +265,9 @@ def find_shared(paths, name):
     paths is a list of directories to search for an archive.
     name is the abbreviated name given to find_library().
     Process: search "paths" for archive, and if an archive is found
-    return the result of get_member().
-    If an archive is not found then return None
+    return (base, member), where base is the archive file name and
+    member is the result of get_member(). If no archive is found, or
+    no matching member is found in it, return (None, None).
     """
     for dir in paths:
         # /lib is a symbolic link to /usr/lib, skip it
