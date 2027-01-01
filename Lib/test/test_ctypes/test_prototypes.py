@@ -19,7 +19,8 @@
 # In this case, there would have to be an additional reference to the argument...
 
 import unittest
-from ctypes import (CDLL, CFUNCTYPE, POINTER, ArgumentError,
+from _ctypes import FUNCFLAG_CDECL
+from ctypes import (CDLL, CFUNCTYPE, POINTER, ArgumentError, _CFuncPtr,
                     pointer, byref, sizeof, addressof, create_string_buffer,
                     c_void_p, c_char_p, c_wchar_p, c_char, c_wchar,
                     c_short, c_int, c_long, c_longlong, c_double)
@@ -85,6 +86,11 @@ class CharPointersTestCase(unittest.TestCase):
             func.argtypes = 123
         self.assertEqual(func.argtypes, (c_char_p,))
 
+        # Other errors are not overridden.
+        with self.assertRaises(ZeroDivisionError):
+            func.argtypes = (1/0 for _ in range(1))
+        self.assertEqual(func.argtypes, (c_char_p,))
+
         with self.assertRaisesRegex(ValueError, "paramflags must have the same length as argtypes"):
             func.argtypes = (c_char_p, c_int)
         self.assertEqual(func.argtypes, (c_char_p,))
@@ -98,6 +104,29 @@ class CharPointersTestCase(unittest.TestCase):
         func = proto(("myprintf", testdll), ((1, "fmt"), (2, "out")))
         with self.assertRaisesRegex(TypeError, "must be a pointer type"):
             func.argtypes = (c_char_p, c_int)
+
+    def test_argtypes_not_tuple(self):
+        # gh-165323: This crashed if used with paramflags or for callbacks.
+        argtypes = [c_int, c_int, POINTER(c_int)]
+        proto = CFUNCTYPE(None, *argtypes)
+        for value in argtypes, iter(argtypes):
+            with self.subTest(value=value):
+                func = proto(("_testfunc_v", testdll),
+                             ((1, "a"), (1, "b"), (2, "result")))
+                func.argtypes = value
+                self.assertEqual(func(1, b=2), 3)
+                with self.assertRaisesRegex(ValueError, "same length"):
+                    func.argtypes = [c_int]
+
+        class FuncType(_CFuncPtr):
+            _flags_ = FUNCFLAG_CDECL
+            _restype_ = c_int
+            _argtypes_ = [c_int]
+
+        func = FuncType(("tf_i", testdll), ((1, "x"),))
+        self.assertEqual(func(x=42), 14)
+        func = FuncType(lambda x: x + 1)
+        self.assertEqual(func(42), 43)
 
     def test_int_pointer_arg(self):
         func = testdll._testfunc_p_p
