@@ -2851,6 +2851,28 @@ class TestCorrelationAndCovariance(unittest.TestCase):
         self.assertEqual(statistics.correlation(x, x), 1.0)
 
     @requires_IEEE_754
+    @support.subTests(('x', 'y', 'sign'), [
+        ([-96.58825002910613, -33.41758764126037, 80.88757048749329, 24.053051499453687],
+         [-243.97798201783226, -86.05132604821785, 199.7115692736663, 57.62527180356729],
+         1),
+        ([78.45139891383266, 34.043422148339516, 77.90250993685783],
+         [-33.54753437409516, -11.343545991348583, -33.27308988560774],
+         -1),
+    ])
+    def test_correlation_clamped_to_unit_range(self, x, y, sign):
+        # gh-163030: rounding pushed the result one ulp outside [-1, 1].
+        r = statistics.correlation(x, y)
+        self.assertEqual(r, sign * 1.0)
+
+    @support.subTests(('x', 'y'), [
+        ([1.0, 2.0, float('nan')], [1.0, 2.0, 3.0]),
+        ([1.0, 2.0, float('inf')], [1.0, 2.0, 3.0]),
+    ])
+    def test_correlation_nonfinite_preserved(self, x, y):
+        # gh-163030: clamping must not change non-finite results.
+        self.assertTrue(math.isnan(statistics.correlation(x, y)))
+
+    @requires_IEEE_754
     @skip_if_double_rounding
     @support.cpython_only    # Allow for a weaker sumprod() implementation
     @skip_on_newlib
