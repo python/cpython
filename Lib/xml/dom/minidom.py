@@ -1332,9 +1332,8 @@ class CharacterData(Childless, Node):
             raise xml.dom.IndexSizeErr("offset cannot be beyond end of data")
         if count < 0:
             raise xml.dom.IndexSizeErr("count cannot be negative")
-        if count:
-            self.data = "%s%s%s" % (
-                self.data[:offset], arg, self.data[offset+count:])
+        self.data = "%s%s%s" % (
+            self.data[:offset], arg, self.data[offset+count:])
 
 defproperty(CharacterData, "length", doc="Length of the string data.")
 

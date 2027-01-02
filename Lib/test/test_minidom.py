@@ -2088,6 +2088,40 @@ class MinidomTest(unittest.TestCase):
         elem.replaceChild(e, e)
         self.assertIs(e.parentNode, elem, "After replaceChild()")
 
+    @support.subTests("create", ("createTextNode", "createCDATASection",
+                                 "createComment"))
+    @support.subTests(("data", "offset", "count", "arg", "expected"), (
+        ("abcd", 1, 2, "XYZ", "aXYZd"),
+        ("abcd", 1, 2, "", "ad"),
+        ("abcd", 1, 100, "X", "aX"),
+        ("abcd", 0, 4, "X", "X"),
+        ("abcd", 1, 0, "X", "aXbcd"),
+        ("abcd", 0, 0, "X", "Xabcd"),
+        ("abcd", 1, 0, "", "abcd"),
+        ("a", 0, 0, "X", "Xa"),
+    ))
+    def test_replaceData(self, create, data, offset, count, arg, expected):
+        node = getattr(Document(), create)(data)
+        node.replaceData(offset, count, arg)
+        self.assertEqual(node.data, expected)
+        self.assertEqual(node.length, len(expected))
+
+    @support.subTests("create", ("createTextNode", "createCDATASection",
+                                 "createComment"))
+    @support.subTests(("data", "offset", "count"), (
+        ("abcd", -1, 0),
+        ("abcd", -1, 2),
+        ("abcd", 5, 0),
+        ("abcd", 5, 2),
+        ("abcd", 1, -1),
+        ("", 1, 0),
+    ))
+    def test_replaceData_index_size_error(self, create, data, offset, count):
+        node = getattr(Document(), create)(data)
+        with self.assertRaises(xml.dom.IndexSizeErr):
+            node.replaceData(offset, count, "X")
+        self.assertEqual(node.data, data)
+
     def testReplaceWholeText(self):
         def setup():
             doc = parseString("<doc>a<e/>d</doc>")

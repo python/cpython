@@ -1,0 +1,3 @@
+:mod:`xml.dom.minidom`: :meth:`CharacterData.replaceData()
+<xml.dom.CharacterData.replaceData>` now correctly inserts the string at
+*offset* when *count* is ``0`` instead of silently ignoring it.
