@@ -202,7 +202,7 @@ class ForkServer(object):
                     cmd %= (listener.fileno(), alive_r, self._preload_modules,
                             main_kws)
                     exe = spawn.get_executable()
-                    args = [exe] + util._args_from_interpreter_flags()
+                    args = [exe] + util._child_interpreter_args()
                     args += ['-c', cmd]
                     if sys_argv is not None:
                         args += sys_argv

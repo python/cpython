@@ -246,7 +246,7 @@ class ResourceTracker(object):
             exe = spawn.get_executable()
             args = [
                 exe,
-                *util._args_from_interpreter_flags(),
+                *util._child_interpreter_args(),
                 '-c',
                 f'from multiprocessing.resource_tracker import main;main({r})',
             ]
