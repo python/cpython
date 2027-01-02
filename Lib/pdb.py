@@ -599,6 +599,10 @@ class Pdb(bdb.Bdb, cmd.Cmd):
         self.curframe = None
         self._user_requested_quit = False
 
+    def _is_active(self):
+        # Is the debugger tracing or waiting for a command?
+        return self._tracing or self.curframe is not None
+
     def set_trace(self, frame=None, *, commands=None):
         Pdb._last_pdb_instance = self
         if frame is None:
@@ -3032,6 +3036,8 @@ class _PdbServer(Pdb):
         self._sockfile = sockfile
         self._command_name_cache = []
         self._write_failed = False
+        # The local debugger to restore after detaching.
+        self._local_pdb = None
         if signal_server:
             # Only started by the top level _PdbServer, not recursive ones.
             self._start_signal_listener(signal_server)
@@ -3273,7 +3279,7 @@ class _PdbServer(Pdb):
         self.quitting = False
         if self._owns_sockfile:
             # Don't try to reuse this instance, it's not valid anymore.
-            Pdb._last_pdb_instance = None
+            Pdb._last_pdb_instance = self._local_pdb
             try:
                 self._sockfile.close()
             except OSError:
@@ -3726,7 +3732,9 @@ def _connect(
     )
     weakref.finalize(remote_pdb, sockfile.close)
 
-    if Pdb._last_pdb_instance is not None:
+    last_pdb = Pdb._last_pdb_instance
+    if last_pdb is not None and (isinstance(last_pdb, _PdbServer) or
+                                 last_pdb._is_active()):
         remote_pdb.error("Another PDB instance is already attached.")
     elif version != remote_pdb.protocol_version():
         target_ver = f"0x{remote_pdb.protocol_version():08X}"
@@ -3738,6 +3746,7 @@ def _connect(
             f"\nLocal pdb module's protocol version: {attach_ver}"
         )
     else:
+        remote_pdb._local_pdb = last_pdb
         remote_pdb.set_trace(frame=frame, commands=commands.splitlines())
 
 

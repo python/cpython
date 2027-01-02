@@ -1485,6 +1485,98 @@ class PdbConnectTestCase(unittest.TestCase):
             self.assertIn("Debugger properly detected version mismatch", stdout)
             self.assertEqual(process.returncode, 0)
 
+    def _create_script_after_local_pdb(self, local_commands):
+        script = textwrap.dedent(f"""
+            import sys
+            import pdb
+
+            def never_called():
+                pass
+
+            def run_test():
+                x = 42
+                pdb.set_trace(commands={local_commands!r})
+                pdb._connect(
+                    host='127.0.0.1',
+                    port={self.port},
+                    frame=sys._getframe(),
+                    commands="",
+                    version=pdb._PdbServer.protocol_version(),
+                    signal_raising_thread=False,
+                    colorize=False,
+                )
+                return x
+
+            print("Function returned:", run_test())
+            """)
+        self._create_script(script=script)
+
+    def test_attach_after_local_pdb(self):
+        # gh-139688: The last local debugger is no longer active.
+        self._create_script_after_local_pdb(['c'])
+        process, client_file = self._connect_and_get_client_file()
+        with kill_on_error(process):
+            messages = self._read_until_prompt(client_file)
+            self.assertNotIn('error', [msg.get('type') for msg in messages])
+            self._send_command(client_file, "p x")
+            messages = self._read_until_prompt(client_file)
+            self.assertIn({'type': 'info', 'message': '42\n'}, messages)
+            self._send_command(client_file, "c")
+            stdout, _ = process.communicate(timeout=SHORT_TIMEOUT)
+            self.assertIn("Function returned: 42", stdout)
+            self.assertEqual(process.returncode, 0)
+
+    def test_local_pdb_after_detach(self):
+        # The last local debugger is restored with its aliases and displays
+        # after the remote debugger detached.
+        script = textwrap.dedent(f"""
+            import sys
+            import pdb
+
+            def run_test():
+                x = 42
+                pdb.set_trace(commands=['alias px p x + 1', 'display x', 'c'])
+                pdb._connect(
+                    host='127.0.0.1',
+                    port={self.port},
+                    frame=sys._getframe(),
+                    commands="",
+                    version=pdb._PdbServer.protocol_version(),
+                    signal_raising_thread=False,
+                    colorize=False,
+                )
+                print("Detached")
+                pdb.set_trace(commands=['px', 'display', 'c'])
+                return x
+
+            print("Function returned:", run_test())
+            """)
+        self._create_script(script=script)
+        process, client_file = self._connect_and_get_client_file()
+        with kill_on_error(process):
+            self._read_until_prompt(client_file)
+            self._send_command(client_file, "q")
+            stdout, _ = process.communicate(timeout=SHORT_TIMEOUT)
+            output = stdout.partition("Detached\n")[2]
+            self.assertIn("43\n", output)
+            self.assertIn("x: 42", output)
+            self.assertIn("Function returned: 42", output)
+            self.assertEqual(process.returncode, 0)
+
+    def test_attach_while_local_pdb_active(self):
+        # The last local debugger is still active, because there is
+        # a breakpoint.
+        self._create_script_after_local_pdb(['break never_called', 'c'])
+        process, client_file = self._connect_and_get_client_file()
+        with kill_on_error(process):
+            message = json.loads(client_file.readline().decode())
+            self.assertEqual(message['type'], 'error')
+            self.assertIn('Another PDB instance is already attached',
+                          message['message'])
+            stdout, _ = process.communicate(timeout=SHORT_TIMEOUT)
+            self.assertIn("Function returned: 42", stdout)
+            self.assertEqual(process.returncode, 0)
+
     def test_help_system(self):
         """Test that the help system properly sends help text to the client."""
         self._create_script()
