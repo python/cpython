@@ -2816,6 +2816,88 @@ class TestStaticTypes(unittest.TestCase):
 
 class TestThreadState(unittest.TestCase):
 
+    @support.requires_fork()
+    @threading_helper.requires_working_threading()
+    @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
+    def test_fork_after_tstate_clear(self):
+        def fork():
+            pid = os.fork()
+            if not pid:
+                os._exit(0)
+            support.wait_process(pid, exitcode=0)
+
+        _testinternalcapi.call_with_cleared_tstate(fork)
+
+    @support.requires_fork()
+    @threading_helper.requires_working_threading()
+    @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
+    def test_fork_during_tstate_clear(self):
+        self.check_fork_during_tstate_clear(delayed=False)
+
+    @support.requires_fork()
+    @threading_helper.requires_working_threading()
+    @unittest.skipUnless(Py_GIL_DISABLED, "requires delayed decrefs")
+    @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
+    @support.disable_gc()
+    def test_fork_during_delayed_decref(self):
+        self.check_fork_during_tstate_clear(delayed=True)
+
+    def check_fork_during_tstate_clear(self, *, delayed):
+        queued = threading.Event()
+        release = threading.Event()
+        clearing = threading.Event()
+        resume = threading.Event()
+
+        class Pause:
+            def __del__(self):
+                if delayed:
+                    # Both processes must transfer this new work to the
+                    # interpreter queue before freeing the thread state.
+                    _testinternalcapi.incref_decref_delayed(object())
+                clearing.set()
+                resume.wait()
+
+        class Hook:
+            def __call__(self, agen):
+                pass
+
+        def worker():
+            nonlocal hook_ref
+            # The async generator hooks are cleared after the thread dict
+            # and before the delayed decrefs.
+            hook = Hook()
+            hook_ref = weakref.ref(hook)
+            sys.set_asyncgen_hooks(finalizer=hook)
+            if delayed:
+                _testinternalcapi.incref_decref_delayed(Pause())
+                _testinternalcapi.qsbr_advance_and_check_signals()
+                queued.set()
+                release.wait()
+            else:
+                _testinternalcapi.set_tstate_dict_item(Pause())
+
+        hook_ref = None
+        _testcapi.call_in_temporary_c_thread(worker, False)
+        try:
+            if delayed:
+                # Both threads must pass a quiescent state for the decref
+                # to run in PyGILState_Release().
+                self.assertTrue(queued.wait(support.SHORT_TIMEOUT))
+                _testinternalcapi.qsbr_advance_and_check_signals()
+                release.set()
+            self.assertTrue(clearing.wait(support.SHORT_TIMEOUT))
+            self.assertEqual(hook_ref() is None, delayed)
+            pid = os.fork()
+            if not pid:
+                # The child must finish clearing the vanished thread.
+                os._exit(0 if hook_ref() is None else 1)
+            support.wait_process(pid, exitcode=0)
+        finally:
+            release.set()
+            resume.set()
+            _testcapi.join_temporary_c_thread()
+        self.assertIsNone(hook_ref())
+
     @threading_helper.reap_threads
     @threading_helper.requires_working_threading()
     def test_thread_state(self):

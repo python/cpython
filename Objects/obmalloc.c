@@ -1579,7 +1579,7 @@ work_queue_first(struct llist_node *head)
 
 static void
 process_queue(struct llist_node *head, _PyThreadStateImpl *tstate,
-              bool keep_empty, delayed_dealloc_cb cb, void *state)
+              PyMutex *mutex, delayed_dealloc_cb cb, void *state)
 {
     while (!llist_empty(head)) {
         struct _mem_work_chunk *buf = work_queue_first(head);
@@ -1590,15 +1590,25 @@ process_queue(struct llist_node *head, _PyThreadStateImpl *tstate,
                 return;
             }
 
+            uintptr_t ptr = item->ptr;
             buf->rd_idx++;
-            // NB: free_work_item may re-enter or execute arbitrary code
-            free_work_item(item->ptr, cb, state);
+            if (mutex != NULL && cb == NULL && work_item_should_decref(ptr)) {
+                // A delayed decref can detach or fork. Don't hold the
+                // interpreter queue lock across arbitrary Python code.
+                // Reload the head afterwards: buf may have been freed.
+                PyMutex_Unlock(mutex);
+                free_work_item(ptr, cb, state);
+                PyMutex_Lock(mutex);
+            }
+            else {
+                free_work_item(ptr, cb, state);
+            }
             continue;
         }
 
         assert(buf->rd_idx == buf->wr_idx);
-        if (keep_empty && buf->node.next == head) {
-            // Keep the last buffer in the queue to reduce re-allocations
+        if (mutex == NULL && buf->node.next == head) {
+            // Keep the last thread-local buffer to reduce re-allocations.
             buf->rd_idx = buf->wr_idx = 0;
             return;
         }
@@ -1614,7 +1624,7 @@ process_interp_queue(struct _Py_mem_interp_free_queue *queue,
                      void *state)
 {
     assert(PyMutex_IsLocked(&queue->mutex));
-    process_queue(&queue->head, tstate, false, cb, state);
+    process_queue(&queue->head, tstate, &queue->mutex, cb, state);
 
     int more_work = !llist_empty(&queue->head);
     _Py_atomic_store_int_relaxed(&queue->has_work, more_work);
@@ -1645,7 +1655,7 @@ _PyMem_ProcessDelayed(PyThreadState *tstate)
     _Py_unset_eval_breaker_bit(tstate, _PY_EVAL_PROCESS_DELAYED_BIT);
 
     // Process thread-local work
-    process_queue(&tstate_impl->mem_free_queue, tstate_impl, true, NULL, NULL);
+    process_queue(&tstate_impl->mem_free_queue, tstate_impl, NULL, NULL, NULL);
 
     // Process shared interpreter work
     maybe_process_interp_queue(&interp->mem_free_queue, tstate_impl, NULL, NULL);
@@ -1658,7 +1668,7 @@ _PyMem_ProcessDelayedNoDealloc(PyThreadState *tstate, delayed_dealloc_cb cb, voi
     _PyThreadStateImpl *tstate_impl = (_PyThreadStateImpl *)tstate;
 
     // Process thread-local work
-    process_queue(&tstate_impl->mem_free_queue, tstate_impl, true, cb, state);
+    process_queue(&tstate_impl->mem_free_queue, tstate_impl, NULL, cb, state);
 
     // Process shared interpreter work
     maybe_process_interp_queue(&interp->mem_free_queue, tstate_impl, cb, state);
@@ -1692,6 +1702,11 @@ _PyMem_AbandonDelayed(PyThreadState *tstate)
     _PyThreadStateImpl *this_tstate = (_PyThreadStateImpl *)_PyThreadState_GET();
     process_interp_queue(&interp->mem_free_queue, this_tstate, NULL, NULL);
 
+    // A finalizer may have queued more work on the exiting thread.
+    if (!llist_empty(queue)) {
+        llist_concat(&interp->mem_free_queue.head, queue);
+        _Py_atomic_store_int_relaxed(&interp->mem_free_queue.has_work, 1);
+    }
     PyMutex_Unlock(&interp->mem_free_queue.mutex);
 
     assert(llist_empty(queue));  // the thread's queue is now empty
