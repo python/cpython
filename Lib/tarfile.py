@@ -1864,6 +1864,7 @@ class TarFile(object):
             self._extfileobj = True
         self.name = os.path.abspath(name) if name else None
         self.fileobj = fileobj
+        self._archive_stat = None
 
         self.stream = stream
 
@@ -2403,6 +2404,28 @@ class TarFile(object):
                     _safe_print("link to " + tarinfo.linkname)
             print()
 
+    def _is_archive(self, name):
+        if self._archive_stat is not None:
+            st = os.stat(name, follow_symlinks=self.dereference)
+            return os.path.samestat(st, self._archive_stat)
+        if self.name is None or os.path.abspath(name) != self.name:
+            return False
+        if not os.path.isdir(name):
+            return True
+
+        # With fileobj, the archive name can refer to a directory containing
+        # the actual output file. Identify that file before recursing.
+        fileobj = getattr(self.fileobj, "fileobj", self.fileobj)
+        # Avoid forcing a SpooledTemporaryFile (name=None) to disk.
+        # Streams without a name attribute may still have a descriptor.
+        if getattr(fileobj, "name", ...) is None:
+            return False
+        try:
+            self._archive_stat = os.fstat(fileobj.fileno())
+        except (AttributeError, OSError, TypeError):
+            pass  # The file object has no usable descriptor.
+        return False
+
     def add(self, name, arcname=None, recursive=True, *, filter=None):
         """Add the file 'name' to the archive. 'name' may be any type of file
            (directory, fifo, symbolic link, etc.). If given, 'arcname'
@@ -2419,7 +2442,7 @@ class TarFile(object):
             arcname = name
 
         # Skip if somebody tries to archive the archive...
-        if self.name is not None and os.path.abspath(name) == self.name:
+        if self._is_archive(name):
             self._dbg(2, "tarfile: Skipped %r" % name)
             return
 
