@@ -2076,9 +2076,9 @@ class ImportTracebackTests(unittest.TestCase):
         self.create_module("foo", "")
         importlib = sys.modules['_frozen_importlib_external']
         try:
-            def exec_module(*args):
+            def get_code(*args):
                 1/0
-            importlib.SourceLoader.exec_module = exec_module
+            importlib.SourceFileLoader.get_code = get_code
             try:
                 import foo
             except ZeroDivisionError as e:
@@ -2087,7 +2087,30 @@ class ImportTracebackTests(unittest.TestCase):
                 self.fail("ZeroDivisionError should have been raised")
             self.assert_traceback(tb, [__file__, '<frozen importlib', __file__])
         finally:
-            del importlib.SourceLoader.exec_module
+            del importlib.SourceFileLoader.get_code
+
+    def test_custom_loader_exec_failure(self):
+        # gh-67961: importlib frames are removed when calling exec_module()
+        # of a custom loader.
+        class Loader:
+            def create_module(self, spec):
+                return None
+            def exec_module(self, module):
+                1/0
+        spec = importlib.util.spec_from_loader('foo', Loader())
+        class Finder:
+            def find_spec(self, name, path, target=None):
+                return spec if name == 'foo' else None
+        sys.meta_path.insert(0, Finder())
+        self.addCleanup(sys.meta_path.remove, sys.meta_path[0])
+        self.addCleanup(unload, 'foo')
+        try:
+            import foo
+        except ZeroDivisionError as e:
+            tb = e.__traceback__
+        else:
+            self.fail("ZeroDivisionError should have been raised")
+        self.assert_traceback(tb, [__file__])
 
     @unittest.skipUnless(TESTFN_UNENCODABLE, 'need TESTFN_UNENCODABLE')
     def test_unencodable_filename(self):
