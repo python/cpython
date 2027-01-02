@@ -15,8 +15,9 @@
 
 #include "Python.h"
 
-#include "pycore_critical_section.h"  // _Py_CRITICAL_SECTION_ASSERT_OBJECT_LOCKED()
+#include "pycore_critical_section.h"  // Py_BEGIN_CRITICAL_SECTION()
 #include "pycore_long.h"          // _PyLong_AsByteArray(), _PyLong_GetOne()
+#include "pycore_object.h"        // _Py_DECREF_TYPE()
 #include "pycore_pylifecycle.h"   // _PyOS_URandom()
 #include "pycore_runtime_init.h"  // _Py_ID()
 #include "pycore_strhex.h"        // _Py_strhex()
@@ -181,21 +182,28 @@ typedef struct {
     PyObject *random_size_int;
     PyObject *time_func;
 
+#ifndef Py_GIL_DISABLED
     // A freelist for uuid objects -- 15-20% performance boost.
+    // Not used on free-threaded builds: it would need a lock that all threads
+    // creating or deallocating UUIDs contend on.
     uuidobject *freelist;
     size_t freelist_size;
-
-    // We overfetch entropy to speed up successive uuid generations;
-    // this enables 10x peformance boost.
-    uint8_t random_buf[RANDOM_BUF_SIZE];
-    Py_ssize_t random_idx;
-    uint64_t random_last_pid;
+#endif
 
     // UUID v7 state
     uint64_t last_timestamp_v7;
     uint64_t last_counter_v7;
     uint8_t last_timestamp_v7_init;
 } uuid_state;
+
+// We overfetch entropy to speed up successive uuid generations;
+// this enables 10x peformance boost. Each thread has its own cache,
+// so that threads don't need a lock to use it.
+static _Py_thread_local struct {
+    uint8_t buf[RANDOM_BUF_SIZE];
+    Py_ssize_t idx;
+    uint64_t last_pid;
+} thread_entropy = {.idx = RANDOM_BUF_SIZE};
 
 #include "clinic/_uuidmodule.c.h"
 
@@ -270,49 +278,54 @@ gen_time(uuid_state *state, PyTime_t *time)
 }
 
 static int
-gen_random_lock_held(PyObject *module, uuid_state *state, uint8_t *bytes,
-                     Py_ssize_t size)
+gen_random(PyObject *module, uuid_state *state, uint8_t *bytes,
+           Py_ssize_t size)
 {
-    _Py_CRITICAL_SECTION_ASSERT_OBJECT_LOCKED(module);
-
     // Overfetching & caching entropy improves the performance 10x.
     // There's a precedent with NodeJS doing exact same thing for
     // improving performance of their UUID implementation.
 
     uint64_t pid = uuid_getpid();
-    if (pid != state->random_last_pid) {
+    if (pid != thread_entropy.last_pid) {
         // The main concern to take core of with caching entropy is handling
         // fork -- we don't want the child process to share any entropy with
         // us. Luckily getpid() is fast.
-        state->random_last_pid = pid;
-        state->random_idx = RANDOM_BUF_SIZE;
+        thread_entropy.last_pid = pid;
+        thread_entropy.idx = RANDOM_BUF_SIZE;
     }
 
-    if (state->random_idx + size <= RANDOM_BUF_SIZE) {
-        memcpy(bytes, state->random_buf + state->random_idx, size);
-        state->random_idx += size;
+    if (thread_entropy.idx + size <= RANDOM_BUF_SIZE) {
+        memcpy(bytes, thread_entropy.buf + thread_entropy.idx, size);
+        thread_entropy.idx += size;
     }
     else {
-        if (state->random_idx < RANDOM_BUF_SIZE) {
+        if (thread_entropy.idx < RANDOM_BUF_SIZE) {
             // We exhaustively consume cached entropy. We do that
             // because we have tests that compare Python and C
             // implementations and it's important that they see incoming
             // entropy as a continuous stream.
             // The overhead here must be negligible, but we want the same
             // code to be run in production and in tests.
-            Py_ssize_t partial = RANDOM_BUF_SIZE - state->random_idx;
-            memcpy(bytes, state->random_buf + state->random_idx, partial);
+            Py_ssize_t partial = RANDOM_BUF_SIZE - thread_entropy.idx;
+            memcpy(bytes, thread_entropy.buf + thread_entropy.idx, partial);
             bytes += partial;
             size -= partial;
         }
 
-        // Reserve the cached bytes before a refill can release the module's
-        // critical section. Another call must not consume the same bytes.
-        state->random_idx = RANDOM_BUF_SIZE;
+        // Reserve the cached bytes before a refill, which can run a signal
+        // handler or random_func. If they generate another UUID, it must not
+        // consume the same bytes.
+        thread_entropy.idx = RANDOM_BUF_SIZE;
         uint8_t random_buf[RANDOM_BUF_SIZE];
 
-        if (state->random_func != NULL) {
-            PyObject *random_func = Py_NewRef(state->random_func);
+        PyObject *random_func = NULL;
+        if (FT_ATOMIC_LOAD_PTR_RELAXED(state->random_func) != NULL) {
+            Py_BEGIN_CRITICAL_SECTION(module);
+            random_func = Py_XNewRef(state->random_func);
+            Py_END_CRITICAL_SECTION();
+        }
+
+        if (random_func != NULL) {
             PyObject *buf = PyObject_CallOneArg(
                 random_func, state->random_size_int);
             Py_DECREF(random_func);
@@ -340,25 +353,23 @@ gen_random_lock_held(PyObject *module, uuid_state *state, uint8_t *bytes,
             Py_DECREF(buf);
         }
         else {
-            // _PyOS_URandom() releases the thread state. Fill a private buffer
-            // so concurrent refills cannot write into the same memory.
+            // Fill a private buffer so that a refill by a signal handler
+            // cannot write into the same memory.
             if (_PyOS_URandom(random_buf, sizeof(random_buf)) < 0) {
                 return -1;
             }
         }
 
-        // We hold the caller's module lock again after fetching entropy.
-        // Replace the cache, discarding any unused bytes from a concurrent refill.
-        memcpy(state->random_buf, random_buf, sizeof(random_buf));
-        memcpy(bytes, state->random_buf, size);
-        state->random_idx = size;
+        // Replace the cache, discarding any unused bytes from a nested refill.
+        memcpy(thread_entropy.buf, random_buf, sizeof(random_buf));
+        memcpy(bytes, thread_entropy.buf, size);
+        thread_entropy.idx = size;
     }
 
     return 0;
 }
 
 /*[clinic input]
-@critical_section
 _uuid.uuid4
 
 Generate a random UUID (version 4).
@@ -366,12 +377,12 @@ Generate a random UUID (version 4).
 
 static PyObject *
 _uuid_uuid4_impl(PyObject *module)
-/*[clinic end generated code: output=b835af30d9d6efc5 input=9cfb3a3b71c25cdf]*/
+/*[clinic end generated code: output=b835af30d9d6efc5 input=4999b436f9a70891]*/
 {
     uuid_state *state = get_uuid_state(module);
     uint8_t bytes[UUID_SIZE];
 
-    if (gen_random_lock_held(module, state, bytes, sizeof(bytes)) < 0) {
+    if (gen_random(module, state, bytes, sizeof(bytes)) < 0) {
         return NULL;
     }
 
@@ -387,7 +398,7 @@ uuid7_get_counter_and_tail(PyObject *module, uuid_state *state,
                           uint64_t *counter, uint8_t *tail)
 {
     uint8_t rand_bytes[10];
-    if (gen_random_lock_held(module, state, rand_bytes, sizeof(rand_bytes)) < 0) {
+    if (gen_random(module, state, rand_bytes, sizeof(rand_bytes)) < 0) {
         return -1;
     }
 
@@ -403,7 +414,7 @@ uuid7_get_counter_and_tail(PyObject *module, uuid_state *state,
 }
 
 
-// The module's critical section protects the cached entropy and UUIDv7 state.
+// The module's critical section protects the UUIDv7 state.
 // It may be suspended during entropy fetching or a Python testing hook.
 /*[clinic input]
 @critical_section
@@ -455,7 +466,7 @@ _uuid_uuid7_impl(PyObject *module)
             else {
                 // This is the common fast path, we only need 4 bytes of entropy
                 // 32-bit random data
-                if (gen_random_lock_held(module, state, bytes + 12, 4) < 0) {
+                if (gen_random(module, state, bytes + 12, 4) < 0) {
                     return NULL;
                 }
             }
@@ -510,18 +521,18 @@ _uuid__install_c_hooks_impl(PyObject *module, PyObject *random_func,
 {
     uuid_state *state = get_uuid_state(module);
 
-    // Reset bufferred entropy -- tests need to always start fresh
-    // when the random function is changed. Reset last_timestamp_v7 --
-    // important for repeatable tests
-    state->random_idx = RANDOM_BUF_SIZE;
+    // Reset the entropy buffered by this thread -- tests need to always
+    // start fresh when the random function is changed. Reset
+    // last_timestamp_v7 -- important for repeatable tests
+    thread_entropy.idx = RANDOM_BUF_SIZE;
     state->last_timestamp_v7_init = 0;
 
-    if (random_func == Py_None) {
-        Py_CLEAR(state->random_func);
-    }
-    else {
-        Py_XSETREF(state->random_func, Py_NewRef(random_func));
-    }
+    // gen_random() can read random_func without holding the module's lock.
+    PyObject *old_random_func = state->random_func;
+    FT_ATOMIC_STORE_PTR_RELAXED(
+        state->random_func,
+        random_func == Py_None ? NULL : Py_NewRef(random_func));
+    Py_XDECREF(old_random_func);
 
     if (time_func == Py_None) {
         Py_CLEAR(state->time_func);
@@ -1007,13 +1018,13 @@ make_uuid(PyTypeObject *type)
         goto init;
     }
 
-    Py_BEGIN_CRITICAL_SECTION(type);
+#ifndef Py_GIL_DISABLED
     if (state->freelist_size > 0) {
         self = state->freelist;
         state->freelist = uuidobject_CAST(self->weakreflist);
         state->freelist_size--;
     }
-    Py_END_CRITICAL_SECTION();
+#endif
 
     if (self != NULL) {
         // Deallocation releases the type reference even when caching the object,
@@ -1060,6 +1071,7 @@ Uuid_dealloc(PyObject *obj)
     Py_CLEAR(uuid->is_safe);
 
     int skip_dealloc = 0;
+#ifndef Py_GIL_DISABLED
     // Only the base UUID type uses the freelist. Do not search a subclass's
     // MRO: GC may already have cleared its base type's module reference.
     PyObject *module = PyType_GetModule_DuringGC(type);
@@ -1075,7 +1087,6 @@ Uuid_dealloc(PyObject *obj)
         goto dealloc;
     }
 
-    Py_BEGIN_CRITICAL_SECTION(type);
     if (state->freelist_size < MAX_FREE_LIST_SIZE) {
         uuidobject *head = state->freelist;
         state->freelist = uuid;
@@ -1083,15 +1094,15 @@ Uuid_dealloc(PyObject *obj)
         state->freelist_size++;
         skip_dealloc = 1;
     }
-    Py_END_CRITICAL_SECTION();
 
 dealloc:
+#endif
     if (!skip_dealloc) {
         type->tp_free(uuid);
     }
     // Only live instances own a reference to the heap type. Keeping that
     // reference in the freelist would prevent the module from being collected.
-    Py_DECREF(type);
+    _Py_DECREF_TYPE(type);
 }
 
 
@@ -1823,6 +1834,7 @@ module_clear(PyObject *mod)
     Py_CLEAR(state->time_func);
     Py_CLEAR(state->random_size_int);
 
+#ifndef Py_GIL_DISABLED
     if (state->freelist != NULL) {
         while (state->freelist != NULL) {
             uuidobject *cur = state->freelist;
@@ -1832,6 +1844,7 @@ module_clear(PyObject *mod)
         state->freelist = NULL;
         state->freelist_size = 0;
     }
+#endif
 
     return 0;
 }
@@ -1896,7 +1909,6 @@ uuid_exec(PyObject *module)
     state->last_timestamp_v7 = 0;
     state->last_timestamp_v7_init = 0;
     state->last_counter_v7 = 0;
-    state->random_last_pid = uuid_getpid();
 
     state->time_func = NULL;
     state->random_func = NULL;
@@ -1904,10 +1916,11 @@ uuid_exec(PyObject *module)
     if (state->random_size_int == NULL) {
         return -1;
     }
-    state->random_idx = RANDOM_BUF_SIZE;
 
+#ifndef Py_GIL_DISABLED
     state->freelist = NULL;
     state->freelist_size = 0;
+#endif
 
     return 0;
 }
