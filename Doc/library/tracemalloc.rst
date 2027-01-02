@@ -385,6 +385,10 @@ Functions
    (``PYTHONTRACEMALLOC=NFRAME``) and the :option:`-X` ``tracemalloc=NFRAME``
    command line option can be used to start tracing at startup.
 
+   If another thread uses the raw memory allocator during :func:`os.fork`,
+   :mod:`!tracemalloc` may skip an update to avoid a deadlock. A snapshot
+   can then omit a new allocation or still include a freed block.
+
    See also :func:`stop`, :func:`is_tracing` and :func:`get_traceback_limit`
    functions.
 

@@ -779,6 +779,10 @@ tracemalloc C API
 
 .. versionadded:: 3.7
 
+During :func:`os.fork`, tracing may be temporarily disabled for other
+threads to avoid a deadlock with native fork handlers. In that case,
+the functions below return ``-2`` on those threads.
+
 .. c:function:: int PyTraceMalloc_Track(unsigned int domain, uintptr_t ptr, size_t size)
 
    Track an allocated memory block in the :mod:`tracemalloc` module.

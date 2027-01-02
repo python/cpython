@@ -108,6 +108,12 @@ struct _tracemalloc_runtime_state {
     struct tracemalloc_traceback *empty_traceback;
 
     Py_tss_t reentrant_key;
+#ifdef HAVE_FORK
+    /* Thread holding tables_lock across fork(). */
+    PyThreadState *forking;
+    /* A thread timed out waiting for the current fork. */
+    int fork_contended;
+#endif
 };
 
 #define _tracemalloc_runtime_state_INIT \
@@ -146,6 +152,12 @@ extern PyObject* _PyTraceMalloc_GetTraces(void);
 
 /* Clear tracemalloc traceback for an object */
 extern PyObject* _PyTraceMalloc_GetObjectTraceback(PyObject *obj);
+
+#ifdef HAVE_FORK
+extern void _PyTraceMalloc_BeforeFork(void);
+extern void _PyTraceMalloc_AfterFork_Parent(void);
+extern void _PyTraceMalloc_AfterFork_Child(void);
+#endif
 
 /* Initialize tracemalloc */
 extern PyStatus _PyTraceMalloc_Init(void);

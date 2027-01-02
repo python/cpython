@@ -386,6 +386,77 @@ class TestTracemallocEnabled(unittest.TestCase):
         self.assertNotIn("test_tracemalloc", traceback[-2].filename)
 
 
+@support.requires_fork()
+@support.requires_subprocess()
+@threading_helper.requires_working_threading()
+class TestFork(unittest.TestCase):
+    def run_script(self, code):
+        gil = int(sys._is_gil_enabled())
+        assert_python_ok('-X', f'gil={gil}',
+                         '-W', 'ignore::DeprecationWarning',
+                         '-c', textwrap.dedent(code))
+
+    @unittest.skipIf(_testinternalcapi is None, 'need _testinternalcapi')
+    def test_fork_with_tables_lock(self):
+        self.run_script(f"""
+            import faulthandler
+            import os
+            import tracemalloc
+            import _testinternalcapi
+
+            # Also bound a deadlock in the parent before fork returns.
+            faulthandler.dump_traceback_later({support.LONG_TIMEOUT},
+                                               exit=True)
+            tracemalloc.start()
+            pid = _testinternalcapi.fork_with_tracemalloc_lock()
+            obj = bytes(12345)
+            traced = tracemalloc.get_object_traceback(obj) is not None
+            if not pid:
+                os._exit(0 if traced else 1)
+            # Importing support earlier would register before-fork
+            # callbacks that allocate and take the lock before the test.
+            from test import support
+            support.wait_process(pid, exitcode=0,
+                                 timeout=support.SHORT_TIMEOUT)
+            assert traced
+        """)
+
+    def test_fork_with_hashlib(self):
+        import hashlib
+        if not hasattr(hashlib, 'pbkdf2_hmac'):
+            self.skipTest('need hashlib.pbkdf2_hmac')
+        self.run_script("""
+            import hashlib
+            import os
+            import threading
+            import tracemalloc
+            from test import support
+            from test.support import threading_helper
+
+            # OpenSSL uses the raw allocator with the thread detached.
+            started = threading.Event()
+            stop = threading.Event()
+
+            def work():
+                while not stop.is_set():
+                    hashlib.pbkdf2_hmac('sha256', b'password', b'salt', 10)
+                    started.set()
+
+            tracemalloc.start()
+            threads = [threading.Thread(target=work) for _ in range(3)]
+            with threading_helper.start_threads(threads, stop.set):
+                assert started.wait(support.SHORT_TIMEOUT)
+                for _ in range(5):
+                    pid = os.fork()
+                    if not pid:
+                        obj = bytes(12345)
+                        tb = tracemalloc.get_object_traceback(obj)
+                        os._exit(0 if tb else 1)
+                    support.wait_process(pid, exitcode=0,
+                                         timeout=support.SHORT_TIMEOUT)
+        """)
+
+
 class TestSnapshot(unittest.TestCase):
     maxDiff = 4000
 
