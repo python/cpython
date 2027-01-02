@@ -1352,13 +1352,15 @@ class BaseEventLoop(events.AbstractEventLoop):
             "sendfile syscall is not supported")
 
     async def _sendfile_fallback(self, transp, file, offset, count):
+        if count is not None and count < 0:
+            raise ValueError(
+                f"count must be a positive integer (got {count!r})")
         if hasattr(file, 'seek'):
             file.seek(offset)
         blocksize = (
             min(count, constants.SENDFILE_FALLBACK_READBUFFER_SIZE)
             if count else constants.SENDFILE_FALLBACK_READBUFFER_SIZE
         )
-        buf = bytearray(blocksize)
         total_sent = 0
         proto = _SendfileFallbackProtocol(transp)
         try:
@@ -1367,13 +1369,14 @@ class BaseEventLoop(events.AbstractEventLoop):
                     blocksize = min(count - total_sent, blocksize)
                     if blocksize <= 0:
                         return total_sent
-                view = memoryview(buf)[:blocksize]
-                read = await self.run_in_executor(None, file.readinto, view)
-                if not read:
+                # Have transport make the buffer so don't have to worry about
+                # how to reuse partially filled buffers.
+                data = await self.run_in_executor(None, file.read, blocksize)
+                if not data:
                     return total_sent  # EOF
-                transp.write(view[:read])
+                transp.write(data)
                 await proto.drain()
-                total_sent += read
+                total_sent += len(data)
         finally:
             if total_sent > 0 and hasattr(file, 'seek'):
                 file.seek(offset + total_sent)
