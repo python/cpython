@@ -1,0 +1,7 @@
+A custom :meth:`~type.mro` which returns a sequence
+not containing the class itself
+now raises :exc:`TypeError` with a clear error message
+when creating the class or assigning :attr:`~type.__bases__`.
+Previously, creating such a class raised a confusing error about :func:`super`,
+and assigning :attr:`!__bases__` silently made the class's own attributes
+unreachable.
