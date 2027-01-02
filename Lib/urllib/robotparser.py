@@ -214,10 +214,14 @@ class RobotFileParser:
         # calls can_fetch() before calling read().
         if not self.last_checked:
             return False
-        # TODO: The private API is used in order to preserve an empty query.
-        # This is temporary until the public API starts supporting this feature.
-        parsed_url = urllib.parse._urlsplit(url, '')
-        url = urllib.parse._urlunsplit(None, None, *parsed_url[2:])
+        # Keep leading slashes intact: urlunsplit() adds two more to a
+        # path starting with '//' when the authority is absent.
+        parsed = urllib.parse.urlsplit(url, missing_as_none=True)
+        url = parsed.path
+        if parsed.query is not None:
+            url += '?' + parsed.query
+        if parsed.fragment is not None:
+            url += '#' + parsed.fragment
         url = normalize_uri(url)
         if not url:
             url = "/"
@@ -358,8 +362,15 @@ class Entry:
 
 
 def normalize(path):
-    unquoted = urllib.parse.unquote(path, errors='surrogateescape')
-    return urllib.parse.quote(unquoted, errors='surrogateescape')
+    if '%' not in path:
+        return urllib.parse.quote(path, errors='surrogateescape')
+    # Normalize each segment separately so %2F stays within the segment
+    # (RFC 9309, section 2.2.2).
+    segments = path.encode('utf-8', 'surrogateescape').split(b'/')
+    return '/'.join(
+        urllib.parse.quote_from_bytes(urllib.parse.unquote_to_bytes(s), safe='')
+        for s in segments
+    )
 
 def normalize_uri(path):
     path, sep, query = path.partition('?')

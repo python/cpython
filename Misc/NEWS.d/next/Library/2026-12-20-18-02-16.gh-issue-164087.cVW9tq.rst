@@ -1,0 +1,2 @@
+Fix :meth:`urllib.robotparser.RobotFileParser.can_fetch` treating percent-encoded
+slashes as path separators when matching robots.txt rules.
