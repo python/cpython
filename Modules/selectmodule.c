@@ -14,6 +14,7 @@
 
 #include "Python.h"
 #include "pycore_fileutils.h"     // _Py_set_inheritable()
+#include "pycore_signal.h"        // _PyOS_SigintEvent()
 #include "pycore_time.h"          // _PyTime_FromSecondsObject()
 #include "pycore_tuple.h"         // _PyTuple_FromPairSteal
 
@@ -196,6 +197,52 @@ seq2set(PyObject *seq, fd_set *set, pylist fd2obj[FD_SETSIZE + 1])
     return -1;
 }
 
+#ifdef MS_WINDOWS
+/* Winsock select() fails if all sets are empty, so just wait until
+   the deadline (forever if deadline is NULL).
+   Returns -1 and sets the Python exception if an error occurred. */
+static int
+wait_until(PyTime_t *deadline)
+{
+    HANDLE sigint_event = NULL;
+    /* Only the main thread can be interrupted by SIGINT. */
+    if (_PyOS_IsMainThread()) {
+        sigint_event = _PyOS_SigintEvent();
+    }
+    while (1) {
+        DWORD ms = INFINITE;
+        DWORD rc = WAIT_TIMEOUT;
+        if (deadline != NULL) {
+            PyTime_t timeout = _PyDeadline_Get(*deadline);
+            if (timeout <= 0) {
+                return 0;
+            }
+            timeout = _PyTime_AsMilliseconds(timeout, _PyTime_ROUND_CEILING);
+            ms = (DWORD)Py_MIN(timeout, INFINITE - 1);
+        }
+        if (sigint_event != NULL) {
+            if (PyErr_CheckSignals()) {
+                return -1;
+            }
+            ResetEvent(sigint_event);
+        }
+        Py_BEGIN_ALLOW_THREADS
+        if (sigint_event != NULL) {
+            rc = WaitForSingleObjectEx(sigint_event, ms, FALSE);
+        }
+        else {
+            Sleep(ms);
+        }
+        Py_END_ALLOW_THREADS
+        if (rc == WAIT_FAILED) {
+            PyErr_SetFromWindowsErr(0);
+            return -1;
+        }
+        /* The timeout expired or the wait was interrupted by SIGINT. */
+    }
+}
+#endif
+
 /* returns NULL and sets the Python exception if an error occurred */
 static PyObject *
 set2list(fd_set *set, pylist fd2obj[FD_SETSIZE + 1])
@@ -351,6 +398,15 @@ select_select_impl(PyObject *module, PyObject *rlist, PyObject *wlist,
         deadline = _PyDeadline_Init(timeout);
     }
 
+#ifdef MS_WINDOWS
+    if (!imax && !omax && !emax) {
+        if (wait_until(tvp ? &deadline : NULL) < 0) {
+            goto finally;
+        }
+        n = 0;
+    }
+    else
+#endif
     do {
         Py_BEGIN_ALLOW_THREADS
         errno = 0;

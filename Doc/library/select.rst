@@ -142,8 +142,7 @@ The module defines the following:
    * *xlist*: wait for an "exceptional condition" (see the manual page for what
      your system considers such a condition)
 
-   Empty iterables are allowed, but acceptance of three empty iterables is
-   platform-dependent. (It is known to work on Unix but not on Windows.)  The
+   Empty iterables are allowed.  The
    optional *timeout* argument specifies a time-out in seconds; it may be
    a non-integer to specify fractions of seconds.
    When the *timeout* argument is omitted or ``None``, the function blocks until
@@ -182,6 +181,9 @@ The module defines the following:
 
    .. versionchanged:: 3.15
       Accepts any real number as *timeout*, not only integer or float.
+
+   .. versionchanged:: next
+      Three empty iterables are now accepted on Windows.
 
 
 .. data:: PIPE_BUF

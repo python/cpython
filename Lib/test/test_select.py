@@ -1,8 +1,11 @@
 import errno
 import select
+import signal
 import subprocess
 import sys
 import textwrap
+import threading
+import time
 import unittest
 from test import support
 
@@ -96,6 +99,34 @@ class SelectTestCase(unittest.TestCase):
 
         if hasattr(select, 'devpoll'):
             support.check_disallow_instantiation(self, type(select.devpoll()))
+
+
+class EmptySelectTestCase(unittest.TestCase):
+
+    def test_empty(self):
+        # gh-73442: select() with empty lists works on all platforms.
+        self.assertEqual(select.select([], [], [], 0), ([], [], []))
+        t = time.monotonic()
+        self.assertEqual(select.select([], [], [], 0.1), ([], [], []))
+        self.assertGreaterEqual(time.monotonic() - t, 0.09)
+
+    @unittest.skipUnless(sys.platform == 'win32', 'Windows specific')
+    @support.requires_resource('walltime')
+    def test_empty_interrupted(self):
+        class Interrupted(Exception):
+            pass
+        def handler(signum, frame):
+            raise Interrupted
+        old_handler = signal.signal(signal.SIGINT, handler)
+        self.addCleanup(signal.signal, signal.SIGINT, old_handler)
+        timer = threading.Timer(0.1, signal.raise_signal, (signal.SIGINT,))
+        timer.start()
+        self.addCleanup(timer.join)
+        t = time.monotonic()
+        with self.assertRaises(Interrupted):
+            select.select([], [], [], support.LONG_TIMEOUT)
+        self.assertLess(time.monotonic() - t, support.SHORT_TIMEOUT)
+
 
 def tearDownModule():
     support.reap_children()
