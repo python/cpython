@@ -467,6 +467,11 @@ Request Handler Objects
    :meth:`~BaseRequestHandler.setup` and :meth:`~BaseRequestHandler.finish`
    methods, and provide :attr:`rfile` and :attr:`wfile` attributes.
 
+   :class:`DatagramRequestHandler` sends the content of :attr:`wfile`
+   back to the client as a single datagram after
+   :meth:`~BaseRequestHandler.handle` returns, even if it is empty.
+   Override :meth:`~BaseRequestHandler.finish` to change this.
+
    .. attribute:: rfile
 
       A file object from which receives the request is read.
