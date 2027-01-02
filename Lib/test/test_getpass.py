@@ -1,5 +1,7 @@
 import getpass
 import os
+import subprocess
+import sys
 import unittest
 from io import BytesIO, StringIO, TextIOWrapper
 from unittest import mock
@@ -321,6 +323,36 @@ class UnixGetpassTest(unittest.TestCase):
                                                input=textio(), echo_char='*',
                                                term_ctrl_chars=mock.ANY)
             self.assertEqual(result, mock_result)
+
+    @support.requires_subprocess()
+    @unittest.skipUnless(hasattr(os, 'openpty'), 'requires os.openpty()')
+    def test_echo_char_on_terminal(self):
+        master, slave = os.openpty()
+        self.addCleanup(os.close, master)
+        self.addCleanup(os.close, slave)
+        # Reading should not wait for several characters.
+        attrs = termios.tcgetattr(slave)
+        attrs[6][termios.VMIN] = 4
+        termios.tcsetattr(slave, termios.TCSANOW, attrs)
+        cc = termios.tcgetattr(slave)[6]
+
+        # There is no controlling terminal in a new session, so getpass()
+        # uses stdin and stderr.
+        code = "import getpass; print(getpass.getpass('>', echo_char='*'))"
+        with subprocess.Popen([sys.executable, '-c', code], stdin=slave,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                              start_new_session=True) as proc:
+            self.assertEqual(proc.stderr.read(1), b'>')
+            os.write(master, b'ab\n')
+            try:
+                out, err = proc.communicate(timeout=support.SHORT_TIMEOUT)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                raise
+        self.assertEqual(out.rstrip(), b'ab')
+        self.assertEqual(err.rstrip(), b'**')
+        self.assertEqual(termios.tcgetattr(slave)[6], cc)
+
 
 class GetpassEchoCharTest(unittest.TestCase):
 

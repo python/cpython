@@ -59,8 +59,8 @@ def _get_terminal_ctrl_chars(fd):
     # Use defaults for Backspace (BS) and Ctrl+A/E/K (SOH/ENQ/VT)
     # as they are not in the termios control characters array.
     for name in ('ERASE', 'KILL', 'WERASE', 'LNEXT', 'EOF', 'INTR'):
-        cap = getattr(termios, f'V{name}')
-        if cap < len(cc):
+        cap = getattr(termios, f'V{name}', None)
+        if cap is not None and cap < len(cc):
             ctrl[name] = cc[cap].decode('latin-1')
     return ctrl
 
@@ -125,6 +125,11 @@ def unix_getpass(prompt='Password: ', stream=None, *, echo_char=None):
                     # code can handle them.
                     new[3] &= ~termios.IEXTEN
                     term_ctrl_chars = _get_terminal_ctrl_chars(fd)
+                    # Return every character as soon as it is typed.  VMIN and
+                    # VTIME can share indices with VEOF and VEOL.
+                    new[6] = new[6][:]
+                    new[6][termios.VMIN] = 1
+                    new[6][termios.VTIME] = 0
                 tcsetattr_flags = termios.TCSAFLUSH
                 if hasattr(termios, 'TCSASOFT'):
                     tcsetattr_flags |= termios.TCSASOFT

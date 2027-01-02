@@ -1,0 +1,3 @@
+Fix :func:`getpass.getpass` with *echo_char* on platforms where some control
+characters are not supported by :mod:`termios`, and on terminals where a read
+waits for more than one character.
