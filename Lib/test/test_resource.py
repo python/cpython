@@ -1,9 +1,11 @@
 import contextlib
 import sys
+import textwrap
 import unittest
 from test import support
 from test.support import import_helper
 from test.support import os_helper
+from test.support import script_helper
 
 resource = import_helper.import_module('resource')
 
@@ -222,17 +224,215 @@ class ResourceTest(unittest.TestCase):
     # Issue 20191: Reference counting bug
     @unittest.skipUnless(hasattr(resource, 'prlimit'), 'no prlimit')
     @support.requires_linux_version(2, 6, 36)
+    @support.requires_subprocess()
     def test_prlimit_refcount(self):
-        class BadSeq:
-            def __len__(self):
-                return 2
-            def __getitem__(self, key):
-                lim = limits[key]
-                return lim - 1 if lim > 0 else lim + sys.maxsize*2  # new reference
+        # In a subprocess, because an unprivileged process can't raise
+        # the hard limit back
+        code = textwrap.dedent("""
+            import resource, sys
 
-        limits = resource.getrlimit(resource.RLIMIT_AS)
-        self.assertEqual(resource.prlimit(0, resource.RLIMIT_AS, BadSeq()),
-                         limits)
+            class BadSeq:
+                def __len__(self):
+                    return 2
+                def __getitem__(self, key):
+                    lim = limits[key]
+                    return lim - 1 if lim > 0 else lim + sys.maxsize*2  # new reference
+
+            limits = resource.getrlimit(resource.RLIMIT_AS)
+            assert resource.prlimit(0, resource.RLIMIT_AS, BadSeq()) == limits
+        """)
+        script_helper.assert_python_ok('-c', code)
+
+
+# macOS maps more than the limit at startup
+@unittest.skipUnless(sys.platform == 'linux', 'Linux only')
+@unittest.skipUnless(sys.maxsize > 2**32, 'requires a 64-bit build')
+@unittest.skipIf(support.check_sanitizer(address=True, memory=True, thread=True),
+                 'sanitizers reserve a lot of address space')
+@support.requires_subprocess()
+class AddressSpaceLimitTests(unittest.TestCase):
+    # Addresses that Python reserves but doesn't use must not count against
+    # a limit on them.
+
+    def setUp(self):
+        # Not a decorator: it would skip the whole file without _testcapi
+        if not support.with_pymalloc():
+            self.skipTest('need pymalloc')
+        if resource.getrlimit(resource.RLIMIT_AS)[0] != resource.RLIM_INFINITY:
+            self.skipTest('Python reserves no addresses under a limit')
+
+    def check(self, code):
+        code = textwrap.dedent("""
+            import mmap, os, resource, subprocess, sys, threading
+            MiB = 1 << 20
+            hard = resource.getrlimit(resource.RLIMIT_AS)[1]
+            def start_thread():
+                thread = threading.Thread(target=int)
+                thread.start()
+                thread.join()
+        """) + textwrap.dedent(code)
+        # In other locales glibc can map an archive of more than 200 MiB, which
+        # counts against the limit
+        script_helper.assert_python_ok('-c', code, PYTHONMALLOC='pymalloc',
+                                       LC_ALL='C')
+
+    def test_set_limit(self):
+        calls = ['resource.setrlimit(']
+        if hasattr(resource, 'prlimit'):
+            calls += ['resource.prlimit(0, ', 'resource.prlimit(os.getpid(), ']
+        for call in calls:
+            with self.subTest(call=call):
+                self.check(f"""
+                    {call}resource.RLIMIT_AS, (512 * MiB, hard))
+                    start_thread()
+                    blocks = [bytes(100) for i in range(200_000)]
+                    del blocks
+                    bytearray(50 * MiB)
+                    blocks = [bytes(100) for i in range(200_000)]
+                """)
+
+    def test_no_memory_for_arenas(self):
+        self.check("""
+            def fill():
+                count = 0
+                blocks = None
+                try:
+                    while True:
+                        blocks = (blocks, bytes(400))
+                        count += 1
+                except MemoryError:
+                    pass
+                while blocks is not None:
+                    blocks = blocks[0]
+                return count
+            hard_data = resource.getrlimit(resource.RLIMIT_DATA)[1]
+            resource.setrlimit(resource.RLIMIT_DATA, (200 * MiB, hard_data))
+            first = fill()
+            second = fill()
+            assert second > first / 2, (first, second)
+        """)
+
+    @unittest.skipUnless(hasattr(resource, 'prlimit'), 'no prlimit')
+    def test_set_limit_by_thread_id(self):
+        self.check("""
+            def set_limit():
+                resource.prlimit(threading.get_native_id(), resource.RLIMIT_AS,
+                                 (512 * MiB, hard))
+                mmap.mmap(-1, 50 * MiB).close()
+                done.append(True)
+            done = []
+            thread = threading.Thread(target=set_limit)
+            thread.start()
+            thread.join()
+            assert done
+        """)
+
+    @unittest.skipUnless(hasattr(resource, 'prlimit'), 'no prlimit')
+    def test_set_limit_from_outside(self):
+        # Python doesn't notice the limit, but must give up the addresses when
+        # it can't free an arena
+        self.check("""
+            def fill():
+                for i in range(len(blocks)):
+                    blocks[i] = bytes(400)
+            def clear():
+                for i in range(len(blocks)):
+                    blocks[i] = None
+            # Under the limit there are no addresses for a new list
+            blocks = [None] * 50_000
+            fill()
+            code = ('import resource, sys;'
+                    'resource.prlimit(int(sys.argv[1]), resource.RLIMIT_AS,'
+                    f'                 ({512 * MiB}, {hard}))')
+            subprocess.run([sys.executable, '-c', code, str(os.getpid())],
+                           check=True)
+            clear()
+            mmap.mmap(-1, 100 * MiB).close()
+            for i in range(3):
+                fill()
+                clear()
+        """)
+
+    def test_freed_memory(self):
+        # The last block keeps its arena in use
+        for order in 'del blocks; set_limit()', 'set_limit(); del blocks':
+            with self.subTest(order=order):
+                self.check(f"""
+                    def set_limit():
+                        resource.setrlimit(resource.RLIMIT_AS,
+                                           (400 * MiB, hard))
+                    blocks = [bytes(400) for i in range(700_000)]
+                    last = blocks[-1]
+                    {order}
+                    mmap.mmap(-1, 150 * MiB).close()
+                    blocks = [bytes(400) for i in range(100_000)]
+                    assert last == bytes(400)
+                """)
+
+    @support.bigmemtest(size=3_000_000, memuse=480, dry_run=False)
+    def test_several_regions(self, size):
+        self.check(f"""
+            fill = lambda n: [bytes([i % 251]) * 400 for i in range(n)]
+            blocks = fill({size})
+            resource.setrlimit(resource.RLIMIT_AS, (2048 * MiB, hard))
+            mmap.mmap(-1, 256 * MiB).close()
+            assert all(b[0] == b[-1] == i % 251 for i, b in enumerate(blocks))
+            del blocks[::2]
+            blocks += fill({size} // 4)
+            del blocks
+            mmap.mmap(-1, 1536 * MiB).close()
+        """)
+
+    def test_inherited_limit(self):
+        self.check("""
+            resource.setrlimit(resource.RLIMIT_AS, (1536 * MiB, hard))
+            code = 'import mmap; mmap.mmap(-1, 1 << 30).close()'
+            subprocess.run([sys.executable, '-c', code], check=True)
+        """)
+
+    def test_isolated_interpreters(self):
+        import_helper.import_module('_interpreters')
+        for set_limit in 'exec(code)', 'interps[0].exec(code)':
+            with self.subTest(set_limit=set_limit):
+                self.check(f"""
+                    from concurrent import interpreters
+                    fill = ('blocks = [bytes(400) for i in range(20_000)];'
+                            'last = blocks[-1]')
+                    interps = [interpreters.create() for i in range(10)]
+                    for interp in interps:
+                        interp.exec(fill)
+                    interps.pop(3).close()
+                    interps.pop().close()
+                    code = ('import resource;'
+                            'resource.setrlimit(resource.RLIMIT_AS,'
+                            f'                   ({{400 * MiB}}, {{hard}}))')
+                    {set_limit}
+                    mmap.mmap(-1, 100 * MiB).close()
+                    interps.append(interpreters.create())
+                    interps[-1].exec(fill)
+                    for interp in interps:
+                        interp.exec('del blocks;' + fill)
+                        interp.exec('assert last == bytes(400)')
+                        interp.close()
+                """)
+
+    def test_closed_interpreters(self):
+        import_helper.import_module('_interpreters')
+        self.check("""
+            from concurrent import interpreters
+            def address_space():
+                with open('/proc/self/statm') as f:
+                    return int(f.read().split()[0]) * mmap.PAGESIZE
+            def use_interpreter():
+                interp = interpreters.create()
+                interp.exec('blocks = [bytes(400) for i in range(20_000)]')
+                interp.close()
+            use_interpreter()
+            before = address_space()
+            for i in range(10):
+                use_interpreter()
+            assert address_space() - before < 200 * MiB
+        """)
 
 
 if __name__ == "__main__":

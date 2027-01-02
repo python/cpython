@@ -168,6 +168,7 @@ static const PyConfigSpec PYCONFIG_SPEC[] = {
 #endif
     SPEC(malloc_stats, BOOL, READ_ONLY, NO_SYS),
     SPEC(pymalloc_hugepages, BOOL, READ_ONLY, NO_SYS),
+    SPEC(pymalloc_reserve, BOOL, READ_ONLY, NO_SYS),
     SPEC(orig_argv, WSTR_LIST, READ_ONLY, SYS_ATTR("orig_argv")),
     SPEC(parse_argv, BOOL, READ_ONLY, NO_SYS),
     SPEC(pathconfig_warnings, BOOL, READ_ONLY, NO_SYS),
@@ -539,6 +540,7 @@ static const char usage_envvars[] =
 "#E{PYTHONPATH}      : '#D'-separated list of directories prefixed to the\n"
 "                  default module search path.  The result is sys.path.\n"
 "#E{PYTHONPLATLIBDIR}: override sys.platlibdir\n"
+"#E{PYTHON_PYMALLOC_RESERVE}: set to 0 to not reserve addresses for pymalloc arenas\n"
 "#E{PYTHONSTARTUP}   : file executed on interactive startup (no default)\n"
 "#E{PYTHONUSERBASE}  : defines the user base directory (site.USER_BASE)\n"
 "\n"
@@ -1000,6 +1002,7 @@ config_check_consistency(const PyConfig *config)
     assert(config->dump_refs >= 0);
     assert(config->malloc_stats >= 0);
     assert(config->pymalloc_hugepages >= 0);
+    assert(config->pymalloc_reserve >= 0);
     assert(config->site_import >= 0);
     assert(config->bytes_warning >= 0);
     assert(config->warn_default_encoding >= 0);
@@ -1155,6 +1158,7 @@ _PyConfig_InitCompatConfig(PyConfig *config)
     config->int_max_str_digits = -1;
     config->_is_python_build = 0;
     config->code_debug_ranges = 1;
+    config->pymalloc_reserve = 1;
     config->cpu_count = -1;
     config->lazy_imports = -1;
 #ifdef Py_GIL_DISABLED
@@ -1925,6 +1929,13 @@ config_read_env_vars(PyConfig *config)
                 value = 1;
             }
             config->pymalloc_hugepages = (value > 0);
+        }
+    }
+    {
+        const char *env = _Py_GetEnv(use_env, "PYTHON_PYMALLOC_RESERVE");
+        int value;
+        if (env && _Py_str_to_int(env, &value) == 0 && value == 0) {
+            config->pymalloc_reserve = 0;
         }
     }
 
@@ -2945,6 +2956,7 @@ _PyConfig_Write(const PyConfig *config, _PyRuntimeState *runtime)
 #ifdef PYMALLOC_USE_HUGEPAGES
     runtime->allocators.use_hugepages = config->pymalloc_hugepages;
 #endif
+    runtime->allocators.use_arena_regions = config->pymalloc_reserve;
 
     return _PyStatus_OK();
 }
