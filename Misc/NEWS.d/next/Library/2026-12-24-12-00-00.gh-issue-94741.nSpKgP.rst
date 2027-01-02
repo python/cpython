@@ -1,0 +1,1 @@
+Fix importing portions of a namespace package created by a :file:`-nspkg.pth` file from other :data:`sys.path` entries when :data:`sys.path` is not modified after the site initialization (for example with :option:`-P`).
