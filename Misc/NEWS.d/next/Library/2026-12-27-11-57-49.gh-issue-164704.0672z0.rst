@@ -1,0 +1,2 @@
+Fix a crash in :meth:`!xml.etree.ElementTree.Element.__setstate__` when the
+state dictionary is modified during the call.

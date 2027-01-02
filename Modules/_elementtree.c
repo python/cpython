@@ -1181,22 +1181,34 @@ element_setstate_from_Python(elementtreestate *st, ElementObject *self,
     static char *kwlist[] = {PICKLED_TAG, PICKLED_ATTRIB, PICKLED_TEXT,
                              PICKLED_TAIL, PICKLED_CHILDREN, 0};
     PyObject *args;
+    PyObject *copy;
     PyObject *tag, *attrib, *text, *tail, *children;
     PyObject *retval;
 
     tag = attrib = text = tail = children = NULL;
-    args = PyTuple_New(0);
-    if (!args)
+    /* parsed values are borrowed, so parse a private copy that finalizers
+       and comparisons cannot mutate. */
+    copy = PyDict_Copy(state);
+    if (!copy) {
         return NULL;
+    }
+    args = PyTuple_New(0);
+    if (!args) {
+        Py_DECREF(copy);
+        return NULL;
+    }
 
-    if (PyArg_ParseTupleAndKeywords(args, state, "|$OOOOO", kwlist, &tag,
+    if (PyArg_ParseTupleAndKeywords(args, copy, "|$OOOOO", kwlist, &tag,
                                     &attrib, &text, &tail, &children))
+    {
         retval = element_setstate_from_attributes(st, self, tag, attrib, text,
                                                   tail, children);
-    else
+    }
+    else {
         retval = NULL;
-
+    }
     Py_DECREF(args);
+    Py_DECREF(copy);
     return retval;
 }
 
