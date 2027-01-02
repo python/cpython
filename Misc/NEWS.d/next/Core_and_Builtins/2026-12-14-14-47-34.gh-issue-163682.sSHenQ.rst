@@ -1,0 +1,1 @@
+Fix a memory safety bug in the free-threaded build where memory pages left behind by exited threads could be reused before concurrent readers finished accessing them.
