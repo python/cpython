@@ -1,8 +1,10 @@
 import sys
+import textwrap
 import unittest
 
 from test.support import import_helper
 from test.support import threading_helper
+from test.support.script_helper import assert_python_ok
 from test.support.threading_helper import run_concurrently
 
 # Skip the test if the extension is missing
@@ -49,6 +51,45 @@ class TestQSBR(unittest.TestCase):
         _testinternalcapi = import_helper.import_module('_testinternalcapi')
         goal, seq = _testinternalcapi.qsbr_advance_and_check_signals()
         self.assertGreaterEqual(seq, goal)
+
+
+@threading_helper.requires_working_threading()
+class TestInterpreterStateCAPI(unittest.TestCase):
+    def test_pyinterpreterstate_getdict_thread_safe(self):
+        # gh-164306: Concurrent first calls to PyInterpreterState_GetDict()
+        # must return the same dict. The dict is created by the first call,
+        # so run the threads in a new process.
+        NTHREADS = 8
+        code = textwrap.dedent(f"""
+            import threading
+            import _testlimitedcapi
+
+            NTHREADS = {NTHREADS}
+            get_dict = _testlimitedcapi.interpreterstate_get_dict
+            barrier = threading.Barrier(NTHREADS + 1)
+            go = False
+            results = [None] * NTHREADS
+
+            def worker(i):
+                barrier.wait()
+                # Spin so that the threads make the call at the same time
+                while not go:
+                    pass
+                results[i] = get_dict()
+
+            threads = [threading.Thread(target=worker, args=(i,))
+                       for i in range(NTHREADS)]
+            for thread in threads:
+                thread.start()
+            barrier.wait()
+            go = True
+            for thread in threads:
+                thread.join()
+            interp_dict = get_dict()
+            print(sum(d is interp_dict for d in results))
+        """)
+        _, out, _ = assert_python_ok('-c', code)
+        self.assertEqual(int(out), NTHREADS)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,4 @@
+Fix a data race in :c:func:`PyInterpreterState_GetDict` on the
+:term:`free-threaded build`. Threads making the first call at the same time
+could each get a different dictionary: only one of them was kept and the
+items stored in the others were lost.
