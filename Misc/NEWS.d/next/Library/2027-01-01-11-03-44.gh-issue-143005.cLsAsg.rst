@@ -1,0 +1,3 @@
+Fix a crash when the :attr:`~object.__class__` attribute of a :mod:`ctypes`
+object is set to an incompatible :mod:`!ctypes` type, for example an array
+type with larger length.  :exc:`TypeError` is now raised.

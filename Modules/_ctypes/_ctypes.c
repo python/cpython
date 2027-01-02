@@ -3162,6 +3162,109 @@ static PyMemberDef PyCData_members[] = {
     { NULL },
 };
 
+static int
+is_same_argtypes(PyObject *a, PyObject *b)
+{
+    if (a == NULL || b == NULL) {
+        return a == b;
+    }
+    Py_ssize_t n = PyTuple_GET_SIZE(a);
+    if (n != PyTuple_GET_SIZE(b)) {
+        return 0;
+    }
+    for (Py_ssize_t i = 0; i < n; i++) {
+        if (PyTuple_GET_ITEM(a, i) != PyTuple_GET_ITEM(b, i)) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/* Return 1 if an instance of a type with old_info can become an instance of
+   new_type, 0 otherwise.  The types should describe the same data. */
+static int
+is_compatible_type(ctypes_state *st, PyTypeObject *old_type, StgInfo *old_info,
+                   PyTypeObject *new_type, StgInfo *new_info)
+{
+    if (old_info->size != new_info->size) {
+        return 0;
+    }
+    if (PyType_IsSubtype(old_type, st->Simple_Type)) {
+        /* getfunc depends on the type code and the byte order. */
+        return (PyType_IsSubtype(new_type, st->Simple_Type)
+                && old_info->getfunc == new_info->getfunc);
+    }
+    if (PyType_IsSubtype(old_type, st->PyCArray_Type)) {
+        return (PyType_IsSubtype(new_type, st->PyCArray_Type)
+                && old_info->length == new_info->length
+                && old_info->proto == new_info->proto);
+    }
+    if (PyType_IsSubtype(old_type, st->PyCPointer_Type)) {
+        return (PyType_IsSubtype(new_type, st->PyCPointer_Type)
+                && old_info->proto == new_info->proto);
+    }
+    if (!PyType_IsSubtype(old_type, new_type)
+        && !PyType_IsSubtype(new_type, old_type))
+    {
+        return 0;
+    }
+    if (PyType_IsSubtype(old_type, st->PyCFuncPtr_Type)) {
+        return (old_info->flags == new_info->flags
+                && old_info->restype == new_info->restype
+                && is_same_argtypes(old_info->argtypes, new_info->argtypes));
+    }
+    /* Structures and unions.  The subclass should not add fields. */
+    return old_info->length == new_info->length;
+}
+
+static PyObject *
+PyCData_get_class(PyObject *self, void *Py_UNUSED(closure))
+{
+    return Py_NewRef(Py_TYPE(self));
+}
+
+static int
+PyCData_set_class(PyObject *self, PyObject *value, void *Py_UNUSED(closure))
+{
+    StgInfo *new_info = NULL;
+    if (value != NULL && PyType_Check(value)) {
+        ctypes_state *st = get_module_state_by_def(Py_TYPE(Py_TYPE(self)));
+        StgInfo *old_info;
+        if (PyStgInfo_FromObject(st, self, &old_info) < 0
+            || PyStgInfo_FromType(st, value, &new_info) < 0)
+        {
+            return -1;
+        }
+        if (old_info == NULL || new_info == NULL
+            || !is_compatible_type(st, Py_TYPE(self), old_info,
+                                   (PyTypeObject *)value, new_info))
+        {
+            PyErr_Format(PyExc_TypeError,
+                         "__class__ assignment: '%T' object is not compatible "
+                         "with '%N'", self, value);
+            return -1;
+        }
+        /* _fields_ cannot be set after creating an instance. */
+        stginfo_set_dict_final(new_info);
+    }
+    /* Call the setter of object.__class__. */
+    PyObject *descr = PyDict_GetItemWithError(
+        _PyType_GetDict(&PyBaseObject_Type), &_Py_ID(__class__));
+    if (descr == NULL) {
+        if (!PyErr_Occurred()) {
+            PyErr_SetString(PyExc_AttributeError, "__class__");
+        }
+        return -1;
+    }
+    return Py_TYPE(descr)->tp_descr_set(descr, self, value);
+}
+
+static PyGetSetDef PyCData_getsets[] = {
+    { "__class__", PyCData_get_class, PyCData_set_class,
+      PyDoc_STR("the object's class"), NULL },
+    { NULL },
+};
+
 /* Find the innermost type of an array type, returning a borrowed reference */
 static PyObject *
 PyCData_item_type(ctypes_state *st, PyObject *type)
@@ -3366,6 +3469,7 @@ PyCData_create_type(PyObject *mod)
         {Py_tp_clear, PyCData_clear},
         {Py_tp_methods, PyCData_methods},
         {Py_tp_members, PyCData_members},
+        {Py_tp_getset, PyCData_getsets},
         {Py_bf_getbuffer, PyCData_NewGetBuffer},
         {0, NULL},
     };
