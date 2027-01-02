@@ -94,7 +94,17 @@ class IsolatedAsyncioTestCase(TestCase):
         # correct loop instance.
         self._asyncioRunner.get_loop()
         self._asyncioTestContext.run(self.setUp)
-        self._callAsync(self.asyncSetUp)
+        outcome = self._outcome
+        if outcome is None or not outcome.success:
+            # Called from debug(), or a subtest failed in setUp().
+            self._callAsync(self.asyncSetUp)
+            return
+        with outcome.testPartExecutor(self):
+            self._callAsync(self.asyncSetUp)
+        if not outcome.success:
+            # run() will not call _callTearDown(), but setUp() succeeded.
+            with outcome.testPartExecutor(self):
+                self._asyncioTestContext.run(self.tearDown)
 
     def _callTestMethod(self, method):
         result = self._callMaybeAsync(method)
@@ -106,8 +116,16 @@ class IsolatedAsyncioTestCase(TestCase):
             warnings.warn(msg, DeprecationWarning, stacklevel=4)
 
     def _callTearDown(self):
-        self._callAsync(self.asyncTearDown)
-        self._asyncioTestContext.run(self.tearDown)
+        if self._outcome is None:
+            # Called from debug().
+            self._callAsync(self.asyncTearDown)
+            self._asyncioTestContext.run(self.tearDown)
+        else:
+            # Call tearDown() even if asyncTearDown() fails.
+            with self._outcome.testPartExecutor(self):
+                self._callAsync(self.asyncTearDown)
+            with self._outcome.testPartExecutor(self):
+                self._asyncioTestContext.run(self.tearDown)
 
     def _callCleanup(self, function, *args, **kwargs):
         self._callMaybeAsync(function, *args, **kwargs)

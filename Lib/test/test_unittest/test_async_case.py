@@ -253,6 +253,155 @@ class TestAsyncCase(unittest.TestCase):
         test.doCleanups()
         self.assertEqual(events, ['asyncSetUp', 'test', 'asyncTearDown', 'cleanup'])
 
+    def test_tear_down_after_exception_in_async_setup(self):
+        # gh-96139: tearDown() is called if setUp() succeeds.
+        class Test(unittest.IsolatedAsyncioTestCase):
+            def setUp(self):
+                events.append('setUp')
+                VAR.set(VAR.get() + ('setUp',))
+
+            async def asyncSetUp(self):
+                events.append('asyncSetUp')
+                self.addAsyncCleanup(self.on_cleanup)
+                raise exc
+
+            async def test_func(self):
+                events.append('test')
+
+            async def asyncTearDown(self):
+                events.append('asyncTearDown')
+
+            def tearDown(self):
+                events.append('tearDown')
+                # It is run in the same context as setUp().
+                self.assertEqual(VAR.get(), ('setUp',))
+                if tear_down_fails:
+                    raise MyException('tearDown error')
+
+            async def on_cleanup(self):
+                events.append('cleanup')
+
+        expected = ['setUp', 'asyncSetUp', 'tearDown', 'cleanup']
+
+        events = []
+        tear_down_fails = False
+        exc = MyException('asyncSetUp error')
+        result = Test("test_func").run()
+        self.assertEqual(events, expected)
+        self.assertEqual(len(result.errors), 1)
+        self.assertIn('MyException: asyncSetUp error', result.errors[0][1])
+
+        events = []
+        exc = unittest.SkipTest('reason')
+        result = Test("test_func").run()
+        self.assertEqual(events, expected)
+        self.assertEqual(result.errors, [])
+        self.assertEqual([reason for _, reason in result.skipped], ['reason'])
+
+        # Both errors are reported, in the order they occurred.
+        events = []
+        tear_down_fails = True
+        exc = MyException('asyncSetUp error')
+        result = Test("test_func").run()
+        self.assertEqual(events, expected)
+        self.assertEqual(len(result.errors), 2)
+        self.assertIn('MyException: asyncSetUp error', result.errors[0][1])
+        self.assertIn('MyException: tearDown error', result.errors[1][1])
+
+        # debug() stops at the first exception.
+        events = []
+        test = Test("test_func")
+        self.addCleanup(test._tearDownAsyncioRunner)
+        with self.assertRaisesRegex(MyException, 'asyncSetUp error'):
+            test.debug()
+        self.assertEqual(events, ['setUp', 'asyncSetUp'])
+
+    def test_no_tear_down_after_subtest_failure_in_setup(self):
+        class Test(unittest.IsolatedAsyncioTestCase):
+            def setUp(self):
+                events.append('setUp')
+                with self.subTest():
+                    self.fail('setUp failure')
+
+            async def asyncSetUp(self):
+                events.append('asyncSetUp')
+
+            async def test_func(self):
+                events.append('test')
+
+            def tearDown(self):
+                events.append('tearDown')
+
+        events = []
+        result = Test("test_func").run()
+        self.assertEqual(events, ['setUp', 'asyncSetUp'])
+        self.assertEqual(len(result.failures), 1)
+
+    def test_tear_down_after_exception_in_async_tear_down(self):
+        # gh-96139: tearDown() is called if setUp() succeeds.
+        class Test(unittest.IsolatedAsyncioTestCase):
+            async def test_func(self):
+                events.append('test')
+                self.addAsyncCleanup(self.on_cleanup)
+
+            async def asyncTearDown(self):
+                events.append('asyncTearDown')
+                raise MyException('asyncTearDown error')
+
+            def tearDown(self):
+                events.append('tearDown')
+                raise MyException('tearDown error')
+
+            async def on_cleanup(self):
+                events.append('cleanup')
+
+        events = []
+        result = Test("test_func").run()
+        self.assertEqual(events, ['test', 'asyncTearDown', 'tearDown', 'cleanup'])
+        self.assertEqual(len(result.errors), 2)
+        self.assertIn('MyException: asyncTearDown error', result.errors[0][1])
+        self.assertIn('MyException: tearDown error', result.errors[1][1])
+
+        # debug() stops at the first exception.
+        events = []
+        test = Test("test_func")
+        self.addCleanup(test._tearDownAsyncioRunner)
+        with self.assertRaisesRegex(MyException, 'asyncTearDown error'):
+            test.debug()
+        self.assertEqual(events, ['test', 'asyncTearDown'])
+
+    def test_tear_down_with_subtest_and_failfast(self):
+        # An earlier failure or skip should not stop tearDown() after
+        # a successful subtest.
+        class Test(unittest.IsolatedAsyncioTestCase):
+            async def asyncSetUp(self):
+                if fail_in == 'asyncSetUp':
+                    raise exc
+
+            async def test_func(self):
+                pass
+
+            async def asyncTearDown(self):
+                if fail_in == 'asyncTearDown':
+                    raise exc
+
+            def tearDown(self):
+                with self.subTest():
+                    events.append('subtest')
+                events.append('tearDown')
+
+        for fail_in in 'asyncSetUp', 'asyncTearDown':
+            for exc in MyException('error'), unittest.SkipTest('reason'):
+                with self.subTest(fail_in=fail_in, exc=exc):
+                    events = []
+                    result = unittest.TestResult()
+                    result.failfast = True
+                    Test("test_func").run(result)
+                    self.assertEqual(events, ['subtest', 'tearDown'])
+                    is_skip = isinstance(exc, unittest.SkipTest)
+                    self.assertEqual(len(result.skipped), int(is_skip))
+                    self.assertEqual(len(result.errors), int(not is_skip))
+
     @force_not_colorized
     def test_exception_in_tear_clean_up(self):
         class Test(unittest.IsolatedAsyncioTestCase):
