@@ -1178,6 +1178,16 @@ class TestAddressHeader(TestHeaderBase):
              'example.com',
              None),
 
+        'empty_quoted_local_part':
+            ('Nobody <""@example.org>',
+             [],
+             'Nobody <""@example.org>',
+             'Nobody',
+             '""@example.org',
+             '',
+             'example.org',
+             None),
+
         'quoted_strings_in_local_part':
             ('""example" example"@example.com',
              [errors.InvalidHeaderDefect]*3,
@@ -1506,6 +1516,13 @@ class TestAddressAndGroup(TestEmailBase):
         self.assertEqual(a.addr_spec, 'bar@baz')
         self.assertEqual(str(a), 'bar@baz')
 
+    def test_empty_quoted_local_part(self):
+        a = Address(addr_spec='""@example.org')
+        self.assertEqual(a.username, '')
+        self.assertEqual(a.domain, 'example.org')
+        self.assertEqual(a.addr_spec, '""@example.org')
+        self.assertEqual(str(a), '""@example.org')
+
     def test_null_address(self):
         a = Address()
         self.assertEqual(a.display_name, '')
@@ -1515,13 +1532,13 @@ class TestAddressAndGroup(TestEmailBase):
         self.assertEqual(str(a), '<>')
 
     def test_domain_only(self):
-        # This isn't really a valid address.
         a = Address(domain='buzz')
         self.assertEqual(a.display_name, '')
         self.assertEqual(a.username, '')
         self.assertEqual(a.domain, 'buzz')
-        self.assertEqual(a.addr_spec, '@buzz')
-        self.assertEqual(str(a), '@buzz')
+        self.assertEqual(a.addr_spec, '""@buzz')
+        self.assertEqual(str(a), '""@buzz')
+        self.assertEqual(Address(addr_spec=a.addr_spec), a)
 
     def test_username_only(self):
         # This isn't really a valid address.
