@@ -14,6 +14,16 @@ Tkinter dialogs
 The :mod:`!tkinter.simpledialog` module contains convenience classes and
 functions for creating simple modal dialogs to get a value from the user.
 
+The built-in texts of the dialogs, such as the labels of the standard buttons
+and the warning messages, are translated.
+They are looked up with :func:`gettext.gettext` first,
+so that the application can provide translations in its own message catalog,
+and then in Tk's message catalog,
+which translates the same texts in the dialogs implemented in Tk.
+
+.. versionchanged:: next
+   The built-in texts are now translated.
+
 
 .. function:: askfloat(title, prompt, *, initialvalue=None, minvalue=None, maxvalue=None, parent=None, use_ttk=True)
               askinteger(title, prompt, *, initialvalue=None, minvalue=None, maxvalue=None, parent=None, use_ttk=True)
@@ -231,10 +241,14 @@ These do not emulate the native look-and-feel of the platform.
    :mod:`tkinter.ttk` widgets; when false, from the classic :mod:`tkinter`
    widgets.
 
+   The built-in texts of the dialog are translated,
+   like in the :mod:`tkinter.simpledialog` dialogs.
+
    .. versionchanged:: 3.16
       The dialog is now built from the themed :mod:`tkinter.ttk` widgets by
       default, instead of the classic :mod:`tkinter` widgets.
       Added the *use_ttk* parameter.
+      The built-in texts are now translated.
 
    .. method:: cancel_command(event=None)
 

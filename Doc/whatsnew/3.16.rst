@@ -1077,6 +1077,14 @@ tkinter
   the :class:`~tkinter.Text` widget.
   (Contributed by Serhiy Storchaka in :gh:`159301`.)
 
+* The built-in texts of the :mod:`tkinter.simpledialog` and
+  :mod:`tkinter.filedialog` dialogs implemented in Python, such as the labels
+  of the standard buttons and the warning messages, are now translated:
+  with :func:`gettext.gettext` if the application provides a translation,
+  and otherwise with Tk's message catalog, like in the dialogs implemented
+  in Tk.
+  (Contributed by Serhiy Storchaka in :gh:`75794`.)
+
 
 turtle
 ------

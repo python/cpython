@@ -1,15 +1,18 @@
 import contextlib
+import gettext
 import sys
 import unittest
 import tkinter
 from tkinter import messagebox, ttk, simpledialog
 from test.support import requires, swap_attr
 from test.test_tkinter.support import setUpModule  # noqa: F401
-from test.test_tkinter.support import AbstractDefaultRootTest, AbstractDialogTest
+from test.test_tkinter.support import (AbstractDefaultRootTest, AbstractDialogTest,
+                                     requires_tk)
 from tkinter.simpledialog import (Dialog, SimpleDialog,
                                   askinteger, askfloat, askstring,
                                   _QueryInteger, _QueryFloat, _QueryString,
-                                  _underline_ampersand, _find_alt_key_target)
+                                  _underline_ampersand, _find_alt_key_target,
+                                  _mc)
 
 requires('gui')
 
@@ -28,6 +31,54 @@ def _no_modal_loop():
     with swap_attr(simpledialog, '_temp_grab_focus', _no_grab), \
          swap_attr(Dialog, 'mainloop', lambda self: None):
         yield
+
+
+def set_mclocale(test, root, locale):
+    # Switch Tk's message catalog to the locale for the duration of the test.
+    old = root.tk.call('::msgcat::mclocale')
+    root.tk.call('::msgcat::mclocale', locale)
+    test.addCleanup(root.tk.call, '::msgcat::mclocale', old)
+
+
+def fake_gettext(translations):
+    # Replace gettext.gettext() with a lookup in the translations dict.
+    return swap_attr(gettext, 'gettext',
+                     lambda msgid: translations.get(msgid, msgid))
+
+
+class MessageCatalogTest(AbstractDialogTest, unittest.TestCase):
+
+    def test_untranslated(self):
+        set_mclocale(self, self.root, 'en')
+        self.assertEqual(_mc(self.root, '&OK'), '&OK')
+        self.assertEqual(_mc(self.root, 'Spam'), 'Spam')
+        self.assertEqual(_mc(self.root, 'Spam %s and %s', 'egg', '%s'),
+                         'Spam egg and %s')
+        # The result is always a string.
+        self.assertEqual(_mc(self.root, '%s', 42), '42')
+        with fake_gettext({'Spam %s': '%s'}):
+            self.assertEqual(_mc(self.root, 'Spam %s', 42), '42')
+
+    @requires_tk(8, 6, 5)  # msgcat 1.6 loads the catalogs on mclocale
+    def test_msgcat(self):
+        # The strings that gettext does not translate are looked up in Tk's
+        # message catalog.
+        set_mclocale(self, self.root, 'de')
+        self.assertEqual(_mc(self.root, '&Cancel'), '&Abbruch')
+        self.assertEqual(_mc(self.root, 'Spam'), 'Spam')
+        self.assertEqual(_mc(self.root, 'File "%1$s" already exists.\n\n',
+                             'spam%s'),
+                         'Die Datei "spam%s" ist bereits vorhanden.\n\n')
+        self.assertEqual(_mc(self.root, 'Spam %s', 'egg'), 'Spam egg')
+
+    @requires_tk(8, 6, 5)  # msgcat 1.6 loads the catalogs on mclocale
+    def test_gettext(self):
+        # gettext takes precedence over Tk's message catalog.
+        set_mclocale(self, self.root, 'de')
+        with fake_gettext({'&Cancel': 'S&kasuvaty', 'Spam %s': 'Shynka %s'}):
+            self.assertEqual(_mc(self.root, '&Cancel'), 'S&kasuvaty')
+            self.assertEqual(_mc(self.root, 'Spam %s', 'egg%s'), 'Shynka egg%s')
+            self.assertEqual(_mc(self.root, '&Directory:'), '&Verzeichnis:')
 
 
 class SimpleDialogTest(AbstractDialogTest, unittest.TestCase):
@@ -370,6 +421,21 @@ class DialogTest(AbstractDialogTest, unittest.TestCase):
         self.assertEqual(str(ok.cget('text')), 'OK')
         self.assertEqual(ok.cget('underline'), 0 if self.wantobjects else '0')
 
+    @requires_tk(8, 6, 5)  # msgcat 1.6 loads the catalogs on mclocale
+    def test_translated_buttons(self):
+        # The button labels are translated, like in tk::MessageBox.
+        set_mclocale(self, self.root, 'de')
+        d = self.open()
+        cancel = d.children['cancel']
+        self.assertEqual(str(cancel.cget('text')), 'Abbruch')
+        self.assertEqual(cancel.cget('underline'), 0 if self.wantobjects else '0')
+        with fake_gettext({'&OK': 'Gu&t', '&Cancel': '&Skasuvaty'}):
+            d = self.open()
+        ok = d.children['ok']
+        self.assertEqual(str(ok.cget('text')), 'Gut')
+        self.assertEqual(ok.cget('underline'), 2 if self.wantobjects else '2')
+        self.assertEqual(str(d.children['cancel'].cget('text')), 'Skasuvaty')
+
     def test_default_ring(self):
         # The default ring follows the keyboard focus among the buttons.
         d = self.open()
@@ -564,6 +630,28 @@ class QueryDialogTest(AbstractDialogTest, unittest.TestCase):
             self.assertIsNone(d.result)
         self.assertTrue(d.winfo_exists())
         self.assertEqual(len(warnings), 2)
+
+    def test_translated_warnings(self):
+        warnings = []
+        d = self.open(_QueryInteger, minvalue=10, maxvalue=20)
+        translations = {
+            'Illegal value': 'Bad value',
+            'Not an integer.': 'No integer.',
+            'Please try again': 'Try again',
+            'Too small': 'Small',
+            'The allowed minimum value is %s. Please try again.': 'Min %s.',
+            'Too large': 'Large',
+            'The allowed maximum value is %s. Please try again.': 'Max %s.',
+        }
+        with fake_gettext(translations), \
+             swap_attr(messagebox, 'showwarning',
+                       lambda *a, **k: warnings.append(a)):
+            self.enter(d, 'spam')
+            self.enter(d, '5')
+            self.enter(d, '25')
+        self.assertEqual(warnings, [('Bad value', 'No integer.\nTry again'),
+                                    ('Small', 'Min 10.'),
+                                    ('Large', 'Max 20.')])
 
     def test_boundary_values_accepted(self):
         # The min/max checks are inclusive: a value equal to a bound passes.

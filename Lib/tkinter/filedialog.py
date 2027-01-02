@@ -27,7 +27,8 @@ from tkinter import ttk
 from tkinter import messagebox
 from tkinter import commondialog
 from tkinter.simpledialog import (_setup_dialog, _place_window, _temp_grab_focus,
-                                  _underline_ampersand, _find_alt_key_target)
+                                  _underline_ampersand, _find_alt_key_target,
+                                  _mc)
 
 
 dialogstates = {}
@@ -106,7 +107,7 @@ class FileDialog:
         return listbox, vbar, hbar
 
     def __init__(self, master, title=None, *, use_ttk=True):
-        if title is None: title = self.title
+        if title is None: title = _mc(master, self.title)
         self.master = master
         self.use_ttk = use_ttk
         self.directory = None
@@ -175,7 +176,7 @@ class FileDialog:
                 ('cancel', '&Cancel', self.cancel_command))):
             # Create a button with an accelerator key marked by "&" in the text,
             # like SimpleDialog and Dialog (cf. tk::AmpWidget).
-            text, underline = _underline_ampersand(label)
+            text, underline = _underline_ampersand(_mc(self.top, label))
             button = self._widget('Button', self.botframe, name=name, text=text,
                                   underline=underline, command=command,
                                   default=ACTIVE if name == 'ok' else NORMAL)
@@ -250,7 +251,7 @@ class FileDialog:
     def _label(self, master, label, target):
         # Create a field label whose "&" accelerator focuses the target widget,
         # like the labels of the Motif file dialog (cf. xmfbox.tcl).
-        text, underline = _underline_ampersand(label)
+        text, underline = _underline_ampersand(_mc(master, label))
         widget = self._widget('Label', master, text=text, underline=underline,
                               anchor=W)
         widget.bind('<<AltUnderlined>>', lambda e: target.focus_set())
@@ -413,9 +414,12 @@ class SaveFileDialog(FileDialog):
             if os.path.isdir(file):
                 self.master.bell()
                 return
+            # Use the message of the Motif file dialog (cf. xmfbox.tcl), so
+            # that Tk's message catalog translates it.
+            message = (_mc(self.top, 'File "%1$s" already exists.\n\n', file) +
+                       _mc(self.top, 'Replace existing file?'))
             if not messagebox.askyesno(
-                    "Overwrite Existing File",
-                    "Overwrite existing file %r?" % (file,),
+                    _mc(self.top, "Overwrite Existing File"), message,
                     icon=messagebox.WARNING, parent=self.top):
                 return
         else:
