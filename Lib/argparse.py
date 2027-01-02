@@ -2836,7 +2836,7 @@ class ArgumentParser(_AttributeHolder, _ActionsContainer):
                 if all(isinstance(choice, str) for choice in action.choices):
                     suggestions = difflib.get_close_matches(value, action.choices, 1)
                     if suggestions:
-                        args['closest'] = suggestions[0]
+                        args['closest'] = str(suggestions[0])
                         msg = _('invalid choice: %(value)r, maybe you meant %(closest)r? '
                                 '(choose from %(choices)s)')
 

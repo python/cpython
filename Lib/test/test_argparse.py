@@ -3,10 +3,12 @@
 import _colorize
 import contextlib
 import copy
+import enum
 import functools
 import io
 import operator
 import os
+import re
 import shutil
 import stat
 import sys
@@ -1250,6 +1252,30 @@ class TestStrEnumChoices(TestCase):
             r"invalid choice: 'yellow' \(choose from 'red', 'green', 'blue'\)",
             parser.parse_args,
             ['--color', 'yellow'],
+        )
+
+    def test_invalid_enum_value_suggests_str_choice(self):
+        parser = argparse.ArgumentParser(exit_on_error=False)
+        parser.add_argument('--color', choices=self.Color)
+        self.assertRaisesRegex(
+            argparse.ArgumentError,
+            re.escape("invalid choice: 'reed', maybe you meant 'red'? "
+                      "(choose from 'red', 'green', 'blue')"),
+            parser.parse_args,
+            ['--color', 'reed'],
+        )
+
+    def test_invalid_enum_subparser_suggests_str_choice(self):
+        parser = argparse.ArgumentParser(exit_on_error=False)
+        subparsers = parser.add_subparsers(required=True)
+        subparsers.add_parser(self.Color.RED)
+        subparsers.add_parser(self.Color.BLUE)
+        self.assertRaisesRegex(
+            argparse.ArgumentError,
+            re.escape("invalid choice: 'reed', maybe you meant 'red'? "
+                      "(choose from 'red', 'blue')"),
+            parser.parse_args,
+            ['reed'],
         )
 
 # ================
@@ -2664,6 +2690,20 @@ class TestArgumentAndSubparserSuggestions(TestCase):
             "error: argument foo: invalid choice: '3' (choose from '1', '2')",
             excinfo.exception.stderr,
         )
+
+    def test_suggestions_choices_str_subclass(self):
+        class CustomStr(enum.StrEnum):
+            BAR = enum.auto()
+            BAZ = 'baz'
+
+        parser = ErrorRaisingArgumentParser()
+        parser.add_argument('foo', choices=[CustomStr.BAR, CustomStr.BAZ])
+        msg = re.escape(
+            "error: argument foo: invalid choice: 'bazz', maybe you meant "
+            "'baz'? (choose from 'bar', 'baz')"
+        )
+        with self.assertRaisesRegex(ArgumentParserError, msg):
+            parser.parse_args(('bazz',))
 
 
 class TestInvalidAction(TestCase):
