@@ -74,6 +74,14 @@ def _ymd2ord(year, month, day):
             _days_before_month(year, month) +
             day)
 
+def _local_seconds(u):
+    "POSIX timestamp -> local time in seconds, where 01-Jan-0001 is day 1."
+    # The result may be in year MINYEAR-1 or MAXYEAR+1.
+    y, m, d, hh, mm, ss = _time.localtime(u)[:6]
+    return ((_ymd2ord(y, m, d) * 24 + hh) * 60 + mm) * 60 + ss
+
+_EPOCH_SECONDS = _ymd2ord(1970, 1, 1) * 24 * 3600
+
 _DI400Y = _days_before_year(401)    # number of days in 400 years
 _DI100Y = _days_before_year(101)    #    "    "   "   " 100   "
 _DI4Y   = _days_before_year(5)      #    "    "   "   "   4   "
@@ -1832,13 +1840,13 @@ class datetime(date):
             if t < max_fold_seconds and sys.platform.startswith("win"):
                 return result
 
-            y, m, d, hh, mm, ss = converter(t - max_fold_seconds)[:6]
-            probe1 = cls(y, m, d, hh, mm, ss, us, tz)
-            trans = result - probe1 - timedelta(0, max_fold_seconds)
-            if trans.days < 0:
-                y, m, d, hh, mm, ss = converter(t + trans // timedelta(0, 1))[:6]
-                probe2 = cls(y, m, d, hh, mm, ss, us, tz)
-                if probe2 == result:
+            result_seconds = (((_ymd2ord(y, m, d) * 24 + hh) * 60 + mm) * 60
+                              + ss)
+            probe1 = _local_seconds(t - max_fold_seconds)
+            trans = result_seconds - probe1 - max_fold_seconds
+            if trans < 0:
+                probe2 = _local_seconds(t + trans)
+                if probe2 == result_seconds:
                     result._fold = 1
         elif tz is not None:
             result = tz.fromutc(result)
@@ -1970,8 +1978,7 @@ class datetime(date):
         max_fold_seconds = 24 * 3600
         t = (self - epoch) // timedelta(0, 1)
         def local(u):
-            y, m, d, hh, mm, ss = _time.localtime(u)[:6]
-            return (datetime(y, m, d, hh, mm, ss) - epoch) // timedelta(0, 1)
+            return _local_seconds(u) - _EPOCH_SECONDS
 
         # Our goal is to solve t = local(u) for u.
         a = local(t) - t

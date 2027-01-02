@@ -3142,6 +3142,57 @@ class TestDateTime(TestDate):
             self.assertEqual(max_ts, 253402300799.0)
 
     @unittest.skipIf(sys.platform == "win32", "Windows doesn't support min timestamp")
+    def test_naive_limits(self):
+        # gh-75395, gh-130718: The local time of the probes used for fold
+        # detection can be in year 0 or 10000.
+        min_dt = self.theclass.min
+        max_dt = self.theclass.max.replace(microsecond=0)
+        min_ts = min_dt.replace(tzinfo=timezone.utc).timestamp()
+        max_ts = max_dt.replace(tzinfo=timezone.utc).timestamp()
+        try:
+            _time.localtime(min_ts - 2*24*3600)
+            _time.localtime(max_ts + 2*24*3600)
+        except (OSError, OverflowError):
+            self.skipTest("Test not valid on this platform")
+
+        for tz, hours in ('UTC', 0), ('EAST-9', 9), ('WEST+5', -5):
+            offset = timedelta(hours=hours)
+            local_tz = timezone(offset)
+            for dt in (min_dt, min_dt + timedelta(hours=12),
+                       max_dt - timedelta(hours=12), max_dt):
+                for fold in 0, 1:
+                    with self.subTest(tz=tz, dt=dt, fold=fold):
+                        support.run_with_tz(tz)(self.check_naive_limits)(
+                            dt.replace(fold=fold), local_tz)
+
+    def check_naive_limits(self, dt, local_tz):
+        aware = dt.replace(tzinfo=local_tz)
+        ts = aware.timestamp()
+        self.assertEqual(dt.timestamp(), ts)
+        self.assertEqual(self.theclass.fromtimestamp(ts), dt)
+        try:
+            expected = aware.astimezone(timezone.utc)
+        except OverflowError:
+            # The UTC time is out of range.
+            self.assertRaises(OverflowError, dt.astimezone, timezone.utc)
+        else:
+            self.assertEqual(dt.astimezone(timezone.utc), expected)
+            self.assertEqual(dt.astimezone().utcoffset(),
+                             local_tz.utcoffset(None))
+
+    @unittest.skipIf(sys.platform == "win32", "Windows doesn't support min timestamp")
+    @support.run_with_tz('UTC')
+    def test_fromtimestamp_out_of_range(self):
+        min_dt = self.theclass.min
+        max_dt = self.theclass.max.replace(microsecond=0)
+        min_ts = min_dt.replace(tzinfo=timezone.utc).timestamp()
+        max_ts = max_dt.replace(tzinfo=timezone.utc).timestamp()
+        for ts in min_ts - 1, min_ts - 24*3600, max_ts + 1, max_ts + 24*3600:
+            with self.subTest(ts=ts):
+                self.assertRaises((ValueError, OverflowError, OSError),
+                                  self.theclass.fromtimestamp, ts)
+
+    @unittest.skipIf(sys.platform == "win32", "Windows doesn't support min timestamp")
     def test_fromtimestamp_limits(self):
         try:
             self.theclass.fromtimestamp(-2**32 - 1)

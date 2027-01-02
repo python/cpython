@@ -1,0 +1,7 @@
+Fix the :class:`datetime.datetime` methods
+:meth:`~datetime.datetime.timestamp`,
+:meth:`~datetime.datetime.astimezone`
+and :meth:`~datetime.datetime.fromtimestamp`
+for naive datetimes near :attr:`~datetime.datetime.min`
+and :attr:`~datetime.datetime.max`.
+They raised :exc:`ValueError` even if the result was in the supported range.

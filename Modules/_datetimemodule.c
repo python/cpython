@@ -5619,17 +5619,27 @@ utc_to_seconds(int year, int month, int day,
 {
     long long ordinal;
 
-    /* ymd_to_ord() doesn't support year <= 0 */
-    if (year < MINYEAR || year > MAXYEAR) {
+    /* The local time of datetime.min or datetime.max (or of a probe
+     * max_fold_seconds away) can be in year MINYEAR-1 or MAXYEAR+1. */
+    if (year < MINYEAR - 1 || year > MAXYEAR + 1) {
         PyErr_Format(PyExc_ValueError,
                      "year must be in %d..%d, not %d", MINYEAR, MAXYEAR, year);
         return -1;
     }
 
-    ordinal = ymd_to_ord(year, month, day);
+    if (year < MINYEAR) {
+        /* ymd_to_ord() doesn't support year <= 0; shift by 400 years. */
+        ordinal = ymd_to_ord(year + 400, month, day) - DI400Y;
+    }
+    else {
+        ordinal = ymd_to_ord(year, month, day);
+    }
     return ((ordinal * 24 + hour) * 60 + minute) * 60 + second;
 }
 
+/* Convert UTC time to local time.  Both are in seconds, as returned by
+ * utc_to_seconds().  The result can be -1, so use PyErr_Occurred() to check
+ * for errors. */
 static long long
 local(long long u)
 {
@@ -5693,12 +5703,12 @@ datetime_from_timet_and_us(PyTypeObject *cls, TM_FUNC f, time_t timet, int us,
 
         /* Probe max_fold_seconds to detect a fold. */
         probe_seconds = local(epoch + timet - max_fold_seconds);
-        if (probe_seconds == -1)
+        if (probe_seconds == -1 && PyErr_Occurred())
             return NULL;
         transition = result_seconds - probe_seconds - max_fold_seconds;
         if (transition < 0) {
             probe_seconds = local(epoch + timet + transition);
-            if (probe_seconds == -1)
+            if (probe_seconds == -1 && PyErr_Occurred())
                 return NULL;
             if (probe_seconds == result_seconds)
                 fold = 1;
@@ -6946,7 +6956,7 @@ local_timezone_from_local(PyDateTime_DateTime *local_dt)
                                DATE_GET_MINUTE(local_dt),
                                DATE_GET_SECOND(local_dt),
                                fold);
-    if (seconds == -1)
+    if (seconds == -1 && PyErr_Occurred())
         return NULL;
     seconds2 = local_to_seconds(GET_YEAR(local_dt),
                                 GET_MONTH(local_dt),
@@ -6955,7 +6965,7 @@ local_timezone_from_local(PyDateTime_DateTime *local_dt)
                                 DATE_GET_MINUTE(local_dt),
                                 DATE_GET_SECOND(local_dt),
                                 !fold);
-    if (seconds2 == -1)
+    if (seconds2 == -1 && PyErr_Occurred())
         return NULL;
     /* Detect gap */
     if (seconds2 != seconds && (seconds2 > seconds) == fold)
@@ -7101,12 +7111,12 @@ local_to_seconds(int year, int month, int day,
     t = utc_to_seconds(year, month, day, hour, minute, second);
     /* Our goal is to solve t = local(u) for u. */
     lt = local(t);
-    if (lt == -1)
+    if (lt == -1 && PyErr_Occurred())
         return -1;
     a = lt - t;
     u1 = t - a;
     t1 = local(u1);
-    if (t1 == -1)
+    if (t1 == -1 && PyErr_Occurred())
         return -1;
     if (t1 == t) {
         /* We found one solution, but it may not be the one we need.
@@ -7117,7 +7127,7 @@ local_to_seconds(int year, int month, int day,
         else
             u2 = u1 - max_fold_seconds;
         lt = local(u2);
-        if (lt == -1)
+        if (lt == -1 && PyErr_Occurred())
             return -1;
         b = lt - u2;
         if (a == b)
@@ -7129,7 +7139,7 @@ local_to_seconds(int year, int month, int day,
     }
     u2 = t - b;
     t2 = local(u2);
-    if (t2 == -1)
+    if (t2 == -1 && PyErr_Occurred())
         return -1;
     if (t2 == t)
         return u2;
@@ -7173,7 +7183,7 @@ datetime_timestamp(PyObject *op, PyObject *Py_UNUSED(dummy))
                                    DATE_GET_MINUTE(self),
                                    DATE_GET_SECOND(self),
                                    DATE_GET_FOLD(self));
-        if (seconds == -1)
+        if (seconds == -1 && PyErr_Occurred())
             return NULL;
         result = PyFloat_FromDouble(seconds - EPOCH_SECONDS +
                                     DATE_GET_MICROSECOND(self) / 1e6);
