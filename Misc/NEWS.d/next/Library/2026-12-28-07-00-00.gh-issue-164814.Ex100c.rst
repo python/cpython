@@ -1,0 +1,3 @@
+Fix :class:`http.client.HTTPConnection` losing the start of the final response
+if the server sent it together with the ``100 Continue`` response to a request
+with an ``Expect: 100-Continue`` header.

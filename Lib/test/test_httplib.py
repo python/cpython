@@ -1,3 +1,4 @@
+import contextlib
 import enum
 import errno
 from http import client, HTTPStatus
@@ -2778,6 +2779,63 @@ class ExpectContinueTests(TestCase):
             finally:
                 conn.close()
                 t.join()
+
+    @contextlib.contextmanager
+    def joined_responses(self):
+        # The server sends the final response together with "100 Continue",
+        # without waiting for the body.  A real socket is needed:
+        # FakeSocket.makefile() returns the whole response again.
+        def server_thread(sock):
+            conn, _ = sock.accept()
+            with conn:
+                conn.recv(4096)
+                conn.sendall(
+                    b'HTTP/1.1 100 Continue\r\n'
+                    b'\r\n'
+                    b'HTTP/1.1 413 Content Too Large\r\n'
+                    b'Content-Length: 4\r\n'
+                    b'\r\n'
+                    b'nope'
+                )
+                # Keep the connection open until the client is done.
+                while conn.recv(4096):
+                    pass
+
+        with socket.create_server(('localhost', 0)) as sock:
+            t = threading.Thread(target=server_thread, args=(sock,))
+            t.start()
+            conn = client.HTTPConnection('localhost', sock.getsockname()[1],
+                                         timeout=support.SHORT_TIMEOUT)
+            try:
+                yield conn
+            finally:
+                conn.close()
+                t.join()
+
+    def test_final_response_sent_with_continue(self):
+        for debuglevel in 0, 1:
+            with (self.subTest(debuglevel=debuglevel),
+                  support.captured_stdout(),
+                  self.joined_responses() as conn):
+                conn.set_debuglevel(debuglevel)
+                conn.request('PUT', '/', headers={'Expect': '100-continue'},
+                             body=b'Body content')
+                with conn.getresponse() as resp:
+                    self.assertEqual(resp.status, 413)
+                    self.assertEqual(resp.read(), b'nope')
+
+    def test_final_response_sent_with_continue_manual(self):
+        with self.joined_responses() as conn:
+            conn.putrequest('PUT', '/')
+            conn.putheader('Expect', '100-continue')
+            conn.putheader('Content-Length', '12')
+            conn.endheaders()
+            with conn.getresponse(support_continue=True) as resp:
+                self.assertEqual(resp.status, 100)
+                self.assertEqual(resp.read(), b'')
+            with conn.getresponse() as resp:
+                self.assertEqual(resp.status, 413)
+                self.assertEqual(resp.read(), b'nope')
 
     def test_body_sent_on_timeout(self):
         def client_thread(port):

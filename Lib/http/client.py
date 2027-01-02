@@ -1190,6 +1190,21 @@ class HTTPConnection:
                 datablock = datablock.encode("iso-8859-1")
             yield datablock
 
+    def _next_response(self, interim):
+        """Return a new response to read after the interim *interim* one.
+
+        The server can send the next response right after the interim one, so
+        the start of it may already be in the buffer of the interim response.
+        """
+        if self.debuglevel > 0:
+            response = self.response_class(self.sock, self.debuglevel,
+                                           method=self._method)
+        else:
+            response = self.response_class(self.sock, method=self._method)
+        # Swap the files, so that closing the interim response is harmless.
+        response.fp, interim.fp = interim.fp, response.fp
+        return response
+
     def _send_output(self, message_body=None, encode_chunked=False,
                      expect_continue=False,
                      continue_timeout=_DEFAULT_CONTINUE_TIMEOUT):
@@ -1231,6 +1246,7 @@ class HTTPConnection:
                         # Break without sending the body
                         self.__pending_response = response
                         return
+                    self.__pending_response = self._next_response(response)
                     response.close()
 
             # create a consistent interface to message_body
@@ -1600,8 +1616,10 @@ class HTTPConnection:
                 self.close()
                 raise
             assert response.will_close != _UNKNOWN
-            if response.code != 100:
+            if response.code == CONTINUE:
                 # Code 100 is effectively 'not a response' for this purpose
+                self.__pending_response = self._next_response(response)
+            else:
                 self.__state = _CS_IDLE
 
                 if response.will_close:
