@@ -1,0 +1,6 @@
+Document the ``IDistribution`` and ``IPackagePath`` protocols, which
+``importlib.metadata`` shares with the ``importlib_metadata`` backport, and
+correct ``PackageMetadata``, which is itself such a protocol. The
+``IPackagePath`` entry describes what the protocol covers, what it leaves to
+the concrete class, and that conformance describes an entry as a distribution
+supplies it.
