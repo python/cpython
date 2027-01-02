@@ -108,6 +108,8 @@ extern int _Py_LegacyLocaleDetected(int warn);
 
 // Export for 'readline' shared extension
 PyAPI_FUNC(char*) _Py_SetLocaleFromEnv(int category);
+PyAPI_FUNC(char*) PyOS_StdioReadline(FILE *sys_stdin, FILE *sys_stdout,
+                                     const char *prompt);
 
 
 /* interpreter config */

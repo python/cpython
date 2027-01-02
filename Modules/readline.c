@@ -1746,6 +1746,14 @@ call_readline(FILE *sys_stdin, FILE *sys_stdout, const char *prompt)
     char *p;
     int signal;
 
+#ifdef FD_SETSIZE
+    /* gh-73886: Readline uses select(), which cannot handle file
+       descriptors greater than or equal to FD_SETSIZE. */
+    if (fileno(sys_stdin) >= FD_SETSIZE) {
+        return PyOS_StdioReadline(sys_stdin, sys_stdout, prompt);
+    }
+#endif
+
 #ifdef SAVE_LOCALE
     char *saved_locale = strdup(setlocale(LC_CTYPE, NULL));
     if (!saved_locale)
