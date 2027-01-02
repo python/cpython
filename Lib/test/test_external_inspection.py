@@ -682,6 +682,25 @@ class TestSelfStackTrace(RemoteInspectionTestBase):
         self.assertEqual(stacks["aclose"], ["sleep", "agen_with_cleanup"])
 
     @skip_if_not_supported
+    def test_async_generator_unstarted_task_stack(self):
+        async def agen():
+            yield RemoteUnwinder(os.getpid()).get_all_awaited_by()
+            yield
+
+        async def main():
+            g = agen()
+            async with asyncio.TaskGroup() as tg:
+                first = tg.create_task(anext(g), name="first")
+                tg.create_task(anext(g), name="second")
+                tg.create_task(g.aclose(), name="close")
+            return first.result()
+
+        stacks = self._extract_coroutine_funcnames(asyncio.run(main()))
+        self.assertEqual(stacks["first"], ["agen"])
+        self.assertEqual(stacks["second"], [])
+        self.assertEqual(stacks["close"], [])
+
+    @skip_if_not_supported
     def test_async_generator_waiter_in_async_stack_trace(self):
         # gh-159620
         async def agen(task):
@@ -819,14 +838,28 @@ class TestSelfStackTrace(RemoteInspectionTestBase):
         async def child():
             await asyncio.sleep(0)
 
+        async def agen():
+            try:
+                yield
+            except ValueError:
+                yield
+
         async def main():
+            asyncio.current_task().set_name("main")
             await asyncio.create_task(child(), name="child")
 
+            g = agen()
+            await asyncio.create_task(anext(g), name="anext")
+            await asyncio.create_task(g.athrow(ValueError()), name="athrow")
+            await g.aclose()
+
         asyncio.run(main(), loop_factory=Loop)
-        stacks = [list(self._extract_coroutine_funcnames(trace).values())
+        stacks = [list(self._extract_coroutine_funcnames(trace).items())
                   for trace in traces]
-        self.assertIn([["sleep", "child"], ["main"]], stacks)
-        self.assertIn([[], ["main"]], stacks)
+        self.assertIn([("child", ["sleep", "child"]),
+                       ("main", ["main"])], stacks)
+        for name in ("child", "anext", "athrow"):
+            self.assertIn([(name, []), ("main", ["main"])], stacks)
 
     @skip_if_not_supported
     def test_running_task_frame_not_in_thread_stack(self):
