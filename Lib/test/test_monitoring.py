@@ -10,6 +10,7 @@ import sys
 import textwrap
 import types
 import unittest
+import weakref
 
 import test.support
 from test.support import import_helper, requires_specialization, script_helper
@@ -2633,6 +2634,47 @@ class TestRegressions(MonitoringTestBase, unittest.TestCase):
         finally:
             sys.monitoring.set_local_events(TEST_TOOL, foo.__code__, 0)
             sys.monitoring.register_callback(TEST_TOOL, E.BRANCH_LEFT, None)
+
+    def test_callback_unregisters_itself_during_call(self):
+        for outcome in (None, sys.monitoring.DISABLE, ValueError("boom")):
+            with self.subTest(outcome=outcome):
+                freed = False
+                freed_during_call = False
+
+                def on_free(_):
+                    nonlocal freed
+                    freed = True
+
+                def inner(code, offset):
+                    nonlocal freed_during_call
+                    sys.monitoring.register_callback(TEST_TOOL, E.PY_START, None)
+                    freed_during_call = freed
+                    if isinstance(outcome, BaseException):
+                        raise outcome
+                    return outcome
+
+                def target():
+                    return 42
+
+                cb = functools.lru_cache(maxsize=8)(inner)
+                wr = weakref.ref(cb, on_free)
+                sys.monitoring.register_callback(TEST_TOOL, E.PY_START, cb)
+                del cb
+                sys.monitoring.set_local_events(TEST_TOOL, target.__code__, E.PY_START)
+                try:
+                    if isinstance(outcome, BaseException):
+                        with self.assertRaisesRegex(ValueError, "boom"):
+                            target()
+                    else:
+                        self.assertEqual(target(), 42)
+                    self.assertFalse(freed_during_call)
+                    test.support.gc_collect()
+                    self.assertTrue(freed)
+                    self.assertIsNone(wr())
+                finally:
+                    sys.monitoring.set_local_events(TEST_TOOL, target.__code__, 0)
+                    sys.monitoring.register_callback(TEST_TOOL, E.PY_START, None)
+                    sys.monitoring.restart_events()
 
 
 class TestOptimizer(MonitoringTestBase, unittest.TestCase):

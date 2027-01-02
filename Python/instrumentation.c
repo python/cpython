@@ -985,12 +985,14 @@ call_one_instrument(
     if (instrument == NULL) {
         return 0;
     }
+    Py_INCREF(instrument);
     int old_what = tstate->what_event;
     tstate->what_event = event;
     tstate->tracing++;
     PyObject *res = _PyObject_VectorcallTstate(tstate, instrument, args, nargsf, NULL);
-    tstate->tracing--;
     tstate->what_event = old_what;
+    Py_DECREF(instrument);
+    tstate->tracing--;
     if (res == NULL) {
         return -1;
     }
@@ -1227,11 +1229,11 @@ call_instrumentation_vector(
                 _PyEval_StartTheWorld(interp);
             }
             else {
+                /* Clear tool to prevent infinite loop */
+                Py_XDECREF(_PyMonitoring_RegisterCallback(tool, event, NULL));
                 PyErr_Format(PyExc_ValueError,
                               "Cannot disable %s events. Callback removed.",
                              event_names[event]);
-                /* Clear tool to prevent infinite loop */
-                Py_CLEAR(interp->monitoring_callables[tool][event]);
                 err = -1;
                 break;
             }
@@ -2675,11 +2677,11 @@ capi_call_instrumentation(PyMonitoringState *state, PyObject *codelike, int32_t 
         else {
             /* DISABLE */
             if (!PY_MONITORING_IS_INSTRUMENTED_EVENT(event)) {
+                /* Clear tool to prevent infinite loop */
+                Py_XDECREF(_PyMonitoring_RegisterCallback(tool, event, NULL));
                 PyErr_Format(PyExc_ValueError,
                              "Cannot disable %s events. Callback removed.",
                              event_names[event]);
-                /* Clear tool to prevent infinite loop */
-                Py_CLEAR(interp->monitoring_callables[tool][event]);
                 err = -1;
                 break;
             }
