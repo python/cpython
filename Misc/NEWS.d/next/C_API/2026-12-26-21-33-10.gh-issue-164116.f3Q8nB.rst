@@ -1,0 +1,3 @@
+Fix a hang in the child process after :func:`os.fork` while another thread
+is calling :c:func:`PyGILState_Ensure` or has an outstanding
+:c:func:`PyThreadState_EnsureFromView` call.

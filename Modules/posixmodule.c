@@ -792,6 +792,18 @@ PyOS_AfterFork_Child(void)
     PyThreadState *tstate = _PyThreadState_GET();
     _Py_EnsureTstateNotNULL(tstate);
 
+    // Rebuild the count from the guards that survive fork(). An implicit
+    // guard can be held before its thread state is linked or after it is
+    // deleted, so we can't just subtract guards on dead thread states.
+    PyInterpreterState *interp = tstate->interp;
+    uintptr_t count = _Py_atomic_load_uintptr_relaxed(
+        &interp->finalization_guards);
+    if (count != _PyInterpreterGuard_GUARDS_NOT_ALLOWED) {
+        count = _Py_atomic_load_uintptr_relaxed(&interp->explicit_guards);
+        count += (tstate->ensure.owned_guard != NULL);
+        _Py_atomic_store_uintptr_relaxed(&interp->finalization_guards, count);
+    }
+
     assert(tstate->thread_id == PyThread_get_thread_ident());
 #ifdef PY_HAVE_THREAD_NATIVE_ID
     tstate->native_thread_id = PyThread_get_thread_native_id();

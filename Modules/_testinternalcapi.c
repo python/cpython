@@ -37,6 +37,7 @@
 #include "pycore_pyerrors.h"      // _PyErr_ChainExceptions1()
 #include "pycore_pylifecycle.h"   // _PyInterpreterConfig_InitFromDict()
 #include "pycore_pystate.h"       // _PyThreadState_GET()
+#include "pycore_pythread.h"      // PyThread_start_joinable_thread()
 #include "pycore_runtime_structs.h" // _PY_NSMALLPOSINTS
 #include "pycore_time.h"          // _PyTime_FromSecondsObject()
 #include "pycore_unicodeobject.h" // _PyUnicode_TransformDecimalAndSpaceToASCII()
@@ -3335,6 +3336,146 @@ test_threadstate_set_stack_protection(PyObject *self, PyObject *Py_UNUSED(args))
     Py_RETURN_NONE;
 }
 
+#if defined(HAVE_FORK) && defined(Py_CAN_START_THREADS)
+struct fork_guard_data {
+    const char *mode;
+    PyInterpreterView *view;
+    PyEvent ready;
+    PyEvent done;
+    PyMemAllocatorEx saved;
+    PyThread_ident_t worker_tid;
+    int arm_pause;
+};
+
+static void *
+fork_guard_malloc(void *ctx, size_t size)
+{
+    struct fork_guard_data *data = ctx;
+    return data->saved.malloc(data->saved.ctx, size);
+}
+
+static void *
+fork_guard_calloc(void *ctx, size_t nelem, size_t elsize)
+{
+    struct fork_guard_data *data = ctx;
+    return data->saved.calloc(data->saved.ctx, nelem, elsize);
+}
+
+static void *
+fork_guard_realloc(void *ctx, void *ptr, size_t size)
+{
+    struct fork_guard_data *data = ctx;
+    return data->saved.realloc(data->saved.ctx, ptr, size);
+}
+
+static void
+fork_guard_free(void *ctx, void *ptr)
+{
+    // get_main_interp_guard() frees its view after acquiring the guard,
+    // before creating the thread state (even if it reuses a recycled one).
+    struct fork_guard_data *data = ctx;
+    if (_Py_atomic_load_int(&data->arm_pause) &&
+        PyThread_get_thread_ident() == data->worker_tid)
+    {
+        _Py_atomic_store_int(&data->arm_pause, 0);
+        _PyEvent_Notify(&data->ready);
+        PyEvent_Wait(&data->done);
+    }
+    data->saved.free(data->saved.ctx, ptr);
+}
+
+static void
+fork_guard_worker(void *arg)
+{
+    struct fork_guard_data *data = arg;
+    if (strcmp(data->mode, "gilstate") == 0) {
+        data->worker_tid = PyThread_get_thread_ident();
+        _Py_atomic_store_int(&data->arm_pause, 1);
+        PyGILState_STATE state = PyGILState_Ensure();
+        assert(!_Py_atomic_load_int(&data->arm_pause));
+        PyGILState_Release(state);
+    }
+    else if (strcmp(data->mode, "view") == 0) {
+        PyThreadStateToken *token = PyThreadState_EnsureFromView(data->view);
+        assert(token != NULL);
+        Py_BEGIN_ALLOW_THREADS
+        _PyEvent_Notify(&data->ready);
+        PyEvent_Wait(&data->done);
+        Py_END_ALLOW_THREADS
+        PyThreadState_Release(token);
+    }
+    else {
+        do {
+            PyGILState_STATE state = PyGILState_Ensure();
+            PyGILState_Release(state);
+            _PyEvent_Notify(&data->ready);
+        } while (!_PyEvent_IsSet(&data->done));
+    }
+}
+
+static PyObject *
+fork_with_guard(PyObject *self, PyObject *args)
+{
+    PyObject *fork;
+    struct fork_guard_data data = {0};
+    if (!PyArg_ParseTuple(args, "Os", &fork, &data.mode)) {
+        return NULL;
+    }
+    // The forking thread must still be able to release all of its guards
+    // in both processes, including the one shared by nested ensures.
+    data.view = PyInterpreterView_FromCurrent();
+    assert(data.view != NULL);
+    PyInterpreterGuard *a = PyInterpreterGuard_FromCurrent();
+    PyInterpreterGuard *b = PyInterpreterGuard_FromView(data.view);
+    PyThreadStateToken *outer = PyThreadState_EnsureFromView(data.view);
+    PyThreadStateToken *inner = PyThreadState_EnsureFromView(data.view);
+    assert(a != NULL && b != NULL && outer != NULL && inner != NULL);
+
+    int hook = strcmp(data.mode, "gilstate") == 0;
+    if (hook) {
+        PyMem_GetAllocator(PYMEM_DOMAIN_RAW, &data.saved);
+        PyMemAllocatorEx raw = {
+            .ctx = &data,
+            .malloc = fork_guard_malloc,
+            .calloc = fork_guard_calloc,
+            .realloc = fork_guard_realloc,
+            .free = fork_guard_free,
+        };
+        PyMem_SetAllocator(PYMEM_DOMAIN_RAW, &raw);
+    }
+    PyThread_ident_t ident;
+    PyThread_handle_t handle;
+    int err = PyThread_start_joinable_thread(fork_guard_worker, &data,
+                                             &ident, &handle);
+    assert(err == 0);
+    PyEvent_Wait(&data.ready);
+    PyInterpreterState *interp = PyInterpreterState_Get();
+    if (hook || strcmp(data.mode, "view") == 0) {
+        assert(_PyInterpreterState_GuardCountdown(interp) == 4);
+    }
+    PyObject *pid = PyObject_CallNoArgs(fork);
+    if (pid == NULL || PyLong_AsLong(pid) != 0) {
+        _PyEvent_Notify(&data.done);
+        Py_BEGIN_ALLOW_THREADS
+        err = PyThread_join_thread(handle);
+        Py_END_ALLOW_THREADS
+        assert(err == 0);
+    }
+    if (hook) {
+        PyMem_SetAllocator(PYMEM_DOMAIN_RAW, &data.saved);
+    }
+    // Check for undercounting even in release builds. Normal shutdown
+    // below will catch any extra guards left behind in the child.
+    assert(_PyInterpreterState_GuardCountdown(interp) >= 3);
+    PyThreadState_Release(inner);
+    PyThreadState_Release(outer);
+    PyInterpreterGuard_Close(b);
+    PyInterpreterGuard_Close(a);
+    PyInterpreterView_Close(data.view);
+    return pid;
+}
+#endif
+
 #define NUM_GUARDS 100
 
 static PyObject *
@@ -3671,6 +3812,9 @@ static PyMethodDef module_functions[] = {
     {"test_threadstate_set_stack_protection",
      test_threadstate_set_stack_protection, METH_NOARGS},
     {"_pyerr_setkeyerror", _pyerr_setkeyerror, METH_O},
+#if defined(HAVE_FORK) && defined(Py_CAN_START_THREADS)
+    {"fork_with_guard", fork_with_guard, METH_VARARGS, NULL},
+#endif
     {"test_interp_guard_countdown", test_interp_guard_countdown, METH_NOARGS},
     {"test_interp_view_countdown", test_interp_view_countdown, METH_NOARGS},
     {"test_thread_state_ensure_from_view_interp_switch", test_thread_state_ensure_from_view_interp_switch, METH_NOARGS},
