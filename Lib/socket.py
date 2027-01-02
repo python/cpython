@@ -844,7 +844,8 @@ def getfqdn(name=''):
     else:
         aliases.insert(0, hostname)
         for name in aliases:
-            if '.' in name:
+            # Skip reverse lookup labels like '1.0.0.127.in-addr.arpa'.
+            if '.' in name and not name.lower().endswith('.arpa'):
                 break
         else:
             name = hostname
