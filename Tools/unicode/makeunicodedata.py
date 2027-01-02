@@ -358,12 +358,12 @@ def makeunicodedata(unicode, trace):
         # and fit the signed int .start field.
         nfc_sentinel = 0x7fffffff
         assert sys.maxunicode < nfc_sentinel <= 0x7fffffff
-        fprint("static struct reindex nfc_first[] = {")
+        fprint("static const struct reindex nfc_first[] = {")
         for start,end in comp_first_ranges:
             fprint("    { %d, %d, %d}," % (start,end-start,comp_first[start]))
         fprint("    {0x%x, 0, 0}" % nfc_sentinel)
         fprint("};\n")
-        fprint("static struct reindex nfc_last[] = {")
+        fprint("static const struct reindex nfc_last[] = {")
         for start,end in comp_last_ranges:
             fprint("  { %d, %d, %d}," % (start,end-start,comp_last[start]))
         fprint("  {0x%x, 0, 0}" % nfc_sentinel)
@@ -373,19 +373,19 @@ def makeunicodedata(unicode, trace):
         # the support code moved into unicodedatabase.c
 
         fprint("/* string literals */")
-        fprint("const char *_PyUnicode_CategoryNames[] = {")
+        fprint("static const char * const _PyUnicode_CategoryNames[] = {")
         for name in CATEGORY_NAMES:
             fprint("    \"%s\"," % name)
         fprint("    NULL")
         fprint("};")
 
-        fprint("const char *_PyUnicode_BidirectionalNames[] = {")
+        fprint("static const char * const _PyUnicode_BidirectionalNames[] = {")
         for name in BIDIRECTIONAL_NAMES:
             fprint("    \"%s\"," % name)
         fprint("    NULL")
         fprint("};")
 
-        fprint("const char *_PyUnicode_EastAsianWidthNames[] = {")
+        fprint("static const char * const _PyUnicode_EastAsianWidthNames[] = {")
         for name in EASTASIANWIDTH_NAMES:
             fprint("    \"%s\"," % name)
         fprint("    NULL")
@@ -437,7 +437,7 @@ def makeunicodedata(unicode, trace):
         fprint(f"#define BLOCK_COUNT {len(blocks)}")
         fprint()
 
-        fprint("static const char *decomp_prefix[] = {")
+        fprint("static const char * const decomp_prefix[] = {")
         for name in decomp_prefix:
             fprint("    \"%s\"," % name)
         fprint("    NULL")

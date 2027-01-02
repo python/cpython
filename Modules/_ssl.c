@@ -7705,8 +7705,8 @@ sslmodule_init_errorcodes(PyObject *module)
 {
     _sslmodulestate *state = get_ssl_state(module);
 
-    struct py_ssl_error_code *errcode;
-    struct py_ssl_library_code *libcode;
+    const struct py_ssl_error_code *errcode;
+    const struct py_ssl_library_code *libcode;
 
     /* Mappings for error codes */
     state->err_codes_to_names = PyDict_New();
