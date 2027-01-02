@@ -16,6 +16,7 @@ from unittest import TestCase
 from unittest.mock import MagicMock, call, patch, ANY, Mock
 
 from .support import handle_all_events, code_to_events, more_lines
+from .support import prepare_reader as default_prepare_reader
 
 try:
     from _pyrepl.console import Event
@@ -174,6 +175,24 @@ class TestConsole(TestCase):
         _, con = handle_events_unix_console(events)
         _os_write.assert_any_call(ANY, b"\n")
         con.restore()
+
+    def assert_accepted_without_moving_up(self, _os_write, code):
+        # See https://github.com/python/cpython/issues/163594.
+        reader = partial(default_prepare_reader, paste_mode=False, ps1="")
+        events = code_to_events(code)
+        _, con = handle_events_unix_console(events, prepare_reader=reader)
+        self.assertNotIn(
+            call(ANY, TERM_CAPABILITIES["cuu"] + b":1"),
+            _os_write.mock_calls,
+        )
+        _os_write.assert_any_call(ANY, b"\n\r")
+        con.restore()
+
+    def test_accept_empty_line_with_empty_prompt(self, _os_write):
+        self.assert_accepted_without_moving_up(_os_write, "\n")
+
+    def test_accept_empty_line_with_empty_prompt_after_clear(self, _os_write):
+        self.assert_accepted_without_moving_up(_os_write, "\x0c\n")
 
     def test_simple_addition(self, _os_write):
         code = "12+34"
