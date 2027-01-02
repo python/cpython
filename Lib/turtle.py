@@ -2632,7 +2632,7 @@ class RawTurtle(TPen, TNavigator):
         self._poly = None
         self._creatingPoly = False
         self._fillitem = self._fillpath = None
-        self._moving = False
+        self._undo_blocked = False
         self._shown = visible
         self._hidden_from_screen = False
         self.currentLineItem = screen._createline()
@@ -2695,7 +2695,7 @@ class RawTurtle(TPen, TNavigator):
             >>> while turtle.undobufferentries():
             ...     turtle.undo()
         """
-        if (self.undobuffer is None or self._moving
+        if (self.undobuffer is None or self._undo_blocked
                 or self.undobuffer.cumulate):
             return 0
         return self.undobuffer.nr_of_items()
@@ -2840,7 +2840,7 @@ class RawTurtle(TPen, TNavigator):
         self.screen = screen
         self.turtle = turtle
 
-        q._moving = False
+        q._undo_blocked = False
         if q.undobuffer:
             q.undobuffer.cumulate = False
         q.screen = screen
@@ -3255,14 +3255,14 @@ class RawTurtle(TPen, TNavigator):
         self._update()
 
     @contextmanager
-    def _animating(self):
+    def _block_undo(self):
         """Ignore calls to undo() made by event handlers in the block."""
-        moving = self._moving
-        self._moving = True
+        blocked = self._undo_blocked
+        self._undo_blocked = True
         try:
             yield
         finally:
-            self._moving = moving
+            self._undo_blocked = blocked
 
     def _goto(self, end):
         """Move the pen to the point end, thereby drawing a line
@@ -3289,7 +3289,7 @@ class RawTurtle(TPen, TNavigator):
             diffsq = (diff[0]*screen.xscale)**2 + (diff[1]*screen.yscale)**2
             nhops = 1+int((diffsq**0.5)/(3*(1.1**self._speed)*self._speed))
             delta = diff * (1.0/nhops)
-            with self._animating():
+            with self._block_undo():
                 for n in range(1, nhops):
                     if n == 1:
                         top = True
@@ -3391,7 +3391,7 @@ class RawTurtle(TPen, TNavigator):
             anglevel = 3.0 * self._speed
             steps = 1 + int(abs(angle)/anglevel)
             delta = 1.0*angle/steps
-            with self._animating():
+            with self._block_undo():
                 for _ in range(steps):
                     self._orient = self._orient.rotate(delta)
                     self._update()
@@ -3784,7 +3784,8 @@ class RawTurtle(TPen, TNavigator):
 
         Calling undo() repeatedly undoes one action at a time. The number
         of actions that can be undone is set by the size of the undo
-        buffer, see setundobuffer().
+        buffer, see setundobuffer(). Calls made while the turtle is still
+        carrying out an action are ignored.
 
         Example (for a Turtle instance named turtle):
             >>> for i in range(4):
@@ -3794,10 +3795,10 @@ class RawTurtle(TPen, TNavigator):
             ...     turtle.undo()
             ...
         """
-        if (self.undobuffer is None or self._moving
+        if (self.undobuffer is None or self._undo_blocked
                 or self.undobuffer.cumulate):
             return
-        with self._animating():
+        with self._block_undo():
             item = self.undobuffer.pop()
             action = item[0]
             data = item[1:]

@@ -731,7 +731,7 @@ class TestTurtle(unittest.TestCase):
         entries = []
 
         def update():
-            if self.turtle._moving:
+            if self.turtle._undo_blocked:
                 entries.append(self.turtle.undobufferentries())
                 self.turtle.undo()
 
@@ -751,14 +751,14 @@ class TestTurtle(unittest.TestCase):
             self.assertEqual(self.turtle.heading(), 0)
             check_ignored(self.turtle.undo)
             self.assertEqual(self.turtle.pos(), (0, 0))
-        self.assertFalse(self.turtle._moving)
+        self.assertFalse(self.turtle._undo_blocked)
 
     def test_undo_ignored_during_undo_sequence(self):
         self.turtle.forward(10)
         entries = []
 
         def update():
-            if self.turtle.undobuffer.cumulate and not self.turtle._moving:
+            if self.turtle.undobuffer.cumulate and not self.turtle._undo_blocked:
                 entries.append(self.turtle.undobufferentries())
                 self.turtle.undo()
 
@@ -766,21 +766,24 @@ class TestTurtle(unittest.TestCase):
             self.turtle.circle(50, 90)
         self.assertEqual(set(entries), {0})
         self.assertEqual(self.turtle.undobufferentries(), 2)
-        self.turtle.undo()
+        with unittest.mock.patch.object(self.turtle, "_update",
+                                        side_effect=self.turtle.undo):
+            self.turtle.undo()
         self.assertEqual(self.turtle.pos(), (10, 0))
+        self.assertEqual(self.turtle.undobufferentries(), 1)
 
-    def test_moving_resets_after_exception(self):
+    def test_undo_blocked_resets_after_exception(self):
         self.enable_animation()
         with unittest.mock.patch.object(self.turtle, "_update",
                                         side_effect=ValueError):
             self.assertRaises(ValueError, self.turtle.forward, 100)
-        self.assertFalse(self.turtle._moving)
+        self.assertFalse(self.turtle._undo_blocked)
 
-    def test_clone_while_moving(self):
-        with self.turtle._undo_sequence(), self.turtle._animating():
+    def test_clone_while_undo_blocked(self):
+        with self.turtle._undo_sequence(), self.turtle._block_undo():
             clone = self.turtle.clone()
-            self.assertTrue(self.turtle._moving)
-        self.assertFalse(clone._moving)
+            self.assertTrue(self.turtle._undo_blocked)
+        self.assertFalse(clone._undo_blocked)
         self.assertFalse(clone.undobuffer.cumulate)
 
     def test_stamp_without_undobuffer(self):
