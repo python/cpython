@@ -5,6 +5,7 @@ from threading import Thread
 import time
 from unittest import TestCase
 import gc
+import sys
 import weakref
 
 from test import support
@@ -256,6 +257,71 @@ class TestGC(TestCase):
 
         with threading_helper.start_threads(threads):
             pass
+
+
+# gh-163216: a tuple or frozenset holding only untracked objects is created
+# untracked.  It should be tracked and deferred once another thread loads it.
+def make_reader(value):
+    ns = {"SHARED": value}
+    exec("def read():\n    for _ in range(100):\n        SHARED\n", ns)
+    return ns["read"]
+
+
+def run_in_thread(func):
+    t = Thread(target=func)
+    t.start()
+    t.join()
+
+
+@support.requires_specialization
+@threading_helper.requires_working_threading()
+@unittest.skipIf(_testinternalcapi is None, "requires _testinternalcapi")
+class TestDeferUntrackedSharedContainers(TestCase):
+
+    def test_deferred_after_load_by_non_owner(self):
+        for value in (frozenset(["a", "b"]), tuple(["a", "b"])):
+            with self.subTest(type=type(value).__name__):
+                self.assertFalse(gc.is_tracked(value))
+                run_in_thread(make_reader(value))
+                self.assertTrue(gc.is_tracked(value))
+                self.assertTrue(_testinternalcapi.has_deferred_refcount(value))
+                # The GC must not untrack it again.
+                gc.collect()
+                self.assertTrue(gc.is_tracked(value))
+
+    def test_deferred_container_is_still_collected(self):
+        for make in (frozenset, tuple):
+            with self.subTest(type=make.__name__):
+                item = "gh-163216-" + str(id(object()))
+                before = sys.getrefcount(item)
+                value = make([item])
+                read = make_reader(value)
+                run_in_thread(read)
+                self.assertTrue(_testinternalcapi.has_deferred_refcount(value))
+                del value, read
+                gc.collect()
+                self.assertEqual(sys.getrefcount(item), before)
+
+    def test_deferred_via_class_attribute(self):
+        # This goes through specialize_class_load_attr() instead.
+        value = frozenset(["a", "b"])
+        self.assertFalse(gc.is_tracked(value))
+
+        class C:
+            attr = value
+
+        def read():
+            for _ in range(100):
+                C.attr
+
+        run_in_thread(read)
+        self.assertTrue(gc.is_tracked(value))
+        self.assertTrue(_testinternalcapi.has_deferred_refcount(value))
+
+    def test_immortal_container_is_left_alone(self):
+        # () is immortal and statically allocated: it must stay untracked.
+        run_in_thread(make_reader(()))
+        self.assertFalse(gc.is_tracked(()))
 
 
 def allocate_and_free():

@@ -1,0 +1,4 @@
+Improve scaling of the :term:`free-threaded build` when several threads
+read a module-level or class-level :class:`tuple` or :class:`frozenset`
+that only contains untracked objects. Such containers now use deferred
+reference counting, as other shared globals already do.
