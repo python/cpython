@@ -506,6 +506,56 @@ _PyObject_InitVar(PyVarObject *op, PyTypeObject *typeobj, Py_ssize_t size)
 
 #ifdef Py_GIL_DISABLED
 
+/* Accessors for the refcount fields of an object that may have been freed.
+ *
+ * Lock-free readers try to incref an object that another thread may free
+ * concurrently.  This is safe because QSBR keeps the memory mapped and in use
+ * for objects of the same kind, but mimalloc poisons freed blocks in
+ * AddressSanitizer builds, so these accesses must not be instrumented.
+ *
+ * The compiler does not inline the instrumented _Py_atomic_*() functions into
+ * a function with a different sanitizer attribute, so use the builtins.
+ */
+#ifdef _Py_ADDRESS_SANITIZER
+static inline uint32_t _Py_NO_SANITIZE_ADDRESS
+_PyObject_LoadRefLocalMaybeFreed(PyObject *op)
+{
+    return __atomic_load_n(&op->ob_ref_local, __ATOMIC_RELAXED);
+}
+
+static inline Py_ssize_t _Py_NO_SANITIZE_ADDRESS
+_PyObject_LoadRefSharedMaybeFreed(PyObject *op)
+{
+    return __atomic_load_n(&op->ob_ref_shared, __ATOMIC_RELAXED);
+}
+
+static inline int _Py_NO_SANITIZE_ADDRESS
+_PyObject_CompareExchangeRefSharedMaybeFreed(PyObject *op,
+                                             Py_ssize_t *expected,
+                                             Py_ssize_t desired)
+{
+    return __atomic_compare_exchange_n(&op->ob_ref_shared, expected, desired,
+                                       0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);
+}
+
+static inline int _Py_NO_SANITIZE_ADDRESS
+_PyObject_IsOwnedByCurrentThreadMaybeFreed(PyObject *op)
+{
+    uintptr_t tid = __atomic_load_n(&op->ob_tid, __ATOMIC_RELAXED);
+    return tid == _Py_ThreadId();
+}
+#else
+#  define _PyObject_LoadRefLocalMaybeFreed(op) \
+        _Py_atomic_load_uint32_relaxed(&(op)->ob_ref_local)
+#  define _PyObject_LoadRefSharedMaybeFreed(op) \
+        _Py_atomic_load_ssize_relaxed(&(op)->ob_ref_shared)
+#  define _PyObject_CompareExchangeRefSharedMaybeFreed(op, expected, desired) \
+        _Py_atomic_compare_exchange_ssize(&(op)->ob_ref_shared, \
+                                          (expected), (desired))
+#  define _PyObject_IsOwnedByCurrentThreadMaybeFreed(op) \
+        _Py_IsOwnedByCurrentThread(op)
+#endif
+
 /* Tries to increment an object's reference count
  *
  * This is a specialized version of _Py_TryIncref that only succeeds if the
@@ -515,14 +565,15 @@ _PyObject_InitVar(PyVarObject *op, PyTypeObject *typeobj, Py_ssize_t size)
  */
 static inline int
 _Py_TryIncrefFast(PyObject *op) {
-    uint32_t local = _Py_atomic_load_uint32_relaxed(&op->ob_ref_local);
+    uint32_t local = _PyObject_LoadRefLocalMaybeFreed(op);
     local += 1;
     if (local == 0) {
         // immortal
         _Py_INCREF_IMMORTAL_STAT_INC();
         return 1;
     }
-    if (_Py_IsOwnedByCurrentThread(op)) {
+    if (_PyObject_IsOwnedByCurrentThreadMaybeFreed(op)) {
+        // Only this thread can free the object, so it is still alive.
         _Py_INCREF_STAT_INC();
         _Py_atomic_store_uint32_relaxed(&op->ob_ref_local, local);
 #ifdef Py_REF_DEBUG
@@ -536,7 +587,7 @@ _Py_TryIncrefFast(PyObject *op) {
 static inline int
 _Py_TryIncRefShared(PyObject *op)
 {
-    Py_ssize_t shared = _Py_atomic_load_ssize_relaxed(&op->ob_ref_shared);
+    Py_ssize_t shared = _PyObject_LoadRefSharedMaybeFreed(op);
     for (;;) {
         // If the shared refcount is zero and the object is either merged
         // or may not have weak references, then we cannot incref it.
@@ -544,8 +595,8 @@ _Py_TryIncRefShared(PyObject *op)
             return 0;
         }
 
-        if (_Py_atomic_compare_exchange_ssize(
-                &op->ob_ref_shared,
+        if (_PyObject_CompareExchangeRefSharedMaybeFreed(
+                op,
                 &shared,
                 shared + (1 << _Py_REF_SHARED_SHIFT))) {
 #ifdef Py_REF_DEBUG
