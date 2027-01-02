@@ -536,6 +536,39 @@ class TestSelfStackTrace(RemoteInspectionTestBase):
         self.assertEqual([len(n) for n in names if n.startswith("x")], [255])
 
     @skip_if_not_supported
+    def test_running_task_reports_its_call_stack(self):
+        # gh-158443
+        async def inner():
+            return [
+                [frame.funcname.rpartition(".")[2] for frame in coro.call_stack]
+                for info in RemoteUnwinder(os.getpid()).get_all_awaited_by()
+                for task in info.awaited_by
+                for coro in task.coroutine_stack
+            ]
+
+        async def middle():
+            return await inner()
+
+        async def main():
+            return await middle()
+
+        self.assertEqual(asyncio.run(main()), [["inner", "middle", "main"]])
+
+    def test_running_eager_task_stack(self):
+        # gh-158443
+        async def child():
+            return RemoteUnwinder(os.getpid()).get_all_awaited_by()
+
+        async def main():
+            asyncio.current_task().set_name("parent")
+            return await asyncio.create_task(
+                child(), name="child", eager_start=True)
+
+        stacks = self._extract_coroutine_funcnames(asyncio.run(main()))
+        self.assertEqual(stacks["parent"], ["main"])
+        self.assertEqual(stacks["child"], ["child"])
+
+    @skip_if_not_supported
     @requires_subinterpreters
     def test_all_awaited_by_covers_every_interpreter(self):
         # gh-158880
@@ -608,19 +641,19 @@ class TestSelfStackTrace(RemoteInspectionTestBase):
 
     @skip_if_not_supported
     def test_recursive_coroutine_stack_is_not_truncated(self):
-        # gh-158522
+        # gh-158522, gh-158443
         async def rec(n):
             if n:
                 return await rec(n - 1)
-            return [
-                frame.funcname.rpartition(".")[2]
-                for task in RemoteUnwinder(
-                    os.getpid()).get_async_stack_trace()[0].awaited_by
-                for coro in task.coroutine_stack
-                for frame in coro.call_stack
-            ]
+            unwinder = RemoteUnwinder(os.getpid())
+            name = asyncio.current_task().get_name()
+            for method in (unwinder.get_async_stack_trace,
+                           unwinder.get_all_awaited_by):
+                with self.subTest(method=method.__name__):
+                    stacks = self._extract_coroutine_funcnames(method())
+                    self.assertEqual(stacks[name], ["rec"] * 4)
 
-        self.assertEqual(asyncio.run(rec(3)), ["rec"] * 4)
+        asyncio.run(rec(3))
 
     def test_future_waiter_has_empty_stack(self):
         async def main():
@@ -895,7 +928,7 @@ class TestSelfStackTrace(RemoteInspectionTestBase):
             self.assertIn([(name, []), ("main", ["main"])], stacks)
 
     def test_running_task_frame_not_in_thread_stack(self):
-        # gh-159645
+        # gh-159645, gh-158443
         ready = threading.Event()
         release = threading.Event()
 
@@ -912,16 +945,19 @@ class TestSelfStackTrace(RemoteInspectionTestBase):
             with threading_helper.start_threads([thread], unlock=release.set):
                 self.assertTrue(ready.wait(SHORT_TIMEOUT))
                 self.assertTrue(coro.cr_running)
+                unwinder = RemoteUnwinder(os.getpid())
                 previous = tasks._swap_current_task(loop, task)
                 try:
-                    trace = RemoteUnwinder(os.getpid()).get_async_stack_trace()
+                    for method in (unwinder.get_async_stack_trace,
+                                   unwinder.get_all_awaited_by):
+                        with self.subTest(method=method.__name__):
+                            stacks = self._extract_coroutine_funcnames(method())
+                            self.assertEqual(stacks["child"], ["child"])
                 finally:
                     tasks._swap_current_task(loop, previous)
             await task
-            return trace
 
-        stacks = self._extract_coroutine_funcnames(asyncio.run(main()))
-        self.assertEqual(stacks["child"], ["child"])
+        asyncio.run(main())
 
     def test_running_task_with_non_native_coroutine(self):
         # gh-159645
