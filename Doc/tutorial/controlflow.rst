@@ -1092,7 +1092,7 @@ value annotated::
    ...     return ham + ' and ' + eggs
    ...
    >>> f('spam')
-   Annotations: {'ham': <class 'str'>, 'return': <class 'str'>, 'eggs': <class 'str'>}
+   Annotations: {'ham': <class 'str'>, 'eggs': <class 'str'>, 'return': <class 'str'>}
    Arguments: spam eggs
    'spam and eggs'
 
