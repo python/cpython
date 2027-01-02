@@ -3151,6 +3151,24 @@ static PyMemberDef PyCData_members[] = {
     { NULL },
 };
 
+static int
+is_same_argtypes(PyObject *a, PyObject *b)
+{
+    if (a == NULL || b == NULL) {
+        return a == b;
+    }
+    Py_ssize_t n = PyTuple_GET_SIZE(a);
+    if (n != PyTuple_GET_SIZE(b)) {
+        return 0;
+    }
+    for (Py_ssize_t i = 0; i < n; i++) {
+        if (PyTuple_GET_ITEM(a, i) != PyTuple_GET_ITEM(b, i)) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
 /* Return 1 if an instance of a type with old_info can become an instance of
    new_type, 0 otherwise.  The types should describe the same data. */
 static int
@@ -3174,9 +3192,18 @@ is_compatible_type(ctypes_state *st, PyTypeObject *old_type, StgInfo *old_info,
         return (PyType_IsSubtype(new_type, st->PyCPointer_Type)
                 && old_info->proto == new_info->proto);
     }
-    /* Structures, unions and functions. */
-    return (PyType_IsSubtype(old_type, new_type)
-            || PyType_IsSubtype(new_type, old_type));
+    if (!PyType_IsSubtype(old_type, new_type)
+        && !PyType_IsSubtype(new_type, old_type))
+    {
+        return 0;
+    }
+    if (PyType_IsSubtype(old_type, st->PyCFuncPtr_Type)) {
+        return (old_info->flags == new_info->flags
+                && old_info->restype == new_info->restype
+                && is_same_argtypes(old_info->argtypes, new_info->argtypes));
+    }
+    /* Structures and unions.  The subclass should not add fields. */
+    return old_info->length == new_info->length;
 }
 
 static PyObject *

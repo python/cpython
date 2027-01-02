@@ -1,8 +1,8 @@
 import sys
 import unittest
-from ctypes import (Array, CFUNCTYPE, POINTER, Structure, Union, _SimpleCData,
-                    c_byte, c_char_p, c_double, c_int, c_int32, c_long,
-                    c_longlong, c_short, c_uint32, c_float, c_void_p,
+from ctypes import (Array, CFUNCTYPE, POINTER, PYFUNCTYPE, Structure, Union,
+                    _SimpleCData, c_byte, c_char_p, c_double, c_int, c_int32,
+                    c_long, c_longlong, c_short, c_uint32, c_float, c_void_p,
                     py_object, sizeof)
 from test.support import subTests
 
@@ -24,6 +24,9 @@ class U(Union):
 
 class SubU(U):
     pass
+
+class SubU2(U):
+    _fields_ = [('z', c_float)]
 
 class MyInt(c_int):
     pass
@@ -53,11 +56,31 @@ class AbstractPointer(POINTER(c_int)):
 swapped_int = (c_int.__ctype_be__ if sys.byteorder == 'little' else
                c_int.__ctype_le__)
 
-FUNC = CFUNCTYPE(c_int)
+FUNC = CFUNCTYPE(c_int, c_int)
 
 class SubFunc(FUNC):
     _flags_ = FUNC._flags_
-    _restype_ = FUNC._restype_
+    _restype_ = c_int
+    _argtypes_ = (c_int,)
+
+class SubFuncRestype(FUNC):
+    _flags_ = FUNC._flags_
+    _restype_ = py_object
+    _argtypes_ = (c_int,)
+
+class SubFuncArgtypes(FUNC):
+    _flags_ = FUNC._flags_
+    _restype_ = c_int
+    _argtypes_ = (py_object,)
+
+class SubFuncNoArgtypes(FUNC):
+    _flags_ = FUNC._flags_
+    _restype_ = c_int
+
+class SubFuncFlags(FUNC):
+    _flags_ = PYFUNCTYPE(c_int, c_int)._flags_
+    _restype_ = c_int
+    _argtypes_ = (c_int,)
 
 
 class ClassAssignmentTest(unittest.TestCase):
@@ -105,6 +128,13 @@ class ClassAssignmentTest(unittest.TestCase):
         (c_int32 * 3, c_uint32 * 3),
         (c_int32 * 3, c_float * 3),
         (c_longlong * 3, c_double * 3),
+        # The same size, additional fields.
+        (U, SubU2),
+        # The same size, different signature.
+        (FUNC, SubFuncRestype),
+        (FUNC, SubFuncArgtypes),
+        (FUNC, SubFuncNoArgtypes),
+        (FUNC, SubFuncFlags),
         # The same size, different type.
         (c_int32, c_uint32),
         (c_void_p, c_char_p),
@@ -116,7 +146,7 @@ class ClassAssignmentTest(unittest.TestCase):
         (S, c_int * 2),
         (S, OtherS),
         (S, U),
-        (FUNC, CFUNCTYPE(c_int, c_int)),
+        (FUNC, CFUNCTYPE(c_int)),
         (FUNC, c_void_p),
         # Abstract types.
         (S, Structure),
