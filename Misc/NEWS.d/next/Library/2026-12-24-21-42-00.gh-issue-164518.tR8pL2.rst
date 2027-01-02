@@ -1,0 +1,2 @@
+Fix :meth:`tarfile.TarInfo.replace` raising :exc:`TypeError` when called on
+a member of an archive that is being written to a file.

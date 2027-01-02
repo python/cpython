@@ -1042,7 +1042,12 @@ class TarInfo(object):
         """Return a deep copy of self with the given attributes replaced.
         """
         if deep:
-            result = copy.deepcopy(self)
+            # On 3.14 and 3.15, gettarinfo() stores the open archive on the
+            # member as _tarfile. Skip copying that object so replace() still
+            # works while the archive is being written to a real file.
+            archive = getattr(self, "_tarfile", None)
+            memo = None if archive is None else {id(archive): archive}
+            result = copy.deepcopy(self, memo)
         else:
             result = copy.copy(self)
         if name is not _KEEP:
