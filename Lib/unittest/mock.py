@@ -1506,9 +1506,15 @@ class _patch(object):
             raise TypeError("Can't provide explicit spec_set *and* spec or autospec")
 
         original, local = self.get_original()
+        original_to_restore = original
 
-        if (isinstance(original, LazyImportType)
-                and (spec is True or spec_set is True or autospec is True)):
+        # Resolve lazy imports before using them to choose the mock class or
+        # build a spec from them.
+        if isinstance(original, LazyImportType) and (
+                autospec is True
+                or (new is DEFAULT and autospec is None
+                    and (new_callable is None or spec is not None
+                         or spec_set is not None))):
             original = original.resolve()
 
         if new is DEFAULT and autospec is None:
@@ -1618,7 +1624,7 @@ class _patch(object):
 
         new_attr = new
 
-        self.temp_original = original
+        self.temp_original = original_to_restore
         self.is_local = local
         self._exit_stack = contextlib.ExitStack()
         self.is_started = True
@@ -2975,35 +2981,34 @@ def mock_open(mock=None, read_data=''):
     `read_data` is a string for the `read`, `readline` and `readlines` of the
     file handle to return.  This is an empty string by default.
     """
-    _read_data = _to_stream(read_data)
-    _state = [_read_data, None]
+    _stream = _to_stream(read_data)
 
     def _readlines_side_effect(*args, **kwargs):
         if handle.readlines.return_value is not None:
             return handle.readlines.return_value
-        return _state[0].readlines(*args, **kwargs)
+        return _stream.readlines(*args, **kwargs)
 
     def _read_side_effect(*args, **kwargs):
         if handle.read.return_value is not None:
             return handle.read.return_value
-        return _state[0].read(*args, **kwargs)
+        return _stream.read(*args, **kwargs)
 
     def _readline_side_effect(*args, **kwargs):
-        yield from _iter_side_effect()
-        while True:
-            yield _state[0].readline(*args, **kwargs)
+        if handle.readline.return_value is not None:
+            return handle.readline.return_value
+        return _stream.readline(*args, **kwargs)
 
     def _iter_side_effect():
         if handle.readline.return_value is not None:
             while True:
                 yield handle.readline.return_value
-        for line in _state[0]:
+        for line in _stream:
             yield line
 
     def _next_side_effect():
         if handle.readline.return_value is not None:
             return handle.readline.return_value
-        return next(_state[0])
+        return next(_stream)
 
     def _exit_side_effect(exctype, excinst, exctb):
         handle.close()
@@ -3029,19 +3034,15 @@ def mock_open(mock=None, read_data=''):
     handle.readlines.return_value = None
 
     handle.read.side_effect = _read_side_effect
-    _state[1] = _readline_side_effect()
-    handle.readline.side_effect = _state[1]
+    handle.readline.side_effect = _readline_side_effect
     handle.readlines.side_effect = _readlines_side_effect
     handle.__iter__.side_effect = _iter_side_effect
     handle.__next__.side_effect = _next_side_effect
     handle.__exit__.side_effect = _exit_side_effect
 
     def reset_data(*args, **kwargs):
-        _state[0] = _to_stream(read_data)
-        if handle.readline.side_effect == _state[1]:
-            # Only reset the side effect if the user hasn't overridden it.
-            _state[1] = _readline_side_effect()
-            handle.readline.side_effect = _state[1]
+        nonlocal _stream
+        _stream = _to_stream(read_data)
         return DEFAULT
 
     mock.side_effect = reset_data

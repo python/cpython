@@ -35,9 +35,8 @@ The :mod:`!linecache` module defines the following functions:
    If a file named *filename* is not found, the function first checks
    for a :pep:`302` ``__loader__`` in *module_globals*.
    If there is such a loader and it defines a ``get_source`` method,
-   then that determines the source lines
-   (if ``get_source()`` returns ``None``, then ``''`` is returned).
-   Finally, if *filename* is a relative filename,
+   then that determines the source lines.
+   Finally, if the source is not found and *filename* is a relative filename,
    it is looked up relative to the entries in the module search path, ``sys.path``.
 
    .. versionchanged:: 3.14

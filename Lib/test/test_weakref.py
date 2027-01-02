@@ -1796,6 +1796,22 @@ class MappingTestCase(TestBase):
         dict, objects = self.make_weak_valued_dict()
         self.check_weak_del_and_len_while_iterating(dict, testcontext)
 
+    def test_deepcopy_recursive_weak_key_dict(self):
+        key = C()
+        d = weakref.WeakKeyDictionary()
+        d[key] = d
+        clone = copy.deepcopy(d)
+        self.assertIs(clone[key], clone)
+
+    def test_deepcopy_recursive_weak_value_dict(self):
+        key, value = C(), C()
+        d = weakref.WeakValueDictionary({key: value})
+        key.mapping = d
+        clone = copy.deepcopy(d)
+        cloned_key, = clone
+        self.assertIs(cloned_key.mapping, clone)
+        self.assertIs(clone[cloned_key], value)
+
     def test_make_weak_keyed_dict_from_dict(self):
         o = Object(3)
         dict = weakref.WeakKeyDictionary({o:364})

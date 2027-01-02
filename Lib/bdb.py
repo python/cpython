@@ -331,6 +331,10 @@ class Bdb:
             # First call of dispatch since reset()
             self.botframe = frame.f_back # (CT) Note that this may also be None!
             return self.trace_dispatch
+        if frame is self.stopframe:
+            # A resumed generator or coroutine.  It should be traced for
+            # the "until" and "return" commands.
+            return self.trace_dispatch
         if not (self.stop_here(frame) or self.break_anywhere(frame)):
             # We already know there's no breakpoint in this function
             # If it's a next/until/return command, we don't need any CALL event
@@ -368,6 +372,12 @@ class Bdb:
             finally:
                 self.frame_returning = None
             if self.quitting: raise BdbQuit
+            if frame is self.botframe:
+                # There is nothing to step in after returning from
+                # the outermost frame, for example in the interactive
+                # interpreter.  Stop only at breakpoints.
+                self.set_continue()
+                return self.trace_dispatch
             # The user issued a 'next' or 'until' command.
             if self.stopframe is frame and self.stoplineno != -1:
                 self._set_stopinfo(None, None)

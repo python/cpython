@@ -815,6 +815,8 @@ reader_get_frame_info(RemoteDebuggingState *state, BinaryReader *reader,
     PyStructSequence_SetItem(frame_info, 1, location);
     PyStructSequence_SetItem(frame_info, 2, Py_NewRef(reader->strings[frame->funcname_idx]));
     PyStructSequence_SetItem(frame_info, 3, opcode_obj);
+    /* The binary format does not store co_firstlineno. */
+    PyStructSequence_SetItem(frame_info, 4, Py_NewRef(Py_None));
     Py_XSETREF(entry->frame_info, Py_NewRef(frame_info));
     entry->frame_index = frame_index;
     return frame_info;

@@ -3096,9 +3096,45 @@ def test_pdb_closure_exception():
     (Pdb) lst
     [1]
     (Pdb) x = 2; (lambda: x)(); 1/0
+    2
     *** ZeroDivisionError: division by zero
     (Pdb) x
     2
+    (Pdb) c
+    """
+
+def test_pdb_closure_statements():
+    """Test for statements that involve closure
+
+    >>> g = 1
+    >>> def test_function():
+    ...     x = 2
+    ...     g = 3
+    ...     import pdb; pdb.Pdb(nosigint=True, readrc=False).set_trace()
+
+    >>> with PdbTestInput([  # doctest: +NORMALIZE_WHITESPACE
+    ...     'y = 10; (lambda: y)()',
+    ...     'for i in range(2): (lambda: i)()',
+    ...     'global g; y = g; y = (lambda: y)()',
+    ...     'y',
+    ...     "len((lambda: '''",
+    ...     "''')())",
+    ...     'c'
+    ... ]):
+    ...     test_function()
+    > <doctest test.test_pdb.test_pdb_closure_statements[1]>(4)test_function()
+    -> import pdb; pdb.Pdb(nosigint=True, readrc=False).set_trace()
+    (Pdb) y = 10; (lambda: y)()
+    10
+    (Pdb) for i in range(2): (lambda: i)()
+    0
+    1
+    (Pdb) global g; y = g; y = (lambda: y)()
+    (Pdb) y
+    1
+    (Pdb) len((lambda: '''
+    ...   ''')())
+    1
     (Pdb) c
     """
 
@@ -4721,13 +4757,14 @@ def bœr():
             print("hello")
         """
 
-        # the time.sleep is needed for low-resolution filesystems like HFS+
+        # change the modification time explicitly for low-resolution
+        # filesystems like HFS+ and FAT
         commands = """
             filename = $_frame.f_code.co_filename
             f = open(filename, "w")
             f.write("print('goodbye')")
-            import time; time.sleep(1)
             f.close()
+            import os; os.utime(filename, (10**9, 10**9))
             ll
         """
 
@@ -4740,13 +4777,14 @@ def bœr():
             print("hello")
         """
 
-        # the time.sleep is needed for low-resolution filesystems like HFS+
+        # change the modification time explicitly for low-resolution
+        # filesystems like HFS+ and FAT
         commands = """
             filename = $_frame.f_code.co_filename
             f = open(filename, "w")
             f.write("print('goodbye')")
-            import time; time.sleep(1)
             f.close()
+            import os; os.utime(filename, (10**9, 10**9))
             restart
         """
 
@@ -4755,12 +4793,13 @@ def bœr():
         self.assertNotIn("was edited", stdout)
 
     def test_file_modified_after_execution_with_multiple_instances(self):
-        # the time.sleep is needed for low-resolution filesystems like HFS+
+        # change the modification time explicitly for low-resolution
+        # filesystems like HFS+ and FAT
         script = """
             import pdb; pdb.Pdb().set_trace()
             with open(__file__, "w") as f:
                 f.write("print('goodbye')\\n" * 5)
-                import time; time.sleep(1)
+            import os; os.utime(__file__, (10**9, 10**9))
             import pdb; pdb.Pdb().set_trace()
         """
 
@@ -4836,6 +4875,24 @@ def bœr():
 
         stdout, stderr = self.run_pdb_script(script, commands)
         self.assertIn("Restarting", stdout)
+
+    def test_debug_in_post_mortem(self):
+        script = textwrap.dedent("""
+            import pdb
+            try:
+                1/0
+            except ZeroDivisionError:
+                pdb.post_mortem()
+            print("END")
+        """)
+        commands = 'debug print(1)\ncontinue\ncontinue\n'
+        proc = subprocess.run(
+            [sys.executable, '-c', script], input=commands,
+            capture_output=True, text=True,
+            env={**os.environ, 'PYTHONIOENCODING': 'utf-8'})
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertNotIn('postcmd', proc.stdout)
+        self.assertIn('LEAVING RECURSIVE DEBUGGER\n(Pdb) END', proc.stdout)
 
     def test_post_mortem_no_pdb_frames(self):
         script = """
@@ -5238,6 +5295,28 @@ def bœr():
         self.assertRegex(stdout, r"Breakpoint 1 at .*main\.py:5")
         self.assertIn("pass", stdout)
 
+    def test_destructor_of_global(self):
+        # gh-77639: Destructors of objects referenced by global variables
+        # are called while the program is still debugged.
+        script = """
+            class C:
+                def __del__(self):
+                    print('deleted')
+
+            c = C()
+        """
+        commands = """
+            break 4
+            continue
+            where
+            continue
+            quit
+        """
+        stdout, stderr = self.run_pdb_script(script, commands)
+        self.assertRegex(stdout, r'\(4\)__del__\(\)\r?\n-> print')
+        self.assertLess(stdout.index('__del__()'),
+                        stdout.index('The program finished'))
+
     def test_step_after_script_return(self):
         # gh-77627: Destroying the code object of the finished script
         # does not run Python code of the debugger.
@@ -5370,6 +5449,58 @@ class PdbTestInline(PdbTestBase):
             f"Unexpected return code\nstdout: {stdout}\nstderr: {stderr}"
         )
         return stdout, stderr
+
+    @unittest.skipIf(sys.flags.safe_path,
+                     'PYTHONSAFEPATH changes default sys.path')
+    def test_sigint_after_program_finished(self):
+        # gh-129614: SIGINT is passed to the previous handler after
+        # the debugged program has finished.
+        filename = 'main.py'
+        with open(filename, 'w') as f:
+            # Pdb reads its commands from stdin with buffering, so pass
+            # them directly, and leave stdin for the interactive mode.
+            f.write('import pdb; pdb.Pdb().set_trace(commands=["continue"])\n')
+        self.addCleanup(os_helper.unlink, filename)
+        commands = textwrap.dedent("""
+            import signal; signal.raise_signal(signal.SIGINT)
+            print('still alive')
+        """)
+        with subprocess.Popen(
+                [sys.executable, '-i', filename],
+                stdout=subprocess.PIPE,
+                stdin=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                env={**os.environ, 'PYTHONIOENCODING': 'utf-8'}
+        ) as proc:
+            stdout, stderr = proc.communicate(commands.encode())
+        stdout = stdout.decode()
+        stderr = stderr.decode()
+        self.assertNotIn('Program interrupted', stdout)
+        self.assertIn('KeyboardInterrupt', stderr)
+        self.assertIn('still alive', stdout)
+
+    @support.force_not_colorized
+    def test_step_after_return_from_outermost_frame(self):
+        # gh-66196: Debugging ends after returning from the outermost frame.
+        script = """
+            import threading
+            def f():
+                breakpoint()
+            f()
+            x = 1
+        """
+        commands = """
+            return
+            next
+            next
+            step
+            step
+            step
+        """
+        stdout, _ = self._run_script(script, commands)
+        self.assertIn('-> x = 1', stdout)
+        self.assertIn('--Return--', stdout)
+        self.assertNotIn('threading.py', stdout)
 
     def test_quit(self):
         script = """

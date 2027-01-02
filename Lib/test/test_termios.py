@@ -52,6 +52,7 @@ class TestFunctions(unittest.TestCase):
         self.assertEqual(len(attrs), 7)
         for i in range(6):
             self.assertIsInstance(attrs[i], int)
+            self.assertGreaterEqual(attrs[i], 0)
         iflag, oflag, cflag, lflag, ispeed, ospeed, cc = attrs
         self.assertIsInstance(cc, list)
         self.assertEqual(len(cc), termios.NCCS)
@@ -77,6 +78,33 @@ class TestFunctions(unittest.TestCase):
         termios.tcsetattr(self.fd, termios.TCSADRAIN, attrs)
         termios.tcsetattr(self.fd, termios.TCSAFLUSH, attrs)
         termios.tcsetattr(self.stream, termios.TCSANOW, attrs)
+
+    @unittest.skipUnless(hasattr(termios, 'CRTSCTS'), 'requires termios.CRTSCTS')
+    def test_tcsetattr_high_bit(self):
+        # gh-164513: flags with the high bit set
+        attrs = termios.tcgetattr(self.fd)
+        attrs[2] |= termios.CRTSCTS
+        termios.tcsetattr(self.fd, termios.TCSANOW, attrs)
+        if termios.CRTSCTS == 1 << 31:
+            # Negative values are accepted for compatibility.
+            attrs[2] -= 1 << 32
+            termios.tcsetattr(self.fd, termios.TCSANOW, attrs)
+
+    def test_tcsetattr_range(self):
+        # gh-164513
+        attrs = termios.tcgetattr(self.fd)
+        if sys.platform.startswith(('linux', 'freebsd', 'netbsd', 'openbsd',
+                                    'dragonfly', 'sunos')):
+            bits = 32  # tcflag_t and speed_t are unsigned int
+        else:
+            bits = 64
+        for i in range(6):
+            for value in (1 << bits, -(1 << (bits - 1)) - 1):
+                with self.subTest(i=i, value=value):
+                    attrs2 = attrs[:]
+                    attrs2[i] = value
+                    self.assertRaises(OverflowError, termios.tcsetattr,
+                                      self.fd, termios.TCSANOW, attrs2)
 
     def test_tcsetattr_errors(self):
         attrs = termios.tcgetattr(self.fd)
@@ -299,13 +327,21 @@ class TestModule(unittest.TestCase):
         self.assertLess(termios.VMIN, termios.NCCS)
 
     def test_ioctl_constants(self):
-        # gh-119770: ioctl() constants must be positive
+        # gh-119770, gh-72402: ioctl() constants must be positive
         for name in dir(termios):
-            if not name.startswith('TIO'):
+            if not name.startswith(('TIO', 'FIO')):
                 continue
             value = getattr(termios, name)
             with self.subTest(name=name):
                 self.assertGreaterEqual(value, 0)
+
+    def test_constants_non_negative(self):
+        # gh-164513
+        for name in dir(termios):
+            value = getattr(termios, name)
+            if name.isupper() and isinstance(value, int):
+                with self.subTest(name=name):
+                    self.assertGreaterEqual(value, 0)
 
     def test_exception(self):
         self.assertIsSubclass(termios.error, Exception)

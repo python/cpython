@@ -12,7 +12,7 @@ from idlelib.idle_test.mock_idle import Func
 
 # Fail if either tokenize.open and t.detect_encoding does not exist.
 # These are used in loadfile and encode.
-# Also used in pyshell.MI.execfile and runscript.tabnanny.
+# Also used in pyshell.MI.execfile.
 from tokenize import open, detect_encoding
 # Remove when we have proper tests that use both.
 

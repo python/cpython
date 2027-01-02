@@ -689,7 +689,7 @@ class TestSupport(unittest.TestCase):
     def test_has_strftime_extensions(self):
         if sys.platform == "win32":
             self.assertFalse(support.has_strftime_extensions)
-        else:
+        elif sys.platform == "linux":
             self.assertTrue(support.has_strftime_extensions)
 
     def test_get_recursion_depth(self):

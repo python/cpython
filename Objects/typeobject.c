@@ -11188,7 +11188,7 @@ slot_tp_setattro(PyObject *self, PyObject *name, PyObject *value)
     return 0;
 }
 
-static PyObject *name_op[] = {
+static PyObject * const name_op[] = {
     &_Py_ID(__lt__),
     &_Py_ID(__le__),
     &_Py_ID(__eq__),

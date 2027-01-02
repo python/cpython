@@ -1089,20 +1089,22 @@ subprocess_fork_exec_impl(PyObject *module, PyObject *process_args,
         if (converted_args == NULL)
             goto cleanup;
         for (Py_ssize_t arg_num = 0; arg_num < num_args; ++arg_num) {
-            PyObject *borrowed_arg, *converted_arg;
+            PyObject *arg, *converted_arg;
             if (PySequence_Fast_GET_SIZE(fast_args) != num_args) {
                 PyErr_SetString(PyExc_RuntimeError, "args changed during iteration");
                 goto cleanup;
             }
-            borrowed_arg = PySequence_Fast_GET_ITEM(fast_args, arg_num);
-            /* borrowed_arg is only borrowed; its __fspath__() may run Python
-               that drops fast_args' last reference to it. */
-            Py_INCREF(borrowed_arg);
-            if (PyUnicode_FSConverter(borrowed_arg, &converted_arg) == 0) {
-                Py_DECREF(borrowed_arg);
+            /* Use a strong reference: fast_args may be the caller's list, and
+               __fspath__() or another thread may remove the item from it. */
+            arg = PySequence_GetItem(fast_args, arg_num);
+            if (arg == NULL) {
                 goto cleanup;
             }
-            Py_DECREF(borrowed_arg);
+            if (PyUnicode_FSConverter(arg, &converted_arg) == 0) {
+                Py_DECREF(arg);
+                goto cleanup;
+            }
+            Py_DECREF(arg);
             PyTuple_SET_ITEM(converted_args, arg_num, converted_arg);
         }
 

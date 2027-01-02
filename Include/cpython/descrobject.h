@@ -18,8 +18,10 @@ struct wrapperbase {
     PyObject *name_strobj;
 };
 
-/* Flags for above struct */
+/* Flags for above struct.  Unknown flags mean wrapper has an unknown
+   signature: don't call it. */
 #define PyWrapperFlag_KEYWORDS 1 /* wrapper function takes keyword args */
+#define PyWrapperFlag_VECTORCALL 2 /* wrapper is a vectorcallfunc */
 
 /* Various kinds of descriptor objects */
 

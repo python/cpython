@@ -316,7 +316,7 @@ typedef struct {
 } FlagRuntimeInfo;
 
 /* IMPORTANT: make sure the list ordered by descending build_number */
-static FlagRuntimeInfo win_runtime_flags[] = {
+static const FlagRuntimeInfo win_runtime_flags[] = {
     /* available starting with Windows 10 1709 */
     {16299, "TCP_KEEPIDLE"},
     {16299, "TCP_KEEPINTVL"},
@@ -1474,16 +1474,29 @@ makesockaddr(SOCKET_T sockfd, struct sockaddr *addr, size_t addrlen, int proto)
     case AF_UNIX:
     {
         struct sockaddr_un *a = (struct sockaddr_un *) addr;
+        /* sun_path is not necessarily NUL-terminated: the system call
+           may also report a length larger than the structure (Linux
+           counts the terminator it could not store). */
+        size_t pathlen = 0;
+        if (addrlen > sizeof(struct sockaddr_un)) {
+            addrlen = sizeof(struct sockaddr_un);
+        }
+        if (addrlen > offsetof(struct sockaddr_un, sun_path)) {
+            pathlen = addrlen - offsetof(struct sockaddr_un, sun_path);
+        }
 #ifdef __linux__
-        size_t linuxaddrlen = addrlen - offsetof(struct sockaddr_un, sun_path);
-        if (linuxaddrlen > 0 && a->sun_path[0] == 0) {  /* Linux abstract namespace */
-            return PyBytes_FromStringAndSize(a->sun_path, linuxaddrlen);
+        if (pathlen > 0 && a->sun_path[0] == 0) {  /* Linux abstract namespace */
+            return PyBytes_FromStringAndSize(a->sun_path, pathlen);
         }
         else
 #endif /* linux */
         {
             /* regular NULL-terminated string */
-            return PyUnicode_DecodeFSDefault(a->sun_path);
+            const char *end = memchr(a->sun_path, 0, pathlen);
+            if (end != NULL) {
+                pathlen = end - a->sun_path;
+            }
+            return PyUnicode_DecodeFSDefaultAndSize(a->sun_path, pathlen);
         }
     }
 #endif /* AF_UNIX */
@@ -7800,6 +7813,16 @@ socket_exec(PyObject *m)
     }                                                   \
 } while (0)
 
+/* For unsigned 32-bit constants which do not fit in a C long
+   on platforms where long is 32-bit. */
+#define ADD_UINT32_CONST(MOD, NAME, INT) do {                           \
+    if (PyModule_Add(MOD, NAME, PyLong_FromUnsignedLong((uint32_t)(INT))) < 0) { \
+        goto error;                                                     \
+    }                                                                   \
+} while (0)
+
+#define ADD_UINT32_MACRO(MOD, INT) ADD_UINT32_CONST(MOD, #INT, INT)
+
 #define ADD_STR_CONST(MOD, NAME, STR) do {                  \
     if (PyModule_AddStringConstant(MOD, NAME, STR) < 0) {   \
         goto error;                                         \
@@ -7904,11 +7927,11 @@ socket_exec(PyObject *m)
     ADD_INT_CONST(m, "SO_VM_SOCKETS_BUFFER_SIZE", 0);
     ADD_INT_CONST(m, "SO_VM_SOCKETS_BUFFER_MIN_SIZE", 1);
     ADD_INT_CONST(m, "SO_VM_SOCKETS_BUFFER_MAX_SIZE", 2);
-    ADD_INT_CONST(m, "VMADDR_CID_ANY", 0xffffffff);
-    ADD_INT_CONST(m, "VMADDR_PORT_ANY", 0xffffffff);
+    ADD_UINT32_CONST(m, "VMADDR_CID_ANY", 0xffffffff);
+    ADD_UINT32_CONST(m, "VMADDR_PORT_ANY", 0xffffffff);
     ADD_INT_CONST(m, "VMADDR_CID_LOCAL", 1);
     ADD_INT_CONST(m, "VMADDR_CID_HOST", 2);
-    ADD_INT_CONST(m, "VM_SOCKETS_INVALID_VERSION", 0xffffffff);
+    ADD_UINT32_CONST(m, "VM_SOCKETS_INVALID_VERSION", 0xffffffff);
     ADD_INT_CONST(m, "IOCTL_VM_SOCKETS_GET_LOCAL_CID",  _IO(7, 0xb9));
 #endif
 
@@ -8546,7 +8569,7 @@ socket_exec(PyObject *m)
     ADD_INT_MACRO(m, CAN_RAW);
 #endif
 #if defined(HAVE_LINUX_CAN_H) || defined(HAVE_NETCAN_CAN_H)
-    ADD_INT_MACRO(m, CAN_EFF_FLAG);
+    ADD_UINT32_MACRO(m, CAN_EFF_FLAG);
     ADD_INT_MACRO(m, CAN_RTR_FLAG);
     ADD_INT_MACRO(m, CAN_ERR_FLAG);
 
@@ -8865,9 +8888,9 @@ socket_exec(PyObject *m)
     ADD_INT_CONST(m, "INADDR_ANY", 0x00000000);
 #endif
 #ifdef  INADDR_BROADCAST
-    ADD_INT_MACRO(m, INADDR_BROADCAST);
+    ADD_UINT32_MACRO(m, INADDR_BROADCAST);
 #else
-    ADD_INT_CONST(m, "INADDR_BROADCAST", 0xffffffff);
+    ADD_UINT32_CONST(m, "INADDR_BROADCAST", 0xffffffff);
 #endif
 #ifdef  INADDR_LOOPBACK
     ADD_INT_MACRO(m, INADDR_LOOPBACK);
@@ -8875,25 +8898,24 @@ socket_exec(PyObject *m)
     ADD_INT_CONST(m, "INADDR_LOOPBACK", 0x7F000001);
 #endif
 #ifdef  INADDR_UNSPEC_GROUP
-    ADD_INT_MACRO(m, INADDR_UNSPEC_GROUP);
+    ADD_UINT32_MACRO(m, INADDR_UNSPEC_GROUP);
 #else
-    ADD_INT_CONST(m, "INADDR_UNSPEC_GROUP", 0xe0000000);
+    ADD_UINT32_CONST(m, "INADDR_UNSPEC_GROUP", 0xe0000000);
 #endif
 #ifdef  INADDR_ALLHOSTS_GROUP
-    ADD_INT_CONST(m, "INADDR_ALLHOSTS_GROUP",
-                            INADDR_ALLHOSTS_GROUP);
+    ADD_UINT32_MACRO(m, INADDR_ALLHOSTS_GROUP);
 #else
-    ADD_INT_CONST(m, "INADDR_ALLHOSTS_GROUP", 0xe0000001);
+    ADD_UINT32_CONST(m, "INADDR_ALLHOSTS_GROUP", 0xe0000001);
 #endif
 #ifdef  INADDR_MAX_LOCAL_GROUP
-    ADD_INT_MACRO(m, INADDR_MAX_LOCAL_GROUP);
+    ADD_UINT32_MACRO(m, INADDR_MAX_LOCAL_GROUP);
 #else
-    ADD_INT_CONST(m, "INADDR_MAX_LOCAL_GROUP", 0xe00000ff);
+    ADD_UINT32_CONST(m, "INADDR_MAX_LOCAL_GROUP", 0xe00000ff);
 #endif
 #ifdef  INADDR_NONE
-    ADD_INT_MACRO(m, INADDR_NONE);
+    ADD_UINT32_MACRO(m, INADDR_NONE);
 #else
-    ADD_INT_CONST(m, "INADDR_NONE", 0xffffffff);
+    ADD_UINT32_CONST(m, "INADDR_NONE", 0xffffffff);
 #endif
 
     /* IPv4 [gs]etsockopt options */
@@ -9398,6 +9420,8 @@ socket_exec(PyObject *m)
 #endif
 
 #undef ADD_INT_MACRO
+#undef ADD_UINT32_MACRO
+#undef ADD_UINT32_CONST
 #undef ADD_INT_CONST
 #undef ADD_STR_CONST
 

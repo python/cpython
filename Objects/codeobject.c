@@ -7,6 +7,7 @@
 #include "pycore_initconfig.h"    // _PyStatus_OK()
 #include "pycore_interp.h"        // PyInterpreterState.co_extra_freefuncs
 #include "pycore_interpframe.h"   // FRAME_SPECIALS_SIZE
+#include "pycore_object_deferred.h" // _PyObject_SetDeferredRefcount()
 #include "pycore_opcode_metadata.h" // _PyOpcode_Caches
 #include "pycore_opcode_utils.h"  // RESUME_AT_FUNC_START
 #include "pycore_optimizer.h"     // _Py_ExecutorDetach
@@ -199,6 +200,13 @@ intern_strings(PyObject *tuple)
             return -1;
         }
         _PyUnicode_InternImmortal(interp, &_PyTuple_ITEMS(tuple)[i]);
+        // Interning fails silently if memory runs out, but the names of
+        // a code object are assumed to be interned (see for example
+        // initialize_locals() in ceval.c).
+        if (!PyUnicode_CHECK_INTERNED(PyTuple_GET_ITEM(tuple, i))) {
+            PyErr_NoMemory();
+            return -1;
+        }
     }
     return 0;
 }
@@ -752,7 +760,15 @@ _PyCode_New(struct _PyCodeConstructor *con)
     }
 
 #ifdef Py_GIL_DISABLED
-    co->_co_unique_id = _PyObject_AssignUniqueId((PyObject *)co);
+    if (co->co_flags & CO_NESTED) {
+        // Nested code objects get the most benefit from per-thread
+        // refcounting.  Avoid IDs for other code objects to reduce the size
+        // of the unique ID pool.
+        co->_co_unique_id = _PyObject_AssignUniqueId((PyObject *)co);
+    }
+    else {
+        _PyObject_SetDeferredRefcount((PyObject *)co);
+    }
     _PyObject_GC_TRACK(co);
 #endif
     Py_XDECREF(replacement_locations);

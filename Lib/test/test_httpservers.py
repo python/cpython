@@ -493,6 +493,10 @@ class RequestHandlerLoggingTestCase(BaseTestCase):
         def do_GET(self):
             self.send_response(HTTPStatus.OK)
             self.end_headers()
+            # The response has no body length, so it ends when the
+            # connection is closed.  Some firewalls hold the response
+            # until then.
+            self.close_connection = True
 
         def do_ERROR(self):
             self.send_error(HTTPStatus.NOT_FOUND, 'File not found')
@@ -520,6 +524,21 @@ class RequestHandlerLoggingTestCase(BaseTestCase):
         lines = err.getvalue().split('\n')
         self.assertEndsWith(lines[0], 'code 404, message File not found')
         self.assertEndsWith(lines[1], '"ERROR / HTTP/1.1" 404 -')
+
+    def test_no_stderr(self):
+        # gh-87514: logging must not break the request if there is no
+        # sys.stderr (for example, under pythonw).
+        self.con = http.client.HTTPConnection(self.HOST, self.PORT)
+        self.con.connect()
+
+        with support.swap_attr(sys, 'stderr', None):
+            self.con.request('ERROR', '/')
+            res = self.con.getresponse()
+            res.read()
+            self.assertEqual(res.status, HTTPStatus.NOT_FOUND)
+            self.con.request('GET', '/')
+            res = self.con.getresponse()
+            self.assertEqual(res.status, HTTPStatus.OK)
 
 
 @support.force_colorized_test_class
@@ -1714,6 +1733,8 @@ class CommandLineRunTimeTestCase(unittest.TestCase):
             f.write(self.served_data)
         with open(self.tls_password_file, 'wb') as f:
             f.write(self.tls_password)
+        # Connect to the local server directly, not through a proxy.
+        self.enterContext(os_helper.EnvironmentVarGuard())['no_proxy'] = '*'
 
     def fetch_file(self, path, context=None):
         req = urllib.request.Request(path, method='GET')

@@ -134,6 +134,7 @@ class Regrtest:
         self.coverage: bool = ns.trace
         self.coverage_dir: StrPath | None = ns.coverdir
         self._tmp_dir: StrPath | None = ns.tempdir
+        self.explicit_tmp_dir: bool = bool(ns.tempdir)
         self.pythoninfo: bool = ns.pythoninfo
 
         # Randomize
@@ -308,14 +309,6 @@ class Regrtest:
     def rerun_failed_tests(self, runtests: RunTests) -> None:
         ansi = get_colors()
         red, reset = ansi.BOLD_RED, ansi.RESET
-
-        if self.python_cmd:
-            # Temp patch for https://github.com/python/cpython/issues/94052
-            self.log(
-                "Re-running failed tests is not supported with --python "
-                "host runner option."
-            )
-            return
 
         self.first_state = self.get_state()
 
@@ -531,8 +524,9 @@ class Regrtest:
             quiet=self.quiet,
             hunt_refleak=self.hunt_refleak,
             test_dir=self.test_dir,
+            tmp_dir=self.tmp_dir if self.explicit_tmp_dir else None,
             use_junit=(self.junit_filename is not None),
-            final_run=not self.want_rerun or bool(self.python_cmd),
+            final_run=not self.want_rerun,
             coverage=self.coverage,
             memory_limit=self.memory_limit,
             gc_threshold=self.gc_threshold,

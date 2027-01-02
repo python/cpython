@@ -101,6 +101,7 @@ Modules/Setup.bootstrap
 Modules/Setup.config
 Modules/Setup.local
 Modules/Setup.stdlib
+Modules/_ssl_data.h
 Modules/config.c
 Modules/config_bootstrap.c
 Modules/ld_so_aix

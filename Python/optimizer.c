@@ -509,7 +509,6 @@ is_for_iter_test[MAX_UOP_ID + 1] = {
     [_GUARD_NOT_EXHAUSTED_LIST] = 1,
     [_GUARD_NOT_EXHAUSTED_TUPLE] = 1,
     [_FOR_ITER_TIER_TWO] = 1,
-    [_ITER_NEXT_INLINE] = 1,
 };
 
 static const uint16_t
@@ -2028,7 +2027,7 @@ find_line_number(PyCodeObject *code, _PyExecutorObject *executor)
 
 #ifdef Py_STATS
 
-static const char *COLORS[10] = {
+static const char * const COLORS[10] = {
     "9",
     "8",
     "7",

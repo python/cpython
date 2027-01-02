@@ -323,12 +323,7 @@ class Maildir(Mailbox):
         # final position in order to prevent race conditions with changes
         # from other programs
         try:
-            try:
-                os.link(tmp_file.name, dest)
-            except (AttributeError, PermissionError):
-                os.rename(tmp_file.name, dest)
-            else:
-                os.remove(tmp_file.name)
+            _link_and_remove(tmp_file.name, dest)
         except OSError as e:
             os.remove(tmp_file.name)
             if e.errno == errno.EEXIST:
@@ -1286,14 +1281,8 @@ class MH(Mailbox):
         for key in self.iterkeys():
             if key - 1 != prev:
                 changes.append((key, prev + 1))
-                try:
-                    os.link(os.path.join(self._path, str(key)),
-                            os.path.join(self._path, str(prev + 1)))
-                except (AttributeError, PermissionError):
-                    os.rename(os.path.join(self._path, str(key)),
-                              os.path.join(self._path, str(prev + 1)))
-                else:
-                    os.unlink(os.path.join(self._path, str(key)))
+                _link_and_remove(os.path.join(self._path, str(key)),
+                                 os.path.join(self._path, str(prev + 1)))
             prev += 1
         self._next_key = prev + 1
         if len(changes) == 0:
@@ -2138,6 +2127,19 @@ class _PartialFile(_ProxyFile):
             del self._file
 
 
+def _link_and_remove(src, dst):
+    """Move a file, preferably failing if the destination exists."""
+    try:
+        os.link(src, dst)
+    except FileExistsError:
+        raise
+    except (AttributeError, OSError):
+        # Hard links are not supported by the platform or the filesystem.
+        os.rename(src, dst)
+    else:
+        os.remove(src)
+
+
 def _lock_file(f, dotlock=True):
     """Lock file f using lockf and dot locking."""
     dotlock_done = False
@@ -2161,14 +2163,8 @@ def _lock_file(f, dotlock=True):
                 else:
                     raise
             try:
-                try:
-                    os.link(pre_lock.name, f.name + '.lock')
-                    dotlock_done = True
-                except (AttributeError, PermissionError):
-                    os.rename(pre_lock.name, f.name + '.lock')
-                    dotlock_done = True
-                else:
-                    os.unlink(pre_lock.name)
+                _link_and_remove(pre_lock.name, f.name + '.lock')
+                dotlock_done = True
             except FileExistsError:
                 os.remove(pre_lock.name)
                 raise ExternalClashError('dot lock unavailable: %s' %

@@ -1226,6 +1226,15 @@ def queue_full(q, maxsize):
         return q.qsize() == maxsize
 
 
+class _NotSerializableAtExit:
+    def __reduce__(self):
+        # Fail only after the process has started exiting.
+        for _ in support.sleeping_retry(support.SHORT_TIMEOUT):
+            if util.is_exiting():
+                break
+        raise AttributeError
+
+
 class _TestQueue(BaseTestCase):
 
 
@@ -1511,6 +1520,31 @@ class _TestQueue(BaseTestCase):
             # Check that the size of the queue is correct
             self.assertTrue(q.empty())
             close_queue(q)
+
+    @classmethod
+    def _put_not_serializable_and_exit(cls, q):
+        sys.stderr = io.StringIO()  # silence the reported error
+        q.put(_NotSerializableAtExit())
+        q.put(True)
+
+    @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
+    def test_queue_feeder_error_while_exiting(self):
+        # gh-79423: a pickling error in the feeder thread while the
+        # process exits must not drop the following items.
+        if self.TYPE != 'processes':
+            self.skipTest('test not appropriate for {}'.format(self.TYPE))
+
+        q = self.Queue()
+        p = self.Process(target=self._put_not_serializable_and_exit,
+                         args=(q,))
+        p.start()
+        p.join()
+        self.assertIs(q.get(timeout=support.SHORT_TIMEOUT), True)
+        try:
+            self.assertEqual(q.qsize(), 0)
+        except NotImplementedError:
+            pass
+        close_queue(q)
 
     def test_queue_feeder_on_queue_feeder_error(self):
         # bpo-30006: verify feeder handles exceptions using the
@@ -4028,6 +4062,34 @@ class _TestRemoteManager(BaseTestCase):
         del queue
 
 
+    @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
+    @support.skip_if_sanitizer('TSan: leaks threads', thread=True)
+    def test_reconnect(self):
+        # gh-73344: proxies created after a new connect() should not reuse
+        # the connection cached by proxies of a previous connection.
+        authkey = os.urandom(32)
+        manager = QueueManager(
+            address=(socket_helper.HOST, 0), authkey=authkey,
+            serializer=SERIALIZER, shutdown_timeout=SHUTDOWN_TIMEOUT)
+        manager.start()
+        self.addCleanup(manager.shutdown)
+
+        client1 = QueueManager2(
+            address=manager.address, authkey=authkey, serializer=SERIALIZER)
+        client1.connect()
+        queue1 = client1.get_queue()
+        queue1.put('hello')
+        # Simulate a broken connection, as after a server restart.
+        queue1._tls.connection.close()
+
+        client2 = QueueManager2(
+            address=manager.address, authkey=authkey, serializer=SERIALIZER)
+        client2.connect()
+        queue2 = client2.get_queue()
+        self.assertEqual(queue2.get(), 'hello')
+        del queue1, queue2
+
+
 @hashlib_helper.requires_hashdigest('sha256')
 class _TestManagerRestart(BaseTestCase):
 
@@ -4123,6 +4185,21 @@ class TestManagerExceptions(unittest.TestCase):
         except pyqueue.Empty as e:
             wr = weakref.ref(e)
         self.assertEqual(wr(), None)
+
+
+class TestManagerNonDefaultAuthkey(unittest.TestCase):
+    # gh-78740: nested proxies of a manager with a non-default authkey.
+    @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
+    def test_nested_proxy(self):
+        manager = multiprocessing.managers.SyncManager(authkey=b'abc')
+        manager.start()
+        self.addCleanup(manager.shutdown)
+        outer = manager.list()
+        outer.append(manager.list())
+        inner = outer[0]
+        inner.append(42)
+        self.assertEqual(outer[0][:], [42])
+        del inner
 
 #
 #
@@ -4393,6 +4470,37 @@ class _TestConnection(BaseTestCase):
         p.join()
         with open(os_helper.TESTFN, "rb") as f:
             self.assertEqual(f.read(), b"bar")
+
+    @classmethod
+    def _send_then_recv_fd(cls, conn, event):
+        conn.send_bytes(b"from child")
+        event.set()
+        cls._writefd(conn, b"baz")
+
+    @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
+    @unittest.skipUnless(HAS_REDUCTION, "test needs multiprocessing.reduction")
+    @unittest.skipIf(sys.platform in ("win32", "darwin"),
+                     "fd receipt is acknowledged on this platform")
+    def test_fd_transfer_duplex(self):
+        # gh-76401: data sent by the receiver must not be consumed as
+        # an acknowledgement of the fd transfer.
+        if self.TYPE != 'processes':
+            self.skipTest("only makes sense with processes")
+        conn, child_conn = self.Pipe(duplex=True)
+        event = self.Event()
+
+        p = self.Process(target=self._send_then_recv_fd,
+                         args=(child_conn, event))
+        p.daemon = True
+        p.start()
+        self.assertTrue(event.wait(support.SHORT_TIMEOUT))
+        self.addCleanup(os_helper.unlink, os_helper.TESTFN)
+        with open(os_helper.TESTFN, "wb") as f:
+            reduction.send_handle(conn, f.fileno(), p.pid)
+        self.assertEqual(conn.recv_bytes(), b"from child")
+        p.join()
+        with open(os_helper.TESTFN, "rb") as f:
+            self.assertEqual(f.read(), b"baz")
 
     @classmethod
     def _send_data_without_fd(self, conn):
@@ -5517,18 +5625,15 @@ class _TestSharedMemory(BaseTestCase):
                        "a process was abruptly terminated")
             for _ in support.sleeping_retry(support.LONG_TIMEOUT, err_msg):
                 try:
-                    smm = shared_memory.SharedMemory(name, create=False)
+                    # Do not register the segment in our resource tracker
+                    # (bpo-45209, gh-96026).
+                    smm = shared_memory.SharedMemory(name, create=False,
+                                                     track=False)
                 except FileNotFoundError:
                     break
+                smm.close()
 
             if os.name == 'posix':
-                # Without this line it was raising warnings like:
-                #   UserWarning: resource_tracker:
-                #   There appear to be 1 leaked shared_memory
-                #   objects to clean up at shutdown
-                # See: https://bugs.python.org/issue45209
-                resource_tracker.unregister(f"/{name}", "shared_memory")
-
                 # A warning was emitted by the subprocess' own
                 # resource_tracker (on Windows, shared memory segments
                 # are released automatically by the OS).

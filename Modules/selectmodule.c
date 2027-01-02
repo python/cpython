@@ -2761,7 +2761,11 @@ _select_exec(PyObject *m)
     /* Kernel 2.6.17 */
     ADD_INT(EPOLLRDHUP);
 #endif
-    ADD_INT(EPOLLET);
+    if (PyModule_Add(m, "EPOLLET",
+                     PyLong_FromUnsignedLong((uint32_t)EPOLLET)) < 0)
+    {
+        return -1;
+    }
 #ifdef EPOLLONESHOT
     /* Kernel 2.6.2+ */
     ADD_INT(EPOLLONESHOT);
@@ -2800,6 +2804,14 @@ _select_exec(PyObject *m)
 #define ADD_INT_CONST(NAME, VAL) \
     do { \
         if (PyModule_AddIntConstant(m, NAME, VAL) < 0) { \
+            return -1; \
+        } \
+    } while (0)
+
+#define ADD_UINT32_CONST(NAME, VAL) \
+    do { \
+        if (PyModule_Add(m, NAME, \
+                         PyLong_FromUnsignedLong((uint32_t)(VAL))) < 0) { \
             return -1; \
         } \
     } while (0)
@@ -2881,10 +2893,10 @@ _select_exec(PyObject *m)
 
     /* PROC filter flags  */
 #ifdef EVFILT_PROC
-    ADD_INT_CONST("KQ_NOTE_EXIT", NOTE_EXIT);
+    ADD_UINT32_CONST("KQ_NOTE_EXIT", NOTE_EXIT);
     ADD_INT_CONST("KQ_NOTE_FORK", NOTE_FORK);
     ADD_INT_CONST("KQ_NOTE_EXEC", NOTE_EXEC);
-    ADD_INT_CONST("KQ_NOTE_PCTRLMASK", NOTE_PCTRLMASK);
+    ADD_UINT32_CONST("KQ_NOTE_PCTRLMASK", NOTE_PCTRLMASK);
     ADD_INT_CONST("KQ_NOTE_PDATAMASK", NOTE_PDATAMASK);
 
     ADD_INT_CONST("KQ_NOTE_TRACK", NOTE_TRACK);
@@ -2902,6 +2914,7 @@ _select_exec(PyObject *m)
 #endif /* HAVE_KQUEUE */
 
 #undef ADD_INT_CONST
+#undef ADD_UINT32_CONST
 
     return 0;
 }

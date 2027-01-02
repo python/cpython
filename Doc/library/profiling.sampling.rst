@@ -619,6 +619,50 @@ working correctly and that sufficient samples are being collected. See
 :ref:`sampling-efficiency` for details on interpreting these metrics.
 
 
+.. _profiling-sampling-control:
+
+Controlling sampling at runtime
+-------------------------------
+
+Use :option:`--control` with ``run`` or ``attach`` to pause, resume, or stop
+sampling from another process. On Unix, give the profiler a path for a new
+Unix domain socket::
+
+   python -m profiling.sampling run --control unix:tachyon.sock script.py
+
+From another terminal in the same directory, connect to the socket with
+``nc -U tachyon.sock``. For example, type ``disable`` and press Enter to pause
+sampling. Once the profiler replies ``ok``, type ``status`` to check that it
+replies ``ok enabled=False``.
+
+On Windows, use ``--control pipe:tachyon`` and connect to the local named
+pipe ``\\.\pipe\tachyon``. The pipe name cannot contain a backslash.
+
+Send one command per line in UTF-8. Each command and reply ends with a
+newline (``\n``).
+
+===========  ====================  ===========================================
+Command      Effect                Reply
+===========  ====================  ===========================================
+``disable``  Pause sampling        ``ok``
+``enable``   Resume sampling       ``ok``
+``status``   Show sampling state   ``ok enabled=True`` or ``ok enabled=False``
+``ping``     Check the connection  ``ok``
+``quit``     End the session       ``ok``
+===========  ====================  ===========================================
+
+The profiler replies ``err unknown_command`` to an unrecognized command.
+Sampling starts enabled. While sampling is paused, the target keeps running
+and time still counts towards :option:`--duration`. Disconnecting leaves the
+sampling state unchanged. On ``quit``, ``run`` terminates the process it
+started and ``attach`` leaves the target running.
+
+If the profiler cannot open the control channel, it exits with an error.
+If the channel fails later, the profiler prints a warning to standard error.
+Active sampling continues without the control channel. A paused session ends
+with the samples collected so far.
+
+
 Subprocess profiling
 --------------------
 
@@ -1619,7 +1663,15 @@ Sampling options
 .. option:: --subprocesses
 
    Also profile subprocesses. Each subprocess gets its own profiler
-   instance and output file. Incompatible with ``--live``.
+   instance and output file. Incompatible with ``--live`` and ``--control``.
+
+.. option:: --control <address>
+
+   Accept commands on a Unix domain socket (``unix:PATH``) or a Windows
+   named pipe (``pipe:NAME``). Incompatible with :option:`--subprocesses`.
+   See :ref:`profiling-sampling-control` for the commands and replies.
+
+   .. versionadded:: next
 
 .. option:: --blocking
 

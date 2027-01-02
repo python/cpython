@@ -319,7 +319,14 @@ def _check_vartype(decl, typedecl, types, knowntypes):
         return None
     if is_fixed_type(decl.vartype):
         return FIXED_TYPE
+    if isinstance(decl, Member) and _is_pointer_to_const(decl.vartype):
+        # The pointer itself is const if the whole struct is const.
+        return FIXED_TYPE
     return 'mutable'
+
+
+def _is_pointer_to_const(vartype):
+    return vartype.typequal == 'const' and vartype.abstract.strip() == '*'
 
 
 def _check_typespec(decl, typedecl, types, knowntypes):

@@ -1388,6 +1388,13 @@ Working with pipes
    With :class:`SelectorEventLoop` event loop, the *pipe* is set to
    non-blocking mode.
 
+   .. note::
+
+      The transport closes *pipe* on end-of-file, even for files that can
+      be read again afterwards, such as a terminal after :kbd:`Ctrl-D`.
+      To keep reading, call :meth:`!connect_read_pipe` again with a
+      duplicate of the file (see :func:`os.dup`).
+
 .. method:: loop.connect_write_pipe(protocol_factory, pipe)
    :async:
 

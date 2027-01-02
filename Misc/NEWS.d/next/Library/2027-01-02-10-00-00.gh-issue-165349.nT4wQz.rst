@@ -1,0 +1,5 @@
+Fix :meth:`subprocess.Popen.wait` with a negative *timeout* and
+:meth:`subprocess.Popen.communicate` with a zero or negative *timeout* on
+POSIX.
+They no longer raise :exc:`~subprocess.TimeoutExpired` if the process has
+already exited.

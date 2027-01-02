@@ -59,7 +59,7 @@ class WindowsEventsTestCase(test_utils.TestCase):
         sys.unraisablehook = self._prev_unraisablehook
         self.assertIsNone(self._unraisable)
 
-class ProactorLoopCtrlC(WindowsEventsTestCase):
+class LoopCtrlCTestsMixin:
 
     def test_ctrl_c(self):
 
@@ -68,7 +68,7 @@ class ProactorLoopCtrlC(WindowsEventsTestCase):
             signal.raise_signal(signal.SIGINT)
 
         thread = threading.Thread(target=SIGINT_after_delay)
-        loop = asyncio.new_event_loop()
+        loop = self.loop_factory()
         try:
             # only start the loop once the event loop is running
             loop.call_soon(thread.start)
@@ -81,7 +81,16 @@ class ProactorLoopCtrlC(WindowsEventsTestCase):
         thread.join()
 
 
-class ProactorMultithreading(WindowsEventsTestCase):
+class ProactorLoopCtrlC(LoopCtrlCTestsMixin, WindowsEventsTestCase):
+    loop_factory = asyncio.ProactorEventLoop
+
+
+class SelectorLoopCtrlC(LoopCtrlCTestsMixin, WindowsEventsTestCase):
+    loop_factory = asyncio.SelectorEventLoop
+
+
+class LoopMultithreadingTestsMixin:
+
     def test_run_from_nonmain_thread(self):
         finished = False
 
@@ -90,9 +99,9 @@ class ProactorMultithreading(WindowsEventsTestCase):
 
         def func():
             nonlocal finished
-            loop = asyncio.new_event_loop()
+            loop = self.loop_factory()
             loop.run_until_complete(coro())
-            # close() must not call signal.set_wakeup_fd()
+            # the loop must not call signal.set_wakeup_fd()
             loop.close()
             finished = True
 
@@ -100,6 +109,16 @@ class ProactorMultithreading(WindowsEventsTestCase):
         thread.start()
         thread.join()
         self.assertTrue(finished)
+
+
+class ProactorMultithreading(LoopMultithreadingTestsMixin,
+                             WindowsEventsTestCase):
+    loop_factory = asyncio.ProactorEventLoop
+
+
+class SelectorMultithreading(LoopMultithreadingTestsMixin,
+                             WindowsEventsTestCase):
+    loop_factory = asyncio.SelectorEventLoop
 
 
 class ProactorTests(WindowsEventsTestCase):

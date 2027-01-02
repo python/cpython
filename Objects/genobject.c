@@ -58,11 +58,11 @@ gen_try_set_frame_state(PyGenObject *gen, int8_t *expected, int8_t state)
 #endif
 
 
-static const char *NON_INIT_CORO_MSG = "can't send non-None value to a "
-                                 "just-started coroutine";
+static const char NON_INIT_CORO_MSG[] =
+    "can't send non-None value to a just-started coroutine";
 
-static const char *ASYNC_GEN_IGNORED_EXIT_MSG =
-                                 "async generator ignored GeneratorExit";
+static const char ASYNC_GEN_IGNORED_EXIT_MSG[] =
+    "async generator ignored GeneratorExit";
 
 /* Returns a borrowed reference */
 static inline PyCodeObject *
@@ -1620,12 +1620,6 @@ PyCoro_New(PyFrameObject *f, PyObject *name, PyObject *qualname)
 /* ========= Asynchronous Generators ========= */
 
 
-typedef enum {
-    AWAITABLE_STATE_INIT,   /* new awaitable, has not yet been iterated */
-    AWAITABLE_STATE_ITER,   /* being iterated */
-    AWAITABLE_STATE_CLOSED, /* closed */
-} AwaitableState;
-
 static PyObject *
 async_gen_awaitable_state(int8_t state)
 {
@@ -1678,33 +1672,8 @@ async_gen_try_claim_running(PyAsyncGenObject *agen)
 }
 
 
-typedef struct PyAsyncGenASend {
-    PyObject_HEAD
-    PyAsyncGenObject *ags_gen;
-
-    /* Can be NULL, when in the __anext__() mode
-       (equivalent of "asend(None)") */
-    PyObject *ags_sendval;
-
-    int8_t ags_state;
-} PyAsyncGenASend;
-
 #define _PyAsyncGenASend_CAST(op) \
     _Py_CAST(PyAsyncGenASend*, (op))
-
-
-typedef struct PyAsyncGenAThrow {
-    PyObject_HEAD
-    PyAsyncGenObject *agt_gen;
-
-    /* Can be NULL, when in the "aclose()" mode
-       (equivalent of "athrow(GeneratorExit)") */
-    PyObject *agt_typ;
-    PyObject *agt_tb;
-    PyObject *agt_val;
-
-    int8_t agt_state;
-} PyAsyncGenAThrow;
 
 
 typedef struct _PyAsyncGenWrappedValue {
