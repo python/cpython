@@ -2,6 +2,7 @@ import _ctypes
 import sys
 import unittest
 from test import support
+from test.support import import_helper
 from ctypes import (pythonapi, POINTER, create_string_buffer, sizeof,
                     py_object, c_char_p, c_char, c_long, c_size_t)
 
@@ -81,6 +82,15 @@ class PythonAPITestCase(unittest.TestCase):
         self.assertEqual(repr(py_object()), "py_object(<NULL>)")
         self.assertEqual(repr(py_object(42)), "py_object(42)")
         self.assertEqual(repr(py_object(object)), "py_object(%r)" % object)
+
+
+@support.cpython_only
+class LazyImportTestCase(unittest.TestCase):
+
+    @unittest.skipIf(sys.platform in ("android", "cygwin"),
+                     "pythonapi needs sysconfig at import time")
+    def test_lazy_import(self):
+        import_helper.ensure_lazy_imports("ctypes", {"sysconfig"})
 
 
 if __name__ == "__main__":
