@@ -83,6 +83,38 @@ foo(1, 2, 3)
 
 """
 
+# The generator is run by a nested _PyEval_EvalFrameDefault() call, whereas
+# inner() and outer() are run by the same call as the module code.
+SAMPLE_WITH_GENERATOR = """
+
+def gen():
+    yield id(42)
+
+def inner():
+    for _ in gen():
+        pass
+
+def outer():
+    inner()
+
+outer()
+
+"""
+
+SAMPLE_WITH_CLOSURE = """
+
+def outer(arg, captured_arg):
+    captured = [arg]
+    def inner():
+        local = 42
+        id(local)
+        return captured, captured_arg
+    inner()
+
+outer(1, 2)
+
+"""
+
 
 class StackNavigationTests(DebuggerTests):
     @unittest.skipUnless(HAS_PYUP_PYDOWN, "test requires py-up/py-down commands")
@@ -128,6 +160,21 @@ $''')
 #[0-9]+ Frame 0x-?[0-9a-f]+, for file <string>, line 12, in baz \(args=\(1, 2, 3\)\)
 $''')
 
+    @unittest.skipUnless(HAS_PYUP_PYDOWN, "test requires py-up/py-down commands")
+    @unittest.skipIf(python_is_optimized(),
+                     "Python was compiled with optimizations")
+    def test_bt_after_up(self):
+        'Verify "py-up" followed by "py-bt"'
+        bt = self.get_stack_trace(source=SAMPLE_WITH_GENERATOR,
+                                  cmds_after_breakpoint=['py-up', 'py-up', 'py-bt'])
+        self.assertMultilineMatches(bt,
+                                    r'''^.*
+Traceback \(most recent call first\):
+  File "<string>", line 7, in inner
+  File "<string>", line 11, in outer
+  File "<string>", line 13, in <module>
+$''')
+
 class PyPrintTests(DebuggerTests):
     @unittest.skipIf(python_is_optimized(),
                      "Python was compiled with optimizations")
@@ -163,6 +210,25 @@ class PyPrintTests(DebuggerTests):
         self.assertMultilineMatches(bt,
                                     r".*\nbuiltin 'len' = <built-in method len of module object at remote 0x-?[0-9a-f]+>\n.*")
 
+    @unittest.skipIf(python_is_optimized(),
+                     "Python was compiled with optimizations")
+    def test_print_in_c_function(self):
+        # The selected frame is the C function called by baz()
+        bt = self.get_stack_trace(script=SAMPLE_SCRIPT,
+                                  cmds_after_breakpoint=['py-print args'])
+        self.assertMultilineMatches(bt,
+                                    r".*\nlocal 'args' = \(1, 2, 3\)\n.*")
+
+    @unittest.skipIf(python_is_optimized(),
+                     "Python was compiled with optimizations")
+    def test_print_free_variable(self):
+        bt = self.get_stack_trace(source=SAMPLE_WITH_CLOSURE,
+                                  cmds_after_breakpoint=['py-print captured',
+                                                         'py-print captured_arg'])
+        self.assertMultilineMatches(bt,
+                                    r".*\nlocal 'captured' = \[1\]\n"
+                                    r"local 'captured_arg' = 2\n.*")
+
 class PyLocalsTests(DebuggerTests):
     @unittest.skipIf(python_is_optimized(),
                      "Python was compiled with optimizations")
@@ -184,5 +250,34 @@ Locals for foo
 a = 1
 b = 2
 c = 3
+Locals for <module>
+.*$''')
+
+    @unittest.skipIf(python_is_optimized(),
+                     "Python was compiled with optimizations")
+    def test_locals_in_c_function(self):
+        # The selected frame is the C function called by baz()
+        bt = self.get_stack_trace(script=SAMPLE_SCRIPT,
+                                  cmds_after_breakpoint=['py-locals'])
+        self.assertMultilineMatches(bt,
+                                    r".*\nLocals for baz\nargs = \(1, 2, 3\)\n.*")
+
+    @unittest.skipIf(python_is_optimized(),
+                     "Python was compiled with optimizations")
+    def test_locals_closure(self):
+        'Verify that "py-locals" shows cell variables and free variables'
+        bt = self.get_stack_trace(source=SAMPLE_WITH_CLOSURE,
+                                  cmds_after_breakpoint=['py-locals'])
+        self.assertMultilineMatches(bt,
+                                    r'''^.*
+Locals for inner
+local = 42
+captured = \[1\]
+captured_arg = 2
+Locals for outer
+arg = 1
+captured_arg = 2
+inner = <function at remote 0x-?[0-9a-f]+>
+captured = \[1\]
 Locals for <module>
 .*$''')

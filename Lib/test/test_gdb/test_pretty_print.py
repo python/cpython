@@ -295,6 +295,53 @@ id(foo)''')
             self.fail('Unexpected gdb representation: %r\n%s' % \
                           (gdb_repr, gdb_output))
 
+    def test_subclassing_tuple_no_dict(self):
+        'Verify the pretty-printing of a tuple subclass instance without dict'
+        # The type has a managed dictionary, but no inline values: the
+        # attributes are not stored after the object.
+        gdb_repr, gdb_output = self.get_gdb_repr('''
+class Foo(tuple):
+    def set_attrs(self):
+        self.an_int = 42
+        self.a_str = 'abc'
+foo = Foo((1, 2, 3))
+id(foo)''')
+        m = re.match(r'<Foo at remote 0x-?[0-9a-f]+>', gdb_repr)
+
+        self.assertTrue(m,
+                        msg='Unexpected new-style class rendering %r' % gdb_repr)
+
+    def test_class_named_like_static_type(self):
+        'Verify the pretty-printing of an instance of a class named "cell"'
+        gdb_repr, gdb_output = self.get_gdb_repr('''
+class cell:
+    pass
+foo = cell()
+foo.an_int = 42
+id(foo)''')
+        m = re.match(r'<cell\(an_int=42\) at remote 0x-?[0-9a-f]+>', gdb_repr)
+        self.assertTrue(m,
+                        msg='Unexpected new-style class rendering %r' % gdb_repr)
+
+    def test_method_descriptor(self):
+        gdb_repr, gdb_output = self.get_gdb_repr('id(list.append)')
+        self.assertEqual(gdb_repr, "<method 'append' of 'list' objects>")
+
+    def test_stackref_tagged_int(self):
+        'Verify the pretty-printing of a _PyStackRef which is a tagged int'
+        # The evaluation stack contains the tuple and the index of the next
+        # item, which is a tagged int.
+        gdb_output = self.get_stack_trace('''
+for item in (10, 20, 30):
+    id(item)''',
+            cmds_after_breakpoint=[
+                'print _Py_tss_tstate->current_frame->localsplus[0]',
+                'print _Py_tss_tstate->current_frame->localsplus[1]',
+            ])
+        self.assertRegex(gdb_output,
+                         r'\$1 = \(10, 20, 30\)\n'
+                         r'\$2 = <tagged int 1>\n')
+
     def test_NULL_ptr(self):
         'Ensure that a NULL PyObject* is handled gracefully'
         gdb_repr, gdb_output = (

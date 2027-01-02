@@ -103,7 +103,18 @@ Py_TPFLAGS_TYPE_SUBCLASS     = (1 << 31)
 #From pycore_frame.h
 FRAME_OWNED_BY_INTERPRETER = 3
 
+# From pycore_code.h
+CO_FAST_CELL = 0x40
+CO_FAST_FREE = 0x80
+
+# From pycore_stackref.h
+Py_INT_TAG = 3
+Py_TAGGED_SHIFT = 2
+
 MAX_OUTPUT_LEN=1024
+
+# Safety limit when walking the linked list of interpreter frames
+MAX_INTERP_FRAMES = 1_000_000
 
 hexdigits = "0123456789abcdef"
 
@@ -155,6 +166,19 @@ class TruncatedStringIO(object):
 
 def _PyStackRef_AsPyObjectBorrow(gdbval):
     return gdb.Value(int(gdbval['bits']) & ~USED_TAGS)
+
+
+def _PyStackRef_IsTaggedInt(gdbval):
+    return (int(gdbval['bits']) & USED_TAGS) == Py_INT_TAG
+
+
+def _PyStackRef_UntagInt(gdbval):
+    bits = int(gdbval['bits'])
+    # The value is a signed intptr_t
+    nbits = 8 * _sizeof_void_p()
+    if bits >= 1 << (nbits - 1):
+        bits -= 1 << nbits
+    return bits >> Py_TAGGED_SHIFT
 
 
 class PyObjectPtr(object):
@@ -363,6 +387,12 @@ class PyObjectPtr(object):
         if tp_flags & Py_TPFLAGS_HEAPTYPE:
             return HeapTypeObjectPtr
 
+        # Static types whose name can also be the name of a heap type.
+        if tp_name == 'method_descriptor':
+            return PyMethodDescrObjectPtr
+        if tp_name == 'cell':
+            return PyCellObjectPtr
+
         if tp_flags & Py_TPFLAGS_LONG_SUBCLASS:
             return PyLongObjectPtr
         if tp_flags & Py_TPFLAGS_LIST_SUBCLASS:
@@ -513,7 +543,12 @@ class HeapTypeObjectPtr(PyObjectPtr):
 
     def get_keys_values(self):
         typeobj = self.type()
-        has_values =  int_from_int(typeobj.field('tp_flags')) & Py_TPFLAGS_MANAGED_DICT
+        tp_flags = int_from_int(typeobj.field('tp_flags'))
+        # Only objects with inline values store their attributes after the
+        # object: a type can have a managed dict without inline values (for
+        # example, a subclass of a variable-sized type such as tuple).
+        has_values = (tp_flags & Py_TPFLAGS_MANAGED_DICT
+                      and tp_flags & Py_TPFLAGS_INLINE_VALUES)
         if not has_values:
             return None
         obj_ptr = self._gdbval.cast(_type_char_ptr())
@@ -650,6 +685,40 @@ class PyCFunctionObjectPtr(PyObjectPtr):
             return BuiltInFunctionProxy(ml_name)
         else:
             return BuiltInMethodProxy(ml_name, pyop_m_self)
+
+class MethodDescrProxy(object):
+    def __init__(self, ml_name, tp_name):
+        self.ml_name = ml_name
+        self.tp_name = tp_name
+
+    def __repr__(self):
+        return "<method '%s' of '%s' objects>" % (self.ml_name, self.tp_name)
+
+class PyMethodDescrObjectPtr(PyObjectPtr):
+    """
+    Class wrapping a gdb.Value that's a PyMethodDescrObject*
+    (see Include/cpython/descrobject.h and Objects/descrobject.c)
+    """
+    _typename = 'PyMethodDescrObject'
+
+    def proxyval(self, visited):
+        try:
+            ml_name = self.field('d_method')['ml_name'].string()
+        except (RuntimeError, UnicodeDecodeError):
+            ml_name = '<unknown name>'
+        try:
+            d_type = self.field('d_common')['d_type']
+            tp_name = d_type['tp_name'].string()
+        except (RuntimeError, UnicodeDecodeError):
+            tp_name = '<unknown tp_name>'
+        return MethodDescrProxy(ml_name, tp_name)
+
+class PyCellObjectPtr(PyObjectPtr):
+    """
+    Class wrapping a gdb.Value that's a PyCellObject* i.e. a <cell> instance
+    within the process being debugged.
+    """
+    _typename = 'PyCellObject'
 
 # Python implementation of location table parsing algorithm
 def read(it):
@@ -1074,7 +1143,6 @@ class PyFramePtr:
         self.co_filename = self.co.pyop_field('co_filename')
 
         self.f_lasti = self._f_lasti()
-        self.co_nlocals = int_from_int(self.co.field('co_nlocals'))
         pnames = self.co.field('co_localsplusnames')
         self.co_localsplusnames = PyTupleObjectPtr.from_pyobject_ptr(pnames)
 
@@ -1116,15 +1184,23 @@ class PyFramePtr:
         if self.is_optimized_out():
             return
 
-
-        obj_ptr_ptr = gdb.lookup_type("PyObject").pointer().pointer()
-
         localsplus = self._gdbval["localsplus"]
+        co_nlocalsplus = int_from_int(self.co.field('co_nlocalsplus'))
+        pkinds = self.co.field('co_localspluskinds')
+        kinds = PyBytesObjectPtr.from_pyobject_ptr(pkinds).get_bytes()
 
-        for i in safe_range(self.co_nlocals):
+        # Fast locals, followed by cell variables and free variables
+        for i in safe_range(co_nlocalsplus):
             pyop_value = PyObjectPtr.from_pyobject_ptr(localsplus[i])
             if pyop_value.is_null():
                 continue
+            kind = int(kinds[i]) if i < len(kinds) else 0
+            if (kind & (CO_FAST_CELL | CO_FAST_FREE)
+                    and isinstance(pyop_value, PyCellObjectPtr)):
+                # Analogous to frame_get_var(): show the content of the cell
+                pyop_value = pyop_value.pyop_field('ob_ref')
+                if pyop_value.is_null():
+                    continue
             pyop_name = PyObjectPtr.from_pyobject_ptr(self.co_localsplusnames[i])
             yield (pyop_name, pyop_value)
 
@@ -1674,6 +1750,11 @@ class PyObjectPtrPrinter:
         self.gdbval = gdbval
 
     def to_string (self):
+        type = self.gdbval.type.strip_typedefs()
+        if (type.code == gdb.TYPE_CODE_UNION
+                and _PyStackRef_IsTaggedInt(self.gdbval)):
+            # Not a PyObject*, see PyStackRef_TagInt()
+            return '<tagged int %d>' % _PyStackRef_UntagInt(self.gdbval)
         pyop = PyObjectPtr.from_pyobject_ptr(self.gdbval)
         if True:
             return pyop.get_truncated_repr(MAX_OUTPUT_LEN)
@@ -1822,18 +1903,28 @@ class Frame(object):
         if self.is_gc_collect():
             return 'Garbage-collecting'
 
+        if self.is_waiting_for_stop_the_world():
+            return 'Waiting for stop-the-world to end'
+
+        if self.is_stopping_the_world():
+            return 'Stopping the world'
+
+        if self.is_waiting_for_lock():
+            return 'Waiting for a lock'
+
         # Detect invocations of PyCFunction instances:
         frame = self._gdbframe
         caller = frame.name()
         if not caller:
             return False
 
-        if (caller.startswith('cfunction_vectorcall_') or
+        if (caller.startswith(('cfunction_vectorcall_',
+                               'method_vectorcall_')) or
             caller == 'cfunction_call'):
             arg_name = 'func'
             # Within that frame:
             #   "func" is the local containing the PyObject* of the
-            # PyCFunctionObject instance
+            # PyCFunctionObject (or PyMethodDescrObject) instance
             #   "f" is the same value, but cast to (PyCFunctionObject*)
             #   "self" is the (PyObject*) of the 'self'
             try:
@@ -1869,26 +1960,90 @@ class Frame(object):
 
     def is_gc_collect(self):
         '''Is this frame a collector within the garbage-collector?'''
-        return self._gdbframe.name() in (
-            'collect', 'gc_collect_full', 'gc_collect_main',
-            'gc_collect_young', 'gc_collect_increment',
-        )
+        return self._gdbframe.name() == 'gc_collect_main'
+
+    def is_waiting_for_stop_the_world(self):
+        '''Is this frame of a thread suspended by a stop-the-world pause
+        (free-threaded build)?'''
+        return self._gdbframe.name() == 'tstate_wait_attach'
+
+    def is_stopping_the_world(self):
+        '''Is this frame waiting for the other threads to be suspended?'''
+        return self._gdbframe.name() == 'stop_the_world'
+
+    def is_waiting_for_lock(self):
+        '''Is this frame in the slow path of PyMutex_Lock()?
+
+        It is used by critical sections and threading.Lock.'''
+        return self._gdbframe.name() == '_PyMutex_LockTimed'
+
+    def get_tstate(self):
+        '''Get the gdb.Value of the PyThreadState* of the thread of this
+        frame, or None'''
+        try:
+            tstate = self._gdbframe.read_var('tstate')
+            if not tstate.is_optimized_out and int(tstate) != 0:
+                return tstate
+        except (ValueError, RuntimeError):
+            pass
+        return PyFramePtr.get_thread_state()
+
+    def _get_pyop_from_entry_frame(self):
+        '''Get the newest _PyInterpreterFrame run by this
+        _PyEval_EvalFrameDefault frame, or None.
+
+        The interpreter frames of a thread are linked from
+        tstate->current_frame. Each _PyEval_EvalFrameDefault call starts its
+        part of the list with an entry frame which lives on its C stack: the
+        "entry" local variable.
+
+        The "frame" variable of _PyEval_EvalFrameDefault cannot be used
+        since it is not updated by the tail-calling interpreter when a Python
+        function is called or returns.
+        '''
+        try:
+            entry = self._gdbframe.read_var('entry')
+            if entry.is_optimized_out:
+                return None
+            entry_addr = entry['frame'].address
+            if entry_addr is None:
+                return None
+            entry_addr = int(entry_addr)
+
+            tstate = self.get_tstate()
+            if tstate is None:
+                return None
+            # Newest frame run by the _PyEval_EvalFrameDefault call which
+            # owns the entry frame that we will find next.
+            newest = interp_frame = tstate['current_frame']
+            for _ in range(MAX_INTERP_FRAMES):
+                if int(interp_frame) == 0:
+                    return None
+                previous = interp_frame['previous']
+                if int(interp_frame['owner']) == FRAME_OWNED_BY_INTERPRETER:
+                    if int(interp_frame) == entry_addr:
+                        return PyFramePtr(newest)
+                    newest = previous
+                interp_frame = previous
+        except (ValueError, RuntimeError):
+            # ValueError: no "entry" variable
+            # RuntimeError: gdb.error, such as unreadable memory
+            pass
+        return None
 
     def get_pyop(self):
+        frame = self._get_pyop_from_entry_frame()
+        if frame is not None:
+            return frame
+        # The entry frame is not linked yet, or the thread state cannot be
+        # read: fall back to the "frame" variable.
         try:
-            frame = self._gdbframe.read_var('frame')
-            frame = PyFramePtr(frame)
-            if not frame.is_optimized_out():
-                return frame
-            cframe = self._gdbframe.read_var('cframe')
-            if cframe is None:
-                return None
-            frame = PyFramePtr(cframe["current_frame"])
-            if frame and not frame.is_optimized_out():
-                return frame
-            return None
+            frame = PyFramePtr(self._gdbframe.read_var('frame'))
         except ValueError:
             return None
+        if not frame.is_optimized_out():
+            return frame
+        return None
 
     @classmethod
     def get_selected_frame(cls):
@@ -1919,7 +2074,11 @@ class Frame(object):
     def get_selected_bytecode_frame(cls):
         '''Try to obtain the Frame for the python bytecode interpreter in the
         selected GDB frame, or None'''
-        frame = cls.get_selected_frame()
+        try:
+            frame = cls.get_selected_frame()
+        except gdb.error:
+            # No frame: Python didn't start yet
+            return None
 
         while frame:
             if frame.is_evalframe():
@@ -1984,7 +2143,7 @@ class PyList(gdb.Command):
             return
 
         pyop = frame.get_pyop()
-        if not pyop or pyop.is_optimized_out():
+        if not pyop or pyop.is_optimized_out() or pyop.is_shim():
             print(UNABLE_READ_INFO_PYTHON_FRAME)
             return
 
@@ -2096,13 +2255,22 @@ def print_traceback_helper(full_info):
 
     sys.stdout.write('Traceback (most recent call first):\n')
     if frame:
+        first = True
         while frame:
             frame_index = frame.get_index() if full_info else None
             if frame.is_evalframe():
-                pyop = frame.get_pyop()
-                if pyop is not None:
-                    # Use the _PyInterpreterFrame from the gdb frame
-                    interp_frame = pyop
+                # The interpreter frames of an older _PyEval_EvalFrameDefault
+                # frame follow the ones which have just been printed. Only
+                # look them up from the gdb frame if they are unknown, or if
+                # the base frame of a thread state was reached: the older
+                # frames then belong to another thread state, such as the
+                # one of the interpreter which runs a subinterpreter.
+                if first or not interp_frame or interp_frame.is_shim():
+                    pyop = frame.get_pyop()
+                    if pyop is not None:
+                        # Use the _PyInterpreterFrame from the gdb frame
+                        interp_frame = pyop
+                    first = False
                 if interp_frame:
                     interp_frame = interp_frame.print_traceback_until_shim(frame_index)
                 else:
@@ -2160,13 +2328,14 @@ class PyPrint(gdb.Command):
     def invoke(self, args, from_tty):
         name = str(args)
 
-        frame = Frame.get_selected_python_frame()
+        # py-print requires an actual _PyEval_EvalFrameDefault frame:
+        frame = Frame.get_selected_bytecode_frame()
         if not frame:
             print('Unable to locate python frame')
             return
 
         pyop_frame = frame.get_pyop()
-        if not pyop_frame:
+        if not pyop_frame or pyop_frame.is_shim():
             print(UNABLE_READ_INFO_PYTHON_FRAME)
             return
 
@@ -2183,7 +2352,7 @@ class PyPrint(gdb.Command):
 PyPrint()
 
 class PyLocals(gdb.Command):
-    'Look up the given python variable name, and print it'
+    'Print the local variables of all python stack frames in the same eval loop'
     def __init__(self):
         gdb.Command.__init__ (self,
                               "py-locals",
@@ -2192,9 +2361,8 @@ class PyLocals(gdb.Command):
 
 
     def invoke(self, args, from_tty):
-        name = str(args)
-
-        frame = Frame.get_selected_python_frame()
+        # py-locals requires an actual _PyEval_EvalFrameDefault frame:
+        frame = Frame.get_selected_bytecode_frame()
         if not frame:
             print('Unable to locate python frame')
             return
