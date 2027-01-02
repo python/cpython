@@ -156,7 +156,7 @@ def _str2time(day, mon, yr, hr, min, sec, tz):
     # translate month name to number
     # month numbers start with 1 (January)
     try:
-        mon = MONTHS_LOWER.index(mon.lower())+1
+        mon = MONTHS_LOWER.index(mon[:3].lower())+1
     except ValueError:
         # maybe it's already a number
         try:
