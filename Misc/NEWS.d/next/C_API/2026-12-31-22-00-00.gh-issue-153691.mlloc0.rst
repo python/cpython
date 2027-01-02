@@ -1,0 +1,3 @@
+Fix :c:func:`PyInitConfig_GetStrList` and :c:func:`PyInitConfig_SetStrList`
+for empty lists on platforms where ``malloc(0)`` returns ``NULL``, for example
+on AIX.
