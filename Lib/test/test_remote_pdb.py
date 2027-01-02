@@ -1023,7 +1023,11 @@ class PdbConnectTestCase(unittest.TestCase):
         # Create a server socket that will wait for the debugger to connect
         self.server_sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         self.server_sock.bind(('127.0.0.1', 0))  # Let OS assign port
-        self.server_sock.listen(1)
+        # gh-164838: Some targets connect twice in quick succession. Don't
+        # limit the backlog to 1: some platforms reset connections when it
+        # is full.
+        self.server_sock.listen()
+        self.server_sock.settimeout(SHORT_TIMEOUT)
         self.port = self.server_sock.getsockname()[1]
 
     def _create_script(self, script=None):
@@ -1078,6 +1082,17 @@ class PdbConnectTestCase(unittest.TestCase):
         except OSError:
             pass
 
+    def _accept(self, process):
+        """Accept a connection from the subprocess, or fail if none arrives."""
+        try:
+            sock, _ = self.server_sock.accept()
+        except TimeoutError:
+            process.kill()
+            _, stderr = process.communicate()
+            self.fail(f"The subprocess did not connect; its stderr:\n{stderr}")
+        self.addCleanup(sock.close)
+        return sock
+
     def _connect_and_get_client_file(self):
         """Helper to start subprocess and get connected client file."""
         # Start the subprocess that will connect to our socket
@@ -1089,10 +1104,9 @@ class PdbConnectTestCase(unittest.TestCase):
         )
 
         # Accept the connection from the subprocess
-        client_sock, _ = self.server_sock.accept()
+        client_sock = self._accept(process)
         client_file = client_sock.makefile('rwb')
         self.addCleanup(client_file.close)
-        self.addCleanup(client_sock.close)
 
         return process, client_file
 
@@ -1120,10 +1134,9 @@ class PdbConnectTestCase(unittest.TestCase):
         drainer.start()
         self.addCleanup(drainer.join, SHORT_TIMEOUT)
 
-        client_sock, _ = self.server_sock.accept()
+        client_sock = self._accept(process)
         client_file = client_sock.makefile('rwb')
         self.addCleanup(client_file.close)
-        self.addCleanup(client_sock.close)
 
         return process, client_file
 
@@ -1260,7 +1273,6 @@ class PdbConnectTestCase(unittest.TestCase):
             sys.stdin.read()
             """)
         self._create_script(script=script)
-        self.server_sock.settimeout(SHORT_TIMEOUT)
         with subprocess.Popen(
             [sys.executable, self.script_path], stdin=subprocess.PIPE
         ):
@@ -1304,8 +1316,7 @@ class PdbConnectTestCase(unittest.TestCase):
         process, client_file = self._connect_and_get_client_file()
 
         # Accept a 2nd connection from the subprocess to tell it about signals
-        signal_sock, _ = self.server_sock.accept()
-        self.addCleanup(signal_sock.close)
+        signal_sock = self._accept(process)
 
         with kill_on_error(process):
             # Skip initial messages until we get to the prompt
