@@ -22,6 +22,9 @@
 #ifndef MS_WINDOWS
 #  include <unistd.h>             // close()
 #endif
+#ifdef HAVE_SYS_SELECT_H
+#  include <sys/select.h>         // select()
+#endif
 
 #ifdef HAVE_SYS_DEVPOLL_H
 #include <sys/resource.h>

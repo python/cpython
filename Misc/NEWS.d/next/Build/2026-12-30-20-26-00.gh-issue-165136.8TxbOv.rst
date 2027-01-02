@@ -1,0 +1,4 @@
+Fix the build on systems whose headers follow POSIX strictly: include
+:file:`sys/select.h` and :file:`sys/time.h` where they are needed, and
+compile the socket module's hostname helper when only
+:c:func:`!getnameinfo` is available.
