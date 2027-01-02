@@ -23,6 +23,12 @@ class TestUtils(TestCase):
         zero_width_characters = [
             '\N{COMBINING ACUTE ACCENT}',
             '\N{ZERO WIDTH JOINER}',
+            '\N{VARIATION SELECTOR-15}', # category=Mn, combining=0
+            '\N{COMBINING ENCLOSING CIRCLE}', # category=Me, combining=0
+            '\N{HANGUL JUNGSEONG A}',         # Jamo V
+            '\N{HANGUL JONGSEONG KIYEOK}',    # Jamo T
+            '\uD7B0',                         # Jamo Extended-B begin
+            '\uD7FF',                         # Jamo Extended-B end
         ]
         for c in zero_width_characters:
             with self.subTest(character=c):
