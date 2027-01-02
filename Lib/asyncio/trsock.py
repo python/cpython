@@ -79,9 +79,6 @@ class TransportSocket:
     def getsockname(self):
         return self._sock.getsockname()
 
-    def getsockbyname(self):
-        return self._sock.getsockbyname()
-
     def settimeout(self, value):
         if value == 0:
             return
