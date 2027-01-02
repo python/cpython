@@ -4302,6 +4302,29 @@ def bœr():
         self.assertIn("*** No help for 'testcmdwithnodocs'; __doc__ string missing", output,
                       'Calling help on a command with no docs should print an error')
 
+    def test_step_sigint(self):
+        # gh-64468: SIGINT should pause the step command, like other
+        # commands which resume execution.
+        script = """
+            import signal
+            signal.raise_signal(signal.SIGINT)
+            print('finished')
+        """
+        commands = """
+            next
+            step
+            continue
+            quit
+        """
+        stdout, stderr = self.run_pdb_script(script, commands)
+        self.assertIn("Program interrupted. (Use 'cont' to resume).", stdout)
+        # It should stop in the user code, not in the SIGINT handler.
+        self.assertIn('-> signal.raise_signal(signal.SIGINT)',
+                      stdout.partition('Program interrupted.')[2])
+        self.assertNotIn('sigint_handler', stdout)
+        self.assertIn('finished', stdout)
+        self.assertNotIn('KeyboardInterrupt', stdout + stderr)
+
     def test_issue13183(self):
         script = """
             from bar import bar
