@@ -8162,6 +8162,13 @@ class MiscTestCase(unittest.TestCase):
         #
         # gh-89240: Check that large pools are always okay
         #
+        try:
+            child_max = os.sysconf('SC_CHILD_MAX')
+        except (AttributeError, ValueError):
+            pass
+        else:
+            if 0 <= child_max < 250:
+                self.skipTest(f'only {child_max} processes are allowed')
         testfn = os_helper.TESTFN
         self.addCleanup(os_helper.unlink, testfn)
         with open(testfn, 'w', encoding='utf-8') as f:
