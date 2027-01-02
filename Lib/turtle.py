@@ -2631,6 +2631,7 @@ class RawTurtle(TPen, TNavigator):
         self._poly = None
         self._creatingPoly = False
         self._fillitem = self._fillpath = None
+        self._undo_blocked = False
         self._shown = visible
         self._hidden_from_screen = False
         self.currentLineItem = screen._createline()
@@ -2686,11 +2687,15 @@ class RawTurtle(TPen, TNavigator):
     def undobufferentries(self):
         """Return the number of entries in the undo buffer.
 
+        The number is 0 while the turtle is still carrying out an action,
+        because undo() is ignored until the action is finished.
+
         Example (for a Turtle instance named turtle):
             >>> while turtle.undobufferentries():
             ...     turtle.undo()
         """
-        if self.undobuffer is None:
+        if (self.undobuffer is None or self._undo_blocked
+                or self.undobuffer.cumulate):
             return 0
         return self.undobuffer.nr_of_items()
 
@@ -2834,6 +2839,9 @@ class RawTurtle(TPen, TNavigator):
         self.screen = screen
         self.turtle = turtle
 
+        q._undo_blocked = False
+        if q.undobuffer:
+            q.undobuffer.cumulate = False
         q.screen = screen
         q.turtle = _TurtleImage(screen, self.turtle.shapeIndex)
 
@@ -3245,6 +3253,16 @@ class RawTurtle(TPen, TNavigator):
             self._clearstamp(item)
         self._update()
 
+    @contextmanager
+    def _block_undo(self):
+        """Ignore calls to undo() made by event handlers in the block."""
+        blocked = self._undo_blocked
+        self._undo_blocked = True
+        try:
+            yield
+        finally:
+            self._undo_blocked = blocked
+
     def _goto(self, end):
         """Move the pen to the point end, thereby drawing a line
         if pen is down. All other methods for turtle movement depend
@@ -3270,17 +3288,18 @@ class RawTurtle(TPen, TNavigator):
             diffsq = (diff[0]*screen.xscale)**2 + (diff[1]*screen.yscale)**2
             nhops = 1+int((diffsq**0.5)/(3*(1.1**self._speed)*self._speed))
             delta = diff * (1.0/nhops)
-            for n in range(1, nhops):
-                if n == 1:
-                    top = True
-                else:
-                    top = False
-                self._position = start + delta * n
-                if self._drawing:
-                    screen._drawline(self.drawingLineItem,
-                                     (start, self._position),
-                                     self._pencolor, self._pensize, top)
-                self._update()
+            with self._block_undo():
+                for n in range(1, nhops):
+                    if n == 1:
+                        top = True
+                    else:
+                        top = False
+                    self._position = start + delta * n
+                    if self._drawing:
+                        screen._drawline(self.drawingLineItem,
+                                         (start, self._position),
+                                         self._pencolor, self._pensize, top)
+                    self._update()
             if self._drawing:
                 screen._drawline(self.drawingLineItem, ((0, 0), (0, 0)),
                                                fill="", width=self._pensize)
@@ -3304,9 +3323,6 @@ class RawTurtle(TPen, TNavigator):
         drawing, pc, ps, filling = go_modes
         cLI, cL, pl, items = coodata
         screen = self.screen
-        if abs(self._position - new) > 0.5:
-            # XXX(Stan): Figure out what on earth this is.
-            print ("undogoto: HALLO-DA-STIMMT-WAS-NICHT!")
         # restore former situation
         self.currentLineItem = cLI
         self.currentLine = cL
@@ -3374,9 +3390,10 @@ class RawTurtle(TPen, TNavigator):
             anglevel = 3.0 * self._speed
             steps = 1 + int(abs(angle)/anglevel)
             delta = 1.0*angle/steps
-            for _ in range(steps):
-                self._orient = self._orient.rotate(delta)
-                self._update()
+            with self._block_undo():
+                for _ in range(steps):
+                    self._orient = self._orient.rotate(delta)
+                    self._update()
         self._orient = neworient
         self._update()
 
@@ -3640,7 +3657,6 @@ class RawTurtle(TPen, TNavigator):
 
     getpen = getturtle
 
-
     ################################################################
     ### screen oriented methods recurring to methods of TurtleScreen
     ################################################################
@@ -3728,7 +3744,6 @@ class RawTurtle(TPen, TNavigator):
         """
         self.screen._ondrag(self.turtle._item, fun, btn, add)
 
-
     def _undo(self, action, data):
         """Does the main part of the work for undo()."""
         if self.undobuffer is None:
@@ -3768,7 +3783,8 @@ class RawTurtle(TPen, TNavigator):
 
         Calling undo() repeatedly undoes one action at a time. The number
         of actions that can be undone is set by the size of the undo
-        buffer, see setundobuffer().
+        buffer, see setundobuffer(). Calls made while the turtle is still
+        carrying out an action are ignored.
 
         Example (for a Turtle instance named turtle):
             >>> for i in range(4):
@@ -3778,17 +3794,19 @@ class RawTurtle(TPen, TNavigator):
             ...     turtle.undo()
             ...
         """
-        if self.undobuffer is None:
+        if (self.undobuffer is None or self._undo_blocked
+                or self.undobuffer.cumulate):
             return
-        item = self.undobuffer.pop()
-        action = item[0]
-        data = item[1:]
-        if action == "seq":
-            while data:
-                item = data.pop()
-                self._undo(item[0], item[1:])
-        else:
-            self._undo(action, data)
+        with self._block_undo():
+            item = self.undobuffer.pop()
+            action = item[0]
+            data = item[1:]
+            if action == "seq":
+                while data:
+                    item = data.pop()
+                    self._undo(item[0], item[1:])
+            else:
+                self._undo(action, data)
 
     turtlesize = shapesize
 
