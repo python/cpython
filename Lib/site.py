@@ -935,7 +935,26 @@ def register_readline():
         try:
             readline_module.read_history_file(history)
         except exceptions:
-            pass
+            # Do not overwrite the history which we failed to read.  For
+            # example, libedit cannot read the file written by the new REPL.
+            # Only write the history if there is nothing to lose.  Check the
+            # file itself, because the error is not reliable: libedit on macOS
+            # can report a stale errno.
+            path = os.path.expanduser(history) if CAN_USE_PYREPL else history
+            try:
+                if os.path.getsize(path) > 0:
+                    if CAN_USE_PYREPL or readline.backend != 'editline':
+                        return
+                    # libedit on macOS also fails to read a file which only
+                    # contains the header, written by a session without input.
+                    header = b'_HiStOrY_V2_\n'
+                    with open(path, 'rb') as f:
+                        if f.read(len(header) + 1) != header:
+                            return
+            except FileNotFoundError:
+                pass
+            except OSError:
+                return
 
         def write_history():
             try:

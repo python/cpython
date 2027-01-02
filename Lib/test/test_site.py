@@ -420,6 +420,91 @@ class HelperFunctionsTests(unittest.TestCase):
             PYTHON_HISTORY=filename)
         self.assertEqual(rc, 0)
 
+    def run_basic_repl_history(self, filename, *, setup='', add_entry=True):
+        # Run the readline setup of the basic REPL and add a history entry.
+        # The history file is written at exit.
+        code = dedent(f"""
+            import readline, site
+            {setup}
+            site.register_readline()
+            if {add_entry}:
+                readline.add_history('new_entry')
+        """)
+        assert_python_ok('-c', code,
+                         PYTHON_BASIC_REPL='1',
+                         PYTHON_HISTORY=filename,
+                         INPUTRC=os.devnull)
+
+    @support.requires_subprocess()
+    def test_basic_repl_history(self):
+        import_helper.import_module('readline')
+        with os_helper.temp_dir() as tmpdir:
+            filename = os.path.join(tmpdir, 'history')
+            with self.subTest('missing file'):
+                self.run_basic_repl_history(filename)
+                with open(filename, 'rb') as f:
+                    self.assertEqual(f.read().count(b'new_entry'), 1)
+            with self.subTest('existing history'):
+                self.run_basic_repl_history(filename)
+                with open(filename, 'rb') as f:
+                    self.assertEqual(f.read().count(b'new_entry'), 2)
+            with self.subTest('empty file'):
+                os_helper.create_empty_file(filename)
+                self.run_basic_repl_history(filename)
+                with open(filename, 'rb') as f:
+                    self.assertEqual(f.read().count(b'new_entry'), 1)
+            with self.subTest('previous session without entries'):
+                # libedit writes the header even if there are no entries.
+                os_helper.unlink(filename)
+                self.run_basic_repl_history(filename, add_entry=False)
+                self.run_basic_repl_history(filename)
+                with open(filename, 'rb') as f:
+                    self.assertEqual(f.read().count(b'new_entry'), 1)
+
+    @support.requires_subprocess()
+    def test_basic_repl_history_plain_format(self):
+        # gh-164378: libedit cannot read the history written by the new REPL.
+        import_helper.import_module('readline')
+        with os_helper.temp_dir() as tmpdir:
+            filename = os.path.join(tmpdir, 'history')
+            with open(filename, 'wb') as f:
+                f.write(b'old_entry1\nold_entry2\n')
+            self.run_basic_repl_history(filename)
+            with open(filename, 'rb') as f:
+                self.assertStartsWith(f.read(), b'old_entry1\nold_entry2\n')
+
+    @support.requires_subprocess()
+    def test_basic_repl_history_stale_errno(self):
+        # gh-164378: libedit on macOS does not clear errno, so reading
+        # an existing file can fail with FileNotFoundError.
+        import_helper.import_module('readline')
+        with os_helper.temp_dir() as tmpdir:
+            filename = os.path.join(tmpdir, 'history')
+            missing = os.path.join(tmpdir, 'missing')
+            with open(filename, 'wb') as f:
+                f.write(b'old_entry1\nold_entry2\n')
+            setup = ('import os, sys; sys.addaudithook(lambda event, args: '
+                     f'event == "open" and os.path.exists({missing!r}))')
+            self.run_basic_repl_history(filename, setup=setup)
+            with open(filename, 'rb') as f:
+                self.assertStartsWith(f.read(), b'old_entry1\nold_entry2\n')
+
+    @support.requires_subprocess()
+    @os_helper.skip_unless_working_chmod
+    @os_helper.skip_if_dac_override
+    def test_basic_repl_history_not_readable(self):
+        # gh-164378: The history should not be lost if it cannot be read.
+        import_helper.import_module('readline')
+        with os_helper.temp_dir() as tmpdir:
+            filename = os.path.join(tmpdir, 'history')
+            with open(filename, 'wb') as f:
+                f.write(b'old_entry\n')
+            os.chmod(filename, 0o200)
+            self.run_basic_repl_history(filename)
+            os.chmod(filename, 0o600)
+            with open(filename, 'rb') as f:
+                self.assertEqual(f.read(), b'old_entry\n')
+
     def test_trace(self):
         message = "bla-bla-bla"
         for verbose, out in (True, message + "\n"), (False, ""):
