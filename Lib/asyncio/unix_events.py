@@ -630,8 +630,11 @@ class _UnixReadPipeTransport(transports.ReadTransport):
 
     def __del__(self, _warn=warnings.warn):
         if self._pipe is not None:
-            _warn(f"unclosed transport {self!r}", ResourceWarning, source=self)
-            self._pipe.close()
+            try:
+                _warn(f"unclosed transport {self!r}", ResourceWarning,
+                      source=self)
+            finally:
+                self._pipe.close()
 
     def _fatal_error(self, exc, message='Fatal error on pipe transport'):
         # should be called by exception handler only
@@ -842,8 +845,11 @@ class _UnixWritePipeTransport(transports._FlowControlMixin,
 
     def __del__(self, _warn=warnings.warn):
         if self._pipe is not None:
-            _warn(f"unclosed transport {self!r}", ResourceWarning, source=self)
-            self._pipe.close()
+            try:
+                _warn(f"unclosed transport {self!r}", ResourceWarning,
+                      source=self)
+            finally:
+                self._pipe.close()
 
     def abort(self):
         self._close(None)
