@@ -183,6 +183,9 @@ The module defines the following:
    .. versionchanged:: 3.15
       Accepts any real number as *timeout*, not only integer or float.
 
+   .. versionchanged:: next
+      On Windows, the number of sockets is no longer limited to 512.
+
 
 .. data:: PIPE_BUF
 
