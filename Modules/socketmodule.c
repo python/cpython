@@ -3554,6 +3554,9 @@ _socket_socket_getsockopt_impl(PySocketSockObject *s, int level, int optname,
                          (void *)&flag, &flagsize);
         if (res < 0)
             return s->errorhandler();
+        if (flagsize == sizeof(unsigned char)) {
+            return PyLong_FromLong(*(unsigned char *)&flag);
+        }
         return PyLong_FromLong(flag);
     }
 #ifdef AF_VSOCK

@@ -1611,6 +1611,23 @@ class GeneralModuleTests(unittest.TestCase):
         reuse = sock.getsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR)
         self.assertFalse(reuse == 0, "failed to set reuse mode")
 
+    @unittest.skipUnless(hasattr(socket, 'IP_MULTICAST_TTL')
+                         and hasattr(socket, 'IP_MULTICAST_LOOP'),
+                         'requires IP_MULTICAST_TTL and IP_MULTICAST_LOOP')
+    def test_getsockopt_multicast(self):
+        # Some platforms return a single byte for these options.
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.addCleanup(sock.close)
+        sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, b'\x05')
+        self.assertEqual(
+            sock.getsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL), 5)
+        for loop in (0, 1):
+            sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_LOOP,
+                            bytes([loop]))
+            self.assertEqual(
+                sock.getsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_LOOP),
+                loop)
+
     def test_setsockopt_errors(self):
         # See issue #107546.
         sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
