@@ -294,6 +294,7 @@ check_unwinder_process(RemoteUnwinderObject *self)
 
 /*[clinic input]
 @permit_long_summary
+@critical_section
 _remote_debugging.RemoteUnwinder.__init__
     pid: pid_t
     *
@@ -355,7 +356,7 @@ _remote_debugging_RemoteUnwinder___init___impl(RemoteUnwinderObject *self,
                                                int native, int gc,
                                                int opcodes, int cache_frames,
                                                int stats)
-/*[clinic end generated code: output=acfe554c8a92cf6b input=3b5a5ad153709125]*/
+/*[clinic end generated code: output=acfe554c8a92cf6b input=0fb646eb36bba453]*/
 {
     if (check_unwinder_process(self) < 0) {
         return -1;
@@ -376,7 +377,8 @@ _remote_debugging_RemoteUnwinder___init___impl(RemoteUnwinderObject *self,
 #endif
 
     if (self->handle.pid != 0) {
-        _Py_RemoteDebug_CleanupProcHandle(&self->handle);
+        PyErr_SetString(PyExc_RuntimeError, "RemoteUnwinder is already initialized");
+        return -1;
     }
     self->native = native;
     self->gc = gc;

@@ -1014,6 +1014,18 @@ class TestSelfStackTrace(RemoteInspectionTestBase):
 
 @requires_remote_subprocess_debugging()
 class TestGetStackTrace(RemoteInspectionTestBase):
+    def test_reinit_while_paused(self):
+        with self._target_process("sock.recv(1)") as (p, _, make_unwinder):
+            unwinder = make_unwinder()
+            self.assertTrue(unwinder.pause_threads())
+            try:
+                with self.assertRaises(RuntimeError):
+                    unwinder.__init__(p.pid)
+            finally:
+                resumed = unwinder.resume_threads()
+            self.assertTrue(resumed)
+            self.assertTrue(unwinder.get_stack_trace())
+
     def test_remote_stack_trace(self):
         port = find_unused_port()
         script = textwrap.dedent(
