@@ -17,6 +17,8 @@ for more.
 
 import bdb
 import os
+import signal
+import sys
 
 from tkinter import *
 from tkinter.font import Font
@@ -33,6 +35,7 @@ class Idb(bdb.Bdb):
 
     def __init__(self, gui):
         self.gui = gui  # An instance of Debugger or proxy thereof.
+        self._previous_sigint_handler = None
         super().__init__()
 
     def user_line(self, frame):
@@ -43,19 +46,64 @@ class Idb(bdb.Bdb):
         if _in_rpc_code(frame):
             self.set_step()
             return
+        self._restore_sigint_handler()
         message = _frame2message(frame)
         try:
             self.gui.interaction(message, frame)
         except TclError:  # When closing debugger window with [x] in 3.x
             pass
+        self._install_sigint_handler()
 
     def user_exception(self, frame, exc_info):
         """Handle an the occurrence of an exception."""
         if _in_rpc_code(frame):
             self.set_step()
             return
+        self._restore_sigint_handler()
         message = _frame2message(frame)
         self.gui.interaction(message, frame, exc_info)
+        self._install_sigint_handler()
+
+    # While the program runs, Ctrl-C stops it in the debugger.
+    # The handler cannot be installed in set_continue() etc, because they
+    # are not called in the main thread if there is a subprocess.
+
+    def run(self, cmd, globals=None, locals=None):
+        self._install_sigint_handler()
+        try:
+            super().run(cmd, globals, locals)
+        finally:
+            self._restore_sigint_handler()
+
+    def _install_sigint_handler(self):
+        if self._previous_sigint_handler is None:
+            self._previous_sigint_handler = signal.signal(
+                    signal.SIGINT, self.sigint_handler)
+
+    def _restore_sigint_handler(self):
+        if self._previous_sigint_handler is not None:
+            signal.signal(signal.SIGINT, self._previous_sigint_handler)
+            self._previous_sigint_handler = None
+
+    def stop_here(self, frame):
+        # Do not stop in the handler if it is called while stepping.
+        if frame.f_code is Idb.sigint_handler.__code__:
+            return False
+        return super().stop_here(frame)
+
+    def sigint_handler(self, signum, frame):
+        sys.settrace(None)  # Do not trace functions called below.
+        # The next Ctrl-C interrupts the program as usual.
+        self._restore_sigint_handler()
+        # Stop at the next event in the interrupted code.  Tracing
+        # can be disabled by set_continue() if there are no breakpoints.
+        f = frame
+        while f is not None and f is not self.botframe:
+            f.f_trace = self.trace_dispatch
+            f = f.f_back
+        self.set_step()
+        self.cmdframe = None  # Stop even if the line is the same.
+        self.start_trace()
 
 def _in_rpc_code(frame):
     "Determine if debugger is within RPC code."

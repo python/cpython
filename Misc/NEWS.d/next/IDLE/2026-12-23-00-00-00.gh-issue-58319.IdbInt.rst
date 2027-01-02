@@ -1,0 +1,2 @@
+Pressing :kbd:`Ctrl-C` in the IDLE shell while the debugger is active now
+stops the program in the debugger instead of restarting the shell.
