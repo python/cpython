@@ -11,7 +11,7 @@ import operator
 import random
 import copy
 import pickle
-from functools import reduce
+from functools import partial, reduce
 import sys
 import struct
 import threading
@@ -907,6 +907,24 @@ class TestBasicOps(unittest.TestCase):
             zip_longest(BadIterable())
 
         self.assertIs(cm.exception, exception)
+
+    def test_zip_longest_partial_keywords_clear(self):
+        # gh-162273: fillvalue must stay alive if __iter__() clears the keywords.
+        class FillValue:
+            pass
+
+        class Clear:
+            def __iter__(it):
+                func.keywords.clear()
+                self.assertIsNotNone(ref())
+                return iter([1])
+
+        fillvalue = FillValue()
+        ref = weakref.ref(fillvalue)
+        func = partial(zip_longest, fillvalue=fillvalue)
+        del fillvalue
+        result = list(func(Clear(), [2, 3]))
+        self.assertIs(result[1][0], ref())
 
     def test_bug_7244(self):
 
