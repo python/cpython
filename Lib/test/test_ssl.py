@@ -890,6 +890,26 @@ class BasicSocketTests(unittest.TestCase):
             self.assertIsInstance(element[0], bytes)
             self.assertIn(element[1], {"x509_asn", "pkcs_7_asn"})
 
+    @unittest.skipUnless(sys.platform == "win32", "Windows specific")
+    @threading_helper.requires_working_threading()
+    def test_enum_certificates_concurrent(self):
+        def worker():
+            self.assertTrue(ssl.enum_certificates("CA"))
+            self.assertTrue(ssl.enum_certificates("ROOT"))
+            with self.assertRaises(WindowsError):
+                ssl.enum_certificates("")
+
+        threading_helper.run_concurrently([worker] * 4)
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows specific")
+    @threading_helper.requires_working_threading()
+    def test_enum_crls_concurrent(self):
+        def worker():
+            self.assertIsInstance(ssl.enum_crls("CA"), list)
+            with self.assertRaises(WindowsError):
+                ssl.enum_crls("")
+
+        threading_helper.run_concurrently([worker] * 4)
 
     def test_asn1object(self):
         expected = (129, 'serverAuth', 'TLS Web Server Authentication',
