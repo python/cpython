@@ -1,0 +1,3 @@
+Specialized subscripts of :class:`list` and :class:`str` with an :class:`int`
+index, and list item assignment, now handle negative indices, so code such as
+``seq[-1]`` stays on the specialized path.
