@@ -1356,6 +1356,28 @@ class TestAddressHeader(TestHeaderBase):
         self.assertEqual(a.username, username)
         self.assertEqual(a.domain, domain)
 
+    def test_utf8_address_attributes_from_bytes(self):
+        raw = ('From: Jürgen <jü@exämple.com>\r\n'
+               'To: Tëam: Zoë <zoë@exämple.com>;\r\n\r\n').encode()
+        for pol in (policy.default, policy.SMTPUTF8):
+            with self.subTest(policy=pol):
+                msg = self._bytes_msg(raw, policy=pol)
+                address = msg['From'].addresses[0]
+                self.assertEqual(address,
+                                 Address('Jürgen', 'jü', 'exämple.com'))
+                group = msg['To'].groups[0]
+                self.assertEqual(group.display_name, 'Tëam')
+                self.assertEqual(group.addresses[0],
+                                 Address('Zoë', 'zoë', 'exämple.com'))
+
+    def test_invalid_utf8_address_from_bytes(self):
+        msg = self._bytes_msg(b'From: A\xff <a@example.com>\r\n\r\n',
+                              policy=policy.default)
+        header = msg['From']
+        self.assertEqual(header.addresses[0].display_name, 'A\ufffd')
+        self.assertDefectsEqual(header.defects,
+                                [errors.UndecodableBytesDefect])
+
     def test_simple_address_list(self):
         value = ('Fred <dinsdale@python.org>, foo@example.com, '
                     '"Harry W. Hastings" <hasty@example.com>')
