@@ -168,10 +168,7 @@ typedef unsigned int pymem_uint;  /* assuming >= 16 bits */
  * getpagesize() call or deduced from various header files. To make
  * things simpler, we assume that it is 4K, which is OK for most systems.
  * It is probably better if this is the native page size, but it doesn't
- * have to be.  In theory, if SYSTEM_PAGE_SIZE is larger than the native page
- * size, then `POOL_ADDR(p)->arenaindex' could rarely cause a segmentation
- * violation fault.  4K is apparently OK for all the platforms that python
- * currently targets.
+ * have to be.
  */
 #define SYSTEM_PAGE_SIZE        (4 * 1024)
 
@@ -184,20 +181,10 @@ typedef unsigned int pymem_uint;  /* assuming >= 16 bits */
 #endif
 #endif
 
-#if !defined(WITH_PYMALLOC_RADIX_TREE)
-/* Use radix-tree to track arena memory regions, for address_in_range().
- * Enable by default since it allows larger pool sizes.  Can be disabled
- * using -DWITH_PYMALLOC_RADIX_TREE=0 */
-#define WITH_PYMALLOC_RADIX_TREE 1
-#endif
-
 #if SIZEOF_VOID_P > 4
-/* on 64-bit platforms use larger pools and arenas if we can */
+/* on 64-bit platforms use larger pools and arenas */
 #define USE_LARGE_ARENAS
-#if WITH_PYMALLOC_RADIX_TREE
-/* large pools only supported if radix-tree is enabled */
 #define USE_LARGE_POOLS
-#endif
 #endif
 
 /*
@@ -239,12 +226,6 @@ typedef unsigned int pymem_uint;  /* assuming >= 16 bits */
 #endif
 #define POOL_SIZE               (1 << POOL_BITS)
 #define POOL_SIZE_MASK          (POOL_SIZE - 1)
-
-#if !WITH_PYMALLOC_RADIX_TREE
-#if POOL_SIZE != SYSTEM_PAGE_SIZE
-#   error "pool size must be equal to system page size"
-#endif
-#endif
 
 #define MAX_POOLS_IN_ARENA  (ARENA_SIZE / POOL_SIZE)
 #if MAX_POOLS_IN_ARENA * POOL_SIZE != ARENA_SIZE
@@ -515,10 +496,8 @@ struct _obmalloc_mgmt {
 };
 
 
-#if WITH_PYMALLOC_RADIX_TREE
 /*==========================================================================*/
-/* radix tree for tracking arena usage.  If enabled, used to implement
-   address_in_range().
+/* radix tree for tracking arena usage.  Used to implement address_in_range().
 
    memory address bit allocation for keys
 
@@ -676,8 +655,6 @@ struct _obmalloc_usage {
 #endif
 };
 
-#endif /* WITH_PYMALLOC_RADIX_TREE */
-
 
 struct _obmalloc_global_state {
     int dump_debug_stats;
@@ -687,9 +664,7 @@ struct _obmalloc_global_state {
 struct _obmalloc_state {
     struct _obmalloc_pools pools;
     struct _obmalloc_mgmt mgmt;
-#if WITH_PYMALLOC_RADIX_TREE
     struct _obmalloc_usage usage;
-#endif
 };
 
 

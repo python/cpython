@@ -1723,6 +1723,12 @@ Build changes
 
   (Contributed by Michiel de Hoon in :gh:`140494`.)
 
+* Remove the ``WITH_PYMALLOC_RADIX_TREE`` preprocessor macro.
+  :ref:`pymalloc <pymalloc>` now always uses the radix tree to track its arenas,
+  and defining the macro to ``0`` no longer has any effect.
+
+  (Contributed by Andrew Svetlov in :gh:`165389`.)
+
 
 .. _whatsnew316-apple-platforms:
 
