@@ -94,6 +94,10 @@ implementation as the built-in :meth:`~str.format` method.
 
 .. class:: Formatter
 
+   .. warning::
+      Using format strings from untrusted sources carries
+      :ref:`security risks <security-code-like-inputs>`.
+
    The :class:`Formatter` class has the following public methods:
 
    .. method:: format(format_string, /, *args, **kwargs)
