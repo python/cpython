@@ -1,0 +1,1 @@
+Fix :meth:`~object.__setstate__` reviving an exhausted :class:`list` or :class:`tuple` iterator or :func:`reversed` list iterator.

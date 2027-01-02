@@ -489,6 +489,16 @@ class TestCase(unittest.TestCase):
         self.assertEqual(iter(c, 10, stop_exception=IndexError).__reduce__(),
                          (iter, (c, None), ((10,), IndexError)))
 
+    def test_setstate_exhausted(self):
+        # gh-129139: __setstate__() must not revive an exhausted iterator.
+        for seq in [1, 2], (1, 2):
+            for it in iter(seq), reversed(seq):
+                with self.subTest(it=it):
+                    self.assertEqual(len(list(it)), 2)
+                    it.__setstate__(0)
+                    self.assertEqual(list(it), [])
+                    self.assertEqual(it.__length_hint__(), 0)
+
     def test_calliter_setstate(self):
         c = CallableIterClass()
         it = iter(c, stop_exception=IndexError)

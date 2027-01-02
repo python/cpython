@@ -1131,13 +1131,16 @@ tupleiter_next(PyObject *self)
     assert(PyTuple_Check(seq));
 
     Py_ssize_t index = FT_ATOMIC_LOAD_SSIZE_RELAXED(it->it_index);
-    if (index < PyTuple_GET_SIZE(seq)) {
+    if (index >= 0 && index < PyTuple_GET_SIZE(seq)) {
         FT_ATOMIC_STORE_SSIZE_RELAXED(it->it_index, index + 1);
         item = PyTuple_GET_ITEM(seq, index);
         return Py_NewRef(item);
     }
 
-#ifndef Py_GIL_DISABLED
+#ifdef Py_GIL_DISABLED
+    /* Mark the iterator as exhausted. */
+    FT_ATOMIC_STORE_SSIZE_RELAXED(it->it_index, -1);
+#else
     it->it_seq = NULL;
     Py_DECREF(seq);
 #endif
@@ -1152,7 +1155,7 @@ tupleiter_len(PyObject *self, PyObject *Py_UNUSED(ignored))
 #ifdef Py_GIL_DISABLED
     Py_ssize_t idx = FT_ATOMIC_LOAD_SSIZE_RELAXED(it->it_index);
     Py_ssize_t seq_len = PyTuple_GET_SIZE(it->it_seq);
-    if (idx < seq_len)
+    if (idx >= 0 && idx < seq_len)
         len = seq_len - idx;
 #else
     if (it->it_seq)
@@ -1175,7 +1178,7 @@ tupleiter_reduce(PyObject *self, PyObject *Py_UNUSED(ignored))
 
 #ifdef Py_GIL_DISABLED
     Py_ssize_t idx = FT_ATOMIC_LOAD_SSIZE_RELAXED(it->it_index);
-    if (idx < PyTuple_GET_SIZE(it->it_seq))
+    if (idx >= 0 && idx < PyTuple_GET_SIZE(it->it_seq))
         return Py_BuildValue("N(O)n", iter, it->it_seq, idx);
 #else
     if (it->it_seq)
@@ -1191,7 +1194,11 @@ tupleiter_setstate(PyObject *self, PyObject *state)
     Py_ssize_t index = PyLong_AsSsize_t(state);
     if (index == -1 && PyErr_Occurred())
         return NULL;
+#ifdef Py_GIL_DISABLED
+    if (FT_ATOMIC_LOAD_SSIZE_RELAXED(it->it_index) >= 0) {
+#else
     if (it->it_seq != NULL) {
+#endif
         if (index < 0)
             index = 0;
         else if (index > PyTuple_GET_SIZE(it->it_seq))
