@@ -289,7 +289,11 @@ getaddrinfo(const char*hostname, const char*servname,
         if (hints->ai_addrlen || hints->ai_canonname ||
             hints->ai_addr || hints->ai_next)
             ERR(EAI_BADHINTS); /* xxx */
-        if (hints->ai_flags & ~AI_MASK)
+        /* Only IPv4 addresses are returned, so AI_ADDRCONFIG does not
+           change the result, and AI_V4MAPPED and AI_ALL only affect
+           AF_INET6. */
+        if (hints->ai_flags & ~(AI_MASK | AI_ALL | AI_V4MAPPED_CFG |
+                                AI_ADDRCONFIG | AI_V4MAPPED))
             ERR(EAI_BADFLAGS);
         switch (hints->ai_family) {
         case PF_UNSPEC:
