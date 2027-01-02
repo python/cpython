@@ -3314,6 +3314,28 @@ def test_pdb_sigint_twice():
     KeyboardInterrupt
     """
 
+def test_pdb_interactive_console():
+    """Debugging should not continue in the interactive console code
+
+    >>> import code
+    >>> console = code.InteractiveConsole()
+    >>> with PdbTestInput([
+    ...     'where',
+    ...     'step',
+    ...     'step',
+    ... ]):
+    ...     _ = console.push('import pdb; pdb.Pdb(nosigint=True, readrc=False).set_trace(); x = 1')
+    ...     _ = console.push('x + 1')
+    > <console>(1)<module>()
+    (Pdb) where
+    > <console>(1)<module>()
+    (Pdb) step
+    --Return--
+    > <console>(1)<module>()->None
+    (Pdb) step
+    2
+    """
+
 def test_pdb_issue_20766():
     """Test for reference leaks when the SIGINT handler is set.
 

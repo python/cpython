@@ -87,6 +87,7 @@ class InteractiveInterpreter:
         caller should be prepared to deal with it.
 
         """
+        __debugger_boundary__ = True
         try:
             exec(code, self.locals)
         except SystemExit:

@@ -28,6 +28,7 @@ def interactive_console(mainmodule=None, quiet=False, pythonstartup=False):
             from .trace import trace
             trace(FAIL_REASON)
             print(FAIL_REASON, file=sys.stderr)
+        __debugger_boundary__ = True
         return sys._baserepl()
 
     if not mainmodule:
