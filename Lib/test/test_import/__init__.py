@@ -739,6 +739,33 @@ class ImportTests(unittest.TestCase):
         self.assertEqual(str(cm.exception),
             "cannot import name 'does_not_exist' from '<unknown module name>' (unknown location)")
 
+    def test_from_import_attribute_errors(self):
+        # Exceptions other than AttributeError are propagated.
+        class BadAttribute:
+            def __init__(self, name):
+                self.name = name
+            def __getattr__(self, name):
+                if name == self.name:
+                    raise ZeroDivisionError(name)
+                raise AttributeError(name)
+
+        module_name = 'test_from_import_attribute_errors'
+        self.addCleanup(unload, module_name)
+
+        sys.modules[module_name] = BadAttribute('__name__')
+        with self.assertRaisesRegex(ZeroDivisionError, '__name__'):
+            from test_from_import_attribute_errors import does_not_exist
+
+        sys.modules[module_name] = module = ModuleType(module_name)
+        module.__spec__ = BadAttribute('has_location')
+        with self.assertRaisesRegex(ZeroDivisionError, 'has_location'):
+            from test_from_import_attribute_errors import does_not_exist
+
+        module.__spec__ = BadAttribute('origin')
+        module.__spec__.has_location = True
+        with self.assertRaisesRegex(ZeroDivisionError, 'origin'):
+            from test_from_import_attribute_errors import does_not_exist
+
     @cpython_only
     def test_issue31492(self):
         # There shouldn't be an assertion failure in case of failing to import
@@ -2168,6 +2195,19 @@ class CircularImportTests(unittest.TestCase):
             "(most likely due to a circular import)",
             str(cm.exception),
         )
+
+    def test_from_import_partially_initialized_no_origin(self):
+        module_name = 'test_from_import_partially_initialized'
+        self.addCleanup(unload, module_name)
+        sys.modules[module_name] = module = ModuleType(module_name)
+        module.__spec__ = importlib.util.spec_from_loader(module_name, None)
+        module.__spec__._initializing = True
+        with self.assertRaises(ImportError) as cm:
+            from test_from_import_partially_initialized import does_not_exist
+
+        self.assertEqual(str(cm.exception),
+            "cannot import name 'does_not_exist' from partially initialized "
+            f"module '{module_name}' (most likely due to a circular import)")
 
     def test_circular_import(self):
         with self.assertRaisesRegex(
