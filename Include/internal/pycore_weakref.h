@@ -17,7 +17,7 @@ extern "C" {
 
 #define WEAKREF_LIST_LOCK(obj) \
     _PyInterpreterState_GET()  \
-        ->weakref_locks[((uintptr_t)obj) % NUM_WEAKREF_LIST_LOCKS]
+        ->weakref_locks[((uintptr_t)obj) % NUM_WEAKREF_LIST_LOCKS].mutex
 
 // Lock using the referenced object
 #define LOCK_WEAKREFS(obj) \

@@ -479,7 +479,7 @@ _PyRuntimeState_ReInitThreads(_PyRuntimeState *runtime)
          interp != NULL; interp = interp->next)
     {
         for (int i = 0; i < NUM_WEAKREF_LIST_LOCKS; i++) {
-            _PyMutex_at_fork_reinit(&interp->weakref_locks[i]);
+            _PyMutex_at_fork_reinit(&interp->weakref_locks[i].mutex);
         }
     }
 #endif

@@ -26,6 +26,11 @@ extern "C" {
 // This should be prime but otherwise the choice is arbitrary. A larger value
 // increases concurrency at the expense of memory.
 #  define NUM_WEAKREF_LIST_LOCKS 127
+
+struct _Py_padded_mutex {
+    PyMutex mutex;
+    char __padding[_Py_QSBR_CACHE_LINE_SIZE - sizeof(PyMutex)];
+};
 #endif
 
 typedef int (*_Py_pending_call_func)(void *);
@@ -941,7 +946,8 @@ struct _is {
     struct _mimalloc_interp_state mimalloc;
     struct _brc_state brc;  // biased reference counting state
     struct _Py_unique_id_pool unique_ids;  // object ids for per-thread refcounts
-    PyMutex weakref_locks[NUM_WEAKREF_LIST_LOCKS];
+    char __weakref_locks_pad[_Py_QSBR_CACHE_LINE_SIZE];
+    struct _Py_padded_mutex weakref_locks[NUM_WEAKREF_LIST_LOCKS];
     _PyIndexPool tlbc_indices;
 #endif
     // Per-interpreter list of tasks, any lingering tasks from thread

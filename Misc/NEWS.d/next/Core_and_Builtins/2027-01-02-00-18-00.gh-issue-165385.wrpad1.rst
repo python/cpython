@@ -1,0 +1,3 @@
+Pad each entry in ``PyInterpreterState.weakref_locks`` to a cache line in
+free-threaded builds to eliminate false sharing during concurrent weakref
+operations.
