@@ -1066,7 +1066,10 @@ Menu indexes (menu.invoke(), menu.entryconfig(), etc.)
      system;
 
    * the string ``"none"``, which indicates no menu entry at all, most often used
-     with menu.activate() to deactivate all entries, and finally,
+     with menu.activate() to deactivate all entries;
+
+   * an entry identifier, as returned by :meth:`Menu.add`, :meth:`Menu.insert`
+     or :meth:`Menu.id` (with Tk 9), and finally,
 
    * a text string that is pattern matched against the label of the menu entry, as
      scanned from the top of the menu to the bottom.  Note that this index type is
@@ -3759,7 +3762,7 @@ Widget classes
    .. method:: tk_print()
 
       Print the contents of the canvas using the native print dialog.
-      Requires Tk 8.7/9.0 or newer.
+      Requires Tk 9.0 or newer.
 
       .. versionadded:: 3.16
 
@@ -4785,10 +4788,11 @@ Widget classes
    (counting from 0 at the top), ``'active'`` (the currently active entry),
    ``'end'`` or ``'last'`` (the bottommost entry), ``'none'`` (no entry at all,
    written ``{}`` in Tcl), ``@y`` (the entry covering pixel y-coordinate *y* in
-   the menu window), or a pattern matched against the labels of the entries
-   from the top down.
+   the menu window), an entry identifier as returned by :meth:`add`,
+   :meth:`insert` or :meth:`id` (with Tk 9),
+   or a pattern matched against the labels of the entries from the top down.
 
-   .. method:: add(itemType, cnf={}, **kw)
+   .. method:: add(itemType, cnf={}, *, id=None, **kw)
 
       Add a new entry to the bottom of the menu.
       *itemType* is one of ``'command'``, ``'cascade'``, ``'checkbutton'``,
@@ -4797,6 +4801,13 @@ Widget classes
       The :meth:`!add_command`, :meth:`!add_cascade`, :meth:`!add_checkbutton`,
       :meth:`!add_radiobutton` and :meth:`!add_separator` convenience methods
       call this method with the corresponding *itemType*.
+      With Tk 9, return the identifier of the new entry,
+      which can be used as its index.
+      It is *id* if specified, otherwise Tk generates a unique identifier.
+      *id* must not be already used in the menu;
+      it cannot be used as an index if it has the form of another index,
+      such as a number or ``'end'``.
+      Specifying *id* requires Tk 9.0 or newer.
 
       The entry is configured by the following options, although not every
       option applies to every entry type (a separator accepts none of them):
@@ -4875,40 +4886,44 @@ Widget classes
          The image displayed when a checkbutton or radiobutton entry is
          selected and *image* is also given.
 
-   .. method:: add_cascade(cnf={}, **kw)
+      .. versionchanged:: next
+         Return the identifier of the new entry.
+         Added the *id* parameter.
+
+   .. method:: add_cascade(cnf={}, *, id=None, **kw)
 
       Add a new cascade entry to the bottom of the menu.
       A cascade entry has an associated submenu, given by its *menu* option,
       which must be a child of this menu; posting the entry posts the submenu
       next to it.
 
-   .. method:: add_checkbutton(cnf={}, **kw)
+   .. method:: add_checkbutton(cnf={}, *, id=None, **kw)
 
       Add a new checkbutton entry to the bottom of the menu.
       When invoked, a checkbutton entry toggles between its *onvalue* and
       *offvalue*, storing the result in its associated *variable*, and displays
       an indicator showing whether it is selected.
 
-   .. method:: add_command(cnf={}, **kw)
+   .. method:: add_command(cnf={}, *, id=None, **kw)
 
       Add a new command entry to the bottom of the menu.
       A command entry behaves much like a button: when it is invoked, the
       callback given by its *command* option is called.
 
-   .. method:: add_radiobutton(cnf={}, **kw)
+   .. method:: add_radiobutton(cnf={}, *, id=None, **kw)
 
       Add a new radiobutton entry to the bottom of the menu.
       Radiobutton entries sharing the same *variable* form a group of which
       only one may be selected at a time; selecting an entry stores its *value*
       in the variable.
 
-   .. method:: add_separator(cnf={}, **kw)
+   .. method:: add_separator(cnf={}, *, id=None, **kw)
 
       Add a separator to the bottom of the menu.
       A separator is displayed as a horizontal dividing line and cannot be
       activated or invoked.
 
-   .. method:: insert(index, itemType, cnf={}, **kw)
+   .. method:: insert(index, itemType, cnf={}, *, id=None, **kw)
 
       Same as :meth:`add`, except that the new entry is inserted just before
       the entry given by *index* instead of being appended to the end of the
@@ -4919,28 +4934,33 @@ Widget classes
       :meth:`!insert_checkbutton`, :meth:`!insert_radiobutton` and
       :meth:`!insert_separator` convenience methods call this method with the
       corresponding *itemType*.
+      *id* and the return value are the same as for :meth:`add`.
 
-   .. method:: insert_cascade(index, cnf={}, **kw)
+      .. versionchanged:: next
+         Return the identifier of the new entry.
+         Added the *id* parameter.
+
+   .. method:: insert_cascade(index, cnf={}, *, id=None, **kw)
 
       Insert a new cascade entry before the entry given by *index* (see
       :meth:`add_cascade`).
 
-   .. method:: insert_checkbutton(index, cnf={}, **kw)
+   .. method:: insert_checkbutton(index, cnf={}, *, id=None, **kw)
 
       Insert a new checkbutton entry before the entry given by *index* (see
       :meth:`add_checkbutton`).
 
-   .. method:: insert_command(index, cnf={}, **kw)
+   .. method:: insert_command(index, cnf={}, *, id=None, **kw)
 
       Insert a new command entry before the entry given by *index* (see
       :meth:`add_command`).
 
-   .. method:: insert_radiobutton(index, cnf={}, **kw)
+   .. method:: insert_radiobutton(index, cnf={}, *, id=None, **kw)
 
       Insert a new radiobutton entry before the entry given by *index* (see
       :meth:`add_radiobutton`).
 
-   .. method:: insert_separator(index, cnf={}, **kw)
+   .. method:: insert_separator(index, cnf={}, *, id=None, **kw)
 
       Insert a separator before the entry given by *index* (see
       :meth:`add_separator`).
@@ -4976,6 +4996,15 @@ Widget classes
 
       Return the numerical index corresponding to *index*, or ``None`` if
       *index* selects no entry.
+
+   .. method:: id(index)
+
+      Return the identifier of the entry given by *index*,
+      as returned by :meth:`add` or :meth:`insert`,
+      or ``None`` for the tear-off entry or if *index* selects no entry.
+      Requires Tk 9.0 or newer.
+
+      .. versionadded:: next
 
    .. method:: type(index)
 
@@ -5580,7 +5609,7 @@ Widget classes
    .. method:: tk_print()
 
       Print the contents of the text widget using the native print dialog.
-      Requires Tk 8.7/9.0 or newer.
+      Requires Tk 9.0 or newer.
 
       .. versionadded:: 3.16
 

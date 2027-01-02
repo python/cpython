@@ -1,0 +1,5 @@
+Add support of menu entry identifiers in :mod:`tkinter` (Tk 9.0 or newer).
+:meth:`tkinter.Menu.add`, :meth:`~tkinter.Menu.insert` and the ``add_*()``
+and ``insert_*()`` methods now return the identifier of the new entry
+and accept the *id* parameter.
+Add the :meth:`~tkinter.Menu.id` method.

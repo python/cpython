@@ -2,7 +2,7 @@
 
 The SysTrayIcon class gives access to the "tk systray" command and
 the notify() function gives access to the "tk sysnotify" command.
-They require Tk 8.7/9.0 or newer.
+They require Tk 9.0 or newer.
 
 Only one system tray icon is supported per Tcl interpreter.
 

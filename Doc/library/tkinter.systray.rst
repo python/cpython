@@ -13,7 +13,7 @@
 The :mod:`!tkinter.systray` module provides the :class:`SysTrayIcon` class
 as an interface to the system tray (or taskbar) icon,
 and the :func:`notify` function which sends a desktop notification.
-They require Tk 8.7/9.0 or newer.
+They require Tk 9.0 or newer.
 
 Only one system tray icon is supported per Tcl interpreter.
 

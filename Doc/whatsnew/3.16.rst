@@ -978,7 +978,7 @@ tkinter
 
 * Added the :meth:`!tk_print` method to :class:`tkinter.Canvas` and
   :class:`tkinter.Text` which prints the contents of the widget using the
-  native print dialog.  It requires Tk 8.7/9.0 or newer.
+  native print dialog.  It requires Tk 9.0 or newer.
   (Contributed by Serhiy Storchaka in :gh:`153256`.)
 
 * Added :mod:`tkinter` support for the Tk 9.1 accessibility API: the
@@ -1043,7 +1043,7 @@ tkinter
 * Added the :mod:`tkinter.systray` module which provides the
   :class:`~tkinter.systray.SysTrayIcon` class as an interface to the system
   tray icon and the :func:`~tkinter.systray.notify` function which sends a
-  desktop notification.  They require Tk 8.7/9.0 or newer.
+  desktop notification.  They require Tk 9.0 or newer.
   (Contributed by Serhiy Storchaka in :gh:`153259`.)
 
 * :class:`tkinter.scrolledtext.ScrolledText` gained a *use_ttk* parameter to use
@@ -1076,6 +1076,15 @@ tkinter
   the names of the themed widget states, and ``PIXELS`` for scrolling
   the :class:`~tkinter.Text` widget.
   (Contributed by Serhiy Storchaka in :gh:`159301`.)
+
+* Added support of menu entry identifiers (Tk 9.0 or newer):
+  :meth:`tkinter.Menu.add`, :meth:`~tkinter.Menu.insert` and the
+  ``add_*()`` and ``insert_*()`` methods now return the identifier of
+  the new entry, which can be used as its index,
+  and accept the new *id* parameter to specify it.
+  The new :meth:`~tkinter.Menu.id` method returns the identifier
+  of an existing entry.
+  (Contributed by Serhiy Storchaka in :gh:`165113`.)
 
 
 turtle
