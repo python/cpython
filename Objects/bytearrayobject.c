@@ -984,6 +984,43 @@ bytearray_new(PyTypeObject *type, PyObject *args, PyObject *kwds)
     return op;
 }
 
+/* Fill self from an exact list or tuple of exact ints. Return 0 on success,
+   -1 on error and 1 if an item is not an exact int, in which case self is left
+   empty and the caller falls back to the iterator. For a list, the caller
+   must hold its critical section so that no other thread can replace (and
+   free) an item while it is read. The caller must also hold self's lock. */
+static int
+bytearray_init_from_sequence_lock_held(PyByteArrayObject *self, PyObject *arg)
+{
+    Py_ssize_t size = PySequence_Fast_GET_SIZE(arg);
+    if (bytearray_resize_lock_held((PyObject *)self, size) < 0) {
+        return -1;
+    }
+
+    PyObject **items = PySequence_Fast_ITEMS(arg);
+    char *s = PyByteArray_AS_STRING(self);
+    for (Py_ssize_t i = 0; i < size; i++) {
+        PyObject *item = items[i];
+        int value;
+        if (!PyLong_CheckExact(item)) {
+            /* Resize to 0 and go through the slow path */
+            if (Py_SIZE(self) != 0 &&
+                bytearray_resize_lock_held((PyObject *)self, 0) < 0) {
+                return -1;
+            }
+            return 1;
+        }
+        int rc = _getbytevalue(item, &value);
+        if (!rc) {
+            /* Don't expose the uninitialized bytes: reset to empty */
+            (void)bytearray_resize_lock_held((PyObject *)self, 0);
+            return -1;
+        }
+        s[i] = value;
+    }
+    return 0;
+}
+
 /*[clinic input]
 @vectorcall
 bytearray.__init__
@@ -1114,30 +1151,22 @@ bytearray___init___impl(PyByteArrayObject *self, PyObject *arg,
     }
 
     if (PyList_CheckExact(arg) || PyTuple_CheckExact(arg)) {
-        Py_ssize_t size = PySequence_Fast_GET_SIZE(arg);
-        if (PyByteArray_Resize((PyObject *)self, size) < 0) {
+        int rc;
+        if (PyList_CheckExact(arg)) {
+            Py_BEGIN_CRITICAL_SECTION2(self, arg);
+            rc = bytearray_init_from_sequence_lock_held(self, arg);
+            Py_END_CRITICAL_SECTION2();
+        }
+        else {
+            Py_BEGIN_CRITICAL_SECTION(self);
+            rc = bytearray_init_from_sequence_lock_held(self, arg);
+            Py_END_CRITICAL_SECTION();
+        }
+        if (rc < 0) {
             return -1;
         }
-        PyObject **items = PySequence_Fast_ITEMS(arg);
-        char *s = PyByteArray_AS_STRING(self);
-        for (Py_ssize_t i = 0; i < size; i++) {
-            int value;
-            if (!PyLong_CheckExact(items[i])) {
-                /* Resize to 0 and go through slowpath */
-                if (Py_SIZE(self) != 0) {
-                   if (PyByteArray_Resize((PyObject *)self, 0) < 0) {
-                       return -1;
-                   }
-                }
-                goto slowpath;
-            }
-            int rc = _getbytevalue(items[i], &value);
-            if (!rc) {
-                /* Don't expose the uninitialized bytes: reset to empty */
-                (void)PyByteArray_Resize((PyObject *)self, 0);
-                return -1;
-            }
-            s[i] = value;
+        if (rc > 0) {
+            goto slowpath;
         }
         return 0;
     }
