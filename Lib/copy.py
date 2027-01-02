@@ -159,7 +159,10 @@ def deepcopy(x, memo=None):
 
     # If is its own copy, don't memoize.
     if y is not x:
-        memo[d] = y
+        # Copying x's contents may have recursively deep-copied x
+        # itself; reuse the copy memoized by the inner call instead
+        # of returning a duplicate.
+        y = memo.setdefault(d, y)
         _keep_alive(x, memo) # Make sure x lives at least as long as d
     return y
 
@@ -251,6 +254,11 @@ def _reconstruct(x, memo, func, args,
     deep = memo is not None
     if deep and args:
         args = [deepcopy(arg, memo) for arg in args]
+        # Deep-copying the arguments may have already copied x itself,
+        # e.g. when x is a self-referential named tuple.  Reuse that
+        # copy, as a second one would break cyclic identity.
+        if id(x) in memo:
+            return memo[id(x)]
     y = func(*args)
     if deep:
         memo[id(x)] = y

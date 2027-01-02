@@ -4,6 +4,7 @@ import copy
 import copyreg
 import weakref
 import abc
+from collections import namedtuple
 from operator import le, lt, ge, gt, eq, ne, attrgetter
 
 import unittest
@@ -697,6 +698,29 @@ class TestCopy(unittest.TestCase):
         self.assertIsNot(y, x)
         self.assertIs(y.foo, y)
 
+    def test_reconstruct_reflexive_args(self):
+        # gh-164104: the cycle runs through the constructor arguments
+        # instead of the instance state, as with a self-referential
+        # named tuple.
+        Node = namedtuple("Node", "children")
+        x = Node([])
+        x.children.append(x)
+        y = copy.deepcopy(x)
+        self.assertIsNot(y, x)
+        self.assertIsNot(y.children, x.children)
+        self.assertIs(y.children[0], y)
+
+    def test_reconstruct_deeply_nested_cycle(self):
+        # gh-164104: the cycle can go through more than one container
+        Node = namedtuple("Node", "children")
+        x = Node([])
+        x.children.append([x])
+        y = copy.deepcopy(x)
+        self.assertIsNot(y, x)
+        self.assertIsNot(y.children, x.children)
+        self.assertIsNot(y.children[0], x.children[0])
+        self.assertIs(y.children[0][0], y)
+
     # Additions for Python 2.3 and pickle protocol 2
 
     def test_reduce_4tuple(self):
@@ -968,6 +992,33 @@ class TestCopy(unittest.TestCase):
         self.assertEqual(g.m, g.b)
         self.assertIs(g.b.__self__, g)
         g.b()
+
+    def test_deepcopy_recursive_bound_method(self):
+        # gh-164104: deep-copying a bound method stored on its own
+        # __self__ must preserve cyclic identity.
+        class Foo:
+            def m(self):
+                pass
+        f = Foo()
+        f.b = f.m
+        g = copy.deepcopy(f.b)
+        self.assertIsNot(g.__self__, f)
+        self.assertIs(g.__self__.b, g)
+
+    def test_deepcopy_recursive_custom_deepcopy(self):
+        # gh-164104: the cycle runs through a custom __deepcopy__()
+        # rather than the constructor arguments or instance state.
+        class C:
+            def __deepcopy__(self, memo):
+                new = C()
+                new.ref = copy.deepcopy(self.ref, memo)
+                return new
+        x = C()
+        x.ref = [x]
+        y = copy.deepcopy(x)
+        self.assertIsNot(y, x)
+        self.assertIsNot(y.ref, x.ref)
+        self.assertIs(y.ref[0], y)
 
     def test_deepcopy_memo_none_result(self):
         # Objects whose deepcopy result is None must still be memoized.
