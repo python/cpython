@@ -2357,6 +2357,105 @@ class TestArchives(BaseTest, unittest.TestCase):
                 self.assertEqual(cm.exception.filename, tmp_file)
                 self.assertFalse(os.path.exists(f'{TESTFN}.zip'))
 
+    @unittest.skipIf(sys.platform == 'win32', "chmod can't make a file unreadable")
+    @os_helper.skip_if_dac_override
+    @os_helper.skip_unless_working_chmod
+    @support.requires_zlib()
+    def test_make_zipfile_error_keeps_existing(self):
+        # gh-165110: A failed call must not destroy an existing archive.
+        source = self.mkdtemp()
+        archive_dir = self.mkdtemp()
+        create_file((source, "a.txt"), 'a')
+        base_name = os.path.join(archive_dir, 'archive')
+        make_archive(base_name, 'zip', source)
+        old = read_file(base_name + '.zip', binary=True)
+        os.chmod(os.path.join(source, 'a.txt'), 0)
+        with self.assertRaises(PermissionError):
+            make_archive(base_name, 'zip', source)
+        self.assertEqual(read_file(base_name + '.zip', binary=True), old)
+        self.assertEqual(os.listdir(archive_dir), ['archive.zip'])
+
+    @unittest.skipIf(sys.platform == 'win32', "chmod can't make a file unreadable")
+    @os_helper.skip_if_dac_override
+    @os_helper.skip_unless_working_chmod
+    def test_make_tarfile_error_keeps_existing(self):
+        # gh-165110: A failed call must not destroy an existing archive.
+        source = self.mkdtemp()
+        archive_dir = self.mkdtemp()
+        create_file((source, "a.txt"), 'a')
+        base_name = os.path.join(archive_dir, 'archive')
+        make_archive(base_name, 'tar', source)
+        old = read_file(base_name + '.tar', binary=True)
+        os.chmod(os.path.join(source, 'a.txt'), 0)
+        with self.assertRaises(PermissionError):
+            make_archive(base_name, 'tar', source)
+        self.assertEqual(read_file(base_name + '.tar', binary=True), old)
+        self.assertEqual(os.listdir(archive_dir), ['archive.tar'])
+
+    @support.requires_zlib()
+    def test_make_archive_twice_in_root_dir(self):
+        # gh-165110: Neither the old nor the temporary archive is added.
+        for format in ('zip', 'tar'):
+            with self.subTest(format=format):
+                source = self.mkdtemp()
+                create_file((source, 'a.txt'), 'a')
+                base_name = os.path.join(source, 'archive')
+                make_archive(base_name, format, source)
+                make_archive(base_name, format, source)
+                if format == 'zip':
+                    with zipfile.ZipFile(base_name + '.zip') as zf:
+                        self.assertEqual(zf.namelist(), ['a.txt'])
+                else:
+                    with tarfile.open(base_name + '.tar') as tf:
+                        self.assertEqual(tf.getnames(), ['.', './a.txt'])
+
+    @os_helper.skip_unless_working_chmod
+    @support.requires_zlib()
+    def test_make_archive_keeps_mode(self):
+        # gh-165110: Replacing an archive must not change its permissions.
+        for format in ('zip', 'tar'):
+            with self.subTest(format=format):
+                source = self.mkdtemp()
+                create_file((source, 'a.txt'), 'a')
+                base_name = os.path.join(self.mkdtemp(), 'archive')
+                filename = make_archive(base_name, format, source)
+                os.chmod(filename, 0o600)
+                mode = os.stat(filename).st_mode
+                make_archive(base_name, format, source)
+                self.assertEqual(os.stat(filename).st_mode, mode)
+
+    @support.requires_zlib()
+    def test_make_archive_keeps_owner(self):
+        # gh-165110: Replacing an archive must not change its owner.
+        for format in ('zip', 'tar'):
+            with self.subTest(format=format):
+                source = self.mkdtemp()
+                create_file((source, 'a.txt'), 'a')
+                base_name = os.path.join(self.mkdtemp(), 'archive')
+                filename = make_archive(base_name, format, source)
+                st = os.stat(filename)
+                with unittest.mock.patch('os.chown', create=True) as chown:
+                    make_archive(base_name, format, source)
+            chown.assert_called_once_with(unittest.mock.ANY,
+                                          st.st_uid, st.st_gid)
+
+    @os_helper.skip_unless_symlink
+    @support.requires_zlib()
+    def test_make_archive_symlink(self):
+        # gh-165110: If the archive is a symlink, update the file it points to.
+        for format in ('zip', 'tar'):
+            with self.subTest(format=format):
+                source = self.mkdtemp()
+                create_file((source, 'a.txt'), 'a')
+                real = os.path.join(self.mkdtemp(), 'real-backup')
+                create_file(real, 'old')
+                base_name = os.path.join(self.mkdtemp(), 'archive')
+                link = f'{base_name}.{format}'
+                os.symlink(real, link)
+                make_archive(base_name, format, source)
+                self.assertTrue(os.path.islink(link))
+                self.assertNotEqual(read_file(real, binary=True), b'old')
+
     ### shutil.unpack_archive
 
     def check_unpack_archive(self, format, **kwargs):

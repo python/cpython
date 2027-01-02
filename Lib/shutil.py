@@ -1030,6 +1030,19 @@ def _get_uid(name):
         return result.pw_uid
     return None
 
+def _temp_archive_name(archive_name):
+    """Return a unique name for a temporary file next to *archive_name*."""
+    return f'{archive_name}.{os.urandom(8).hex()}.tmp'
+
+def _copy_mode_and_owner(src, dst):
+    """Copy the permissions and, if possible, the owner of *src* to *dst*."""
+    copymode(src, dst)
+    st = os.stat(src)
+    try:
+        os.chown(dst, st.st_uid, st.st_gid)
+    except (AttributeError, OSError):
+        pass
+
 def _make_tarball(base_name, base_dir, compress="gzip", verbose=0, dry_run=0,
                   owner=None, group=None, logger=None, root_dir=None):
     """Create a (possibly compressed) tar file from all the files under
@@ -1080,6 +1093,9 @@ def _make_tarball(base_name, base_dir, compress="gzip", verbose=0, dry_run=0,
     gid = _get_gid(group)
 
     def _set_uid_gid(tarinfo):
+        # Do not add the temporary archive to itself.
+        if os.path.basename(tarinfo.name) == os.path.basename(tmp_filename):
+            return None
         if gid is not None:
             tarinfo.gid = gid
             tarinfo.gname = group
@@ -1089,14 +1105,25 @@ def _make_tarball(base_name, base_dir, compress="gzip", verbose=0, dry_run=0,
         return tarinfo
 
     if not dry_run:
-        tar = tarfile.open(archive_name, 'w|%s' % tar_compression)
+        target = os.path.realpath(archive_name)
+        tmp_filename = _temp_archive_name(target)
         arcname = base_dir
         if root_dir is not None:
             base_dir = os.path.join(root_dir, base_dir)
         try:
-            tar.add(base_dir, arcname, filter=_set_uid_gid)
-        finally:
-            tar.close()
+            with open(tmp_filename, 'xb') as fileobj:
+                if os.path.exists(archive_name):
+                    _copy_mode_and_owner(archive_name, tmp_filename)
+                with tarfile.open(archive_name, 'w|%s' % tar_compression,
+                                  fileobj=fileobj) as tar:
+                    tar.add(base_dir, arcname, filter=_set_uid_gid)
+            os.replace(tmp_filename, target)
+        except:
+            try:
+                os.unlink(tmp_filename)
+            except FileNotFoundError:
+                pass
+            raise
 
     if root_dir is not None:
         archive_name = os.path.abspath(archive_name)
@@ -1125,42 +1152,60 @@ def _make_zipfile(base_name, base_dir, verbose=0, dry_run=0,
                     zip_filename, base_dir)
 
     if not dry_run:
-        with zipfile.ZipFile(zip_filename, "w",
-                             compression=zipfile.ZIP_DEFLATED) as zf:
-            arcname = os.path.normpath(base_dir)
-            if root_dir is not None:
-                base_dir = os.path.join(root_dir, base_dir)
-            base_dir = os.path.normpath(base_dir)
-            zip_stat = os.stat(zip_filename)
-            if arcname != os.curdir:
-                zf.write(base_dir, arcname)
-                if logger is not None:
-                    logger.info("adding '%s'", base_dir)
-            for dirpath, dirnames, filenames in os.walk(base_dir):
-                arcdirpath = dirpath
+        target = os.path.realpath(zip_filename)
+        tmp_filename = _temp_archive_name(target)
+        try:
+            old_stat = os.stat(zip_filename)
+        except FileNotFoundError:
+            old_stat = None
+        try:
+            with zipfile.ZipFile(tmp_filename, "x",
+                                compression=zipfile.ZIP_DEFLATED) as zf:
+                arcname = os.path.normpath(base_dir)
+                if old_stat is not None:
+                    _copy_mode_and_owner(zip_filename, tmp_filename)
                 if root_dir is not None:
-                    arcdirpath = os.path.relpath(arcdirpath, root_dir)
-                arcdirpath = os.path.normpath(arcdirpath)
-                for name in sorted(dirnames):
-                    path = os.path.join(dirpath, name)
-                    arcname = os.path.join(arcdirpath, name)
-                    zf.write(path, arcname)
+                    base_dir = os.path.join(root_dir, base_dir)
+                base_dir = os.path.normpath(base_dir)
+                zip_stat = os.stat(tmp_filename)
+                if arcname != os.curdir:
+                    zf.write(base_dir, arcname)
                     if logger is not None:
-                        logger.info("adding '%s'", path)
-                for name in filenames:
-                    path = os.path.join(dirpath, name)
-                    path = os.path.normpath(path)
-                    try:
-                        st = os.stat(path)
-                    except OSError:
-                        continue
-                    # Do not add the archive to itself.
-                    if (stat.S_ISREG(st.st_mode) and
-                            not os.path.samestat(st, zip_stat)):
+                        logger.info("adding '%s'", base_dir)
+                for dirpath, dirnames, filenames in os.walk(base_dir):
+                    arcdirpath = dirpath
+                    if root_dir is not None:
+                        arcdirpath = os.path.relpath(arcdirpath, root_dir)
+                    arcdirpath = os.path.normpath(arcdirpath)
+                    for name in sorted(dirnames):
+                        path = os.path.join(dirpath, name)
                         arcname = os.path.join(arcdirpath, name)
                         zf.write(path, arcname)
                         if logger is not None:
                             logger.info("adding '%s'", path)
+                    for name in filenames:
+                        path = os.path.join(dirpath, name)
+                        path = os.path.normpath(path)
+                        try:
+                            st = os.stat(path)
+                        except OSError:
+                            continue
+                        # Do not add the archive to itself.
+                        if (stat.S_ISREG(st.st_mode) and
+                                not os.path.samestat(st, zip_stat) and
+                                (old_stat is None or
+                                 not os.path.samestat(st, old_stat))):
+                            arcname = os.path.join(arcdirpath, name)
+                            zf.write(path, arcname)
+                            if logger is not None:
+                                logger.info("adding '%s'", path)
+            os.replace(tmp_filename, target)
+        except:
+            try:
+                os.unlink(tmp_filename)
+            except FileNotFoundError:
+                pass
+            raise
 
     if root_dir is not None:
         zip_filename = os.path.abspath(zip_filename)
