@@ -995,6 +995,55 @@ class CPythonOrderedDictTests(OrderedDictTests,
                 del od['c']
         self.assertEqual(list(od), list('bdeaf'))
 
+    def check_hash_side_effect_during_iteration(self, side_effect, check):
+        # Call side_effect(od_ref, it) from the __hash__() of the first key
+        # while the iterator is looking up that key.
+        callback = None
+
+        class Key:
+            def __init__(self, value):
+                self.value = value
+
+            def __eq__(self, other):
+                return self.value == other.value
+
+            def __hash__(self):
+                nonlocal callback
+                if callback is not None:
+                    func, callback = callback, None
+                    func()
+                return 1  # all keys collide
+
+        for kind in 'keys', 'values', 'items':
+            with self.subTest(kind=kind):
+                od = self.OrderedDict((Key(i), i) for i in range(4))
+                od_ref = weakref.ref(od)
+                it = iter(getattr(od, kind)())
+                del od  # the iterator holds the only strong reference
+                callback = lambda: side_effect(od_ref, it)
+                check(it)
+                self.assertIsNone(callback)
+
+    def test_hash_exhausts_iterator(self):
+        # gh-163208: the dict must stay alive during the key lookup.
+        def side_effect(od_ref, it):
+            for _ in it:
+                pass
+
+        self.check_hash_side_effect_during_iteration(side_effect, next)
+
+    def test_hash_deletes_current_key(self):
+        # gh-163208: the current key must stay alive during the key lookup.
+        def side_effect(od_ref, it):
+            next(it)
+            od_ref().popitem(last=False)
+
+        def check(it):
+            with self.assertRaises(KeyError):
+                next(it)
+
+        self.check_hash_side_effect_during_iteration(side_effect, check)
+
     def test_iterators_pickling(self):
         OrderedDict = self.OrderedDict
         pairs = [('c', 1), ('b', 2), ('a', 3), ('d', 4), ('e', 5), ('f', 6)]

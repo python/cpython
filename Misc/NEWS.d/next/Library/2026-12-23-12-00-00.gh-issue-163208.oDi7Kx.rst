@@ -1,0 +1,5 @@
+Fix crashes in the :class:`collections.OrderedDict` iterator on the
+:term:`free-threaded build` when the iterator is exhausted.  Fix crashes on all
+builds when a key's ``__hash__()`` method exhausts the iterator or removes the
+current key.  Also fix a hang when the iterator's ``__reduce__()`` method is
+called while another thread is advancing the same iterator.
