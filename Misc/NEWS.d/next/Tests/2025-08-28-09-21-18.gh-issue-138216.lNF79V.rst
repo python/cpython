@@ -1,0 +1,3 @@
+Fix ``testGetServBy`` and ``testGetaddrinfo`` in ``test_socket``
+on systems where certain network services are unavailable in the
+services database.

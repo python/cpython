@@ -1337,7 +1337,7 @@ class GeneralModuleTests(unittest.TestCase):
             except OSError:
                 pass
         else:
-            raise OSError
+            self.skipTest('None of the tested TCP services are available')
         # Try same call with optional protocol omitted
         # Issue gh-71123: this fails on Android before API level 23.
         if not (support.is_android and platform.android_ver().api_level < 23):
@@ -1746,7 +1746,12 @@ class GeneralModuleTests(unittest.TestCase):
         # port number or None
         # Issue #26936: this fails on Android before API level 23.
         if not (support.is_android and platform.android_ver().api_level < 23):
-            socket.getaddrinfo(HOST, "http")
+            try:
+                socket.getservbyname("http", "tcp")
+            except OSError:
+                pass
+            else:
+                socket.getaddrinfo(HOST, "http")
         socket.getaddrinfo(HOST, 80)
         socket.getaddrinfo(HOST, None)
         # test family and socktype filters
