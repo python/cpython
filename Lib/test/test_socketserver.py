@@ -514,6 +514,32 @@ class MiscTestCase(unittest.TestCase):
         self.assertLess(len(server._threads), 10)
         server.server_close()
 
+    @requires_unix_sockets
+    def test_unix_datagram_client_gone(self):
+        # gh-70591: errors sending the reply to a Unix datagram client
+        # which has gone away are ignored.
+        class MyServer(socketserver.UnixDatagramServer):
+            def handle_error(self, request, client_address):
+                raise
+
+        server_addr = socket_helper.create_unix_domain_name()
+        self.addCleanup(os_helper.unlink, server_addr)
+        client_addr = socket_helper.create_unix_domain_name()
+        self.addCleanup(os_helper.unlink, client_addr)
+        server = MyServer(server_addr, socketserver.DatagramRequestHandler)
+        self.addCleanup(server.server_close)
+        for remove in (True, False):
+            with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as s:
+                s.bind(client_addr)
+                s.sendto(TEST_STR, server_addr)
+            if remove:
+                os.unlink(client_addr)
+            server.handle_request()
+            os_helper.unlink(client_addr)
+        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as s:
+            s.sendto(TEST_STR, server_addr)
+            server.handle_request()
+
 
 class TestModule(unittest.TestCase):
     def test_deprecated_module_attributes(self):

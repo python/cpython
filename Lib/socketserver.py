@@ -857,7 +857,14 @@ class DatagramRequestHandler(BaseRequestHandler):
         self.wfile = BytesIO()
 
     def finish(self):
-        self.socket.sendto(self.wfile.getvalue(), self.client_address)
+        if self.client_address is None:
+            # An unbound Unix datagram socket cannot receive a reply.
+            return
+        try:
+            self.socket.sendto(self.wfile.getvalue(), self.client_address)
+        except (FileNotFoundError, ConnectionRefusedError):
+            # The client of a Unix datagram socket has gone away.
+            pass
 
 
 def __getattr__(name):
