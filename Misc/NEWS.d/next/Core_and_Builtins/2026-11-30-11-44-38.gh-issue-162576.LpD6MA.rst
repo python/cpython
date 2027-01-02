@@ -1,0 +1,4 @@
+Fix :exc:`StopIteration` raised by a generator that returns a non-``None``
+value losing its ``__context__`` when raised inside an active exception
+handler. The ``__context__`` was erroneously ``None`` instead of the
+currently handled exception.
