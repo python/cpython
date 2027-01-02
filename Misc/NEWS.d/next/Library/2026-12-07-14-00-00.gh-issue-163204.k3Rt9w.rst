@@ -1,0 +1,4 @@
+Fix a crash in the :term:`free-threaded build` when several threads call
+:func:`next` on the same :func:`itertools.product`,
+:func:`itertools.combinations`, :func:`itertools.combinations_with_replacement`
+or :func:`itertools.permutations` iterator.

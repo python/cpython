@@ -2141,6 +2141,92 @@ static PyType_Spec chain_spec = {
 };
 
 
+/* Items replaced in a result tuple *****************************************/
+
+/* product, combinations, combinations_with_replacement and permutations update
+   their result tuple in place.  In the free-threaded build they must not
+   release the replaced result tuple or a replaced item while they update the
+   iterator: releasing an object that another thread owns can block or run
+   arbitrary code (see _Py_brc_queue_object()), which suspends the critical
+   section of the iterator and lets another thread use the half-updated
+   iterator.  So these references are kept here and released once the
+   iterator is up to date.  With the GIL nothing else can run during such a
+   release, and the macros below release at once, as before. */
+
+#ifdef Py_GIL_DISABLED
+
+#define REPLACED_ITEMS_SMALL 16
+
+typedef struct {
+    PyObject *small[REPLACED_ITEMS_SMALL];
+    PyObject **items;
+    Py_ssize_t len;
+    Py_ssize_t size;
+} replaced_items;
+
+static inline void
+replaced_items_init(replaced_items *ri)
+{
+    ri->items = ri->small;
+    ri->len = 0;
+    ri->size = REPLACED_ITEMS_SMALL;
+}
+
+/* Make room for n more items before the iterator is changed.  Return -1 with
+   an exception set on failure. */
+static int
+replaced_items_reserve(replaced_items *ri, Py_ssize_t n)
+{
+    if (n <= ri->size - ri->len) {
+        return 0;
+    }
+    assert(ri->items == ri->small);
+    PyObject **items = PyMem_New(PyObject *, ri->len + n);
+    if (items == NULL) {
+        PyErr_NoMemory();
+        return -1;
+    }
+    memcpy(items, ri->small, ri->len * sizeof(PyObject *));
+    ri->items = items;
+    ri->size = ri->len + n;
+    return 0;
+}
+
+/* Keep a replaced object (steals the reference). */
+static inline void
+replaced_items_add(replaced_items *ri, PyObject *item)
+{
+    assert(ri->len < ri->size);
+    ri->items[ri->len++] = item;
+}
+
+/* Release the replaced objects.  This can run arbitrary code. */
+static void
+replaced_items_release(replaced_items *ri)
+{
+    for (Py_ssize_t i = 0; i < ri->len; i++) {
+        Py_DECREF(ri->items[i]);
+    }
+    ri->len = 0;
+    if (ri->items != ri->small) {
+        PyMem_Free(ri->items);
+        ri->items = ri->small;
+    }
+}
+
+#define REPLACED_ITEMS_DECLARE(ri) replaced_items ri; replaced_items_init(&ri)
+#define REPLACED_ITEMS_ADD(ri, op) replaced_items_add(&(ri), (op))
+#define REPLACED_ITEMS_RELEASE(ri) replaced_items_release(&(ri))
+
+#else
+
+#define REPLACED_ITEMS_DECLARE(ri)
+#define REPLACED_ITEMS_ADD(ri, op) Py_DECREF(op)
+#define REPLACED_ITEMS_RELEASE(ri)
+
+#endif
+
+
 /* product object ************************************************************/
 
 struct productobject {
@@ -2281,6 +2367,7 @@ product_next_impl(productobject *self)
 
     if (lz->stopped)
         return NULL;
+    REPLACED_ITEMS_DECLARE(old_items);
 
     if (result == NULL) {
         /* On the first pass, return an initial tuple filled with the
@@ -2307,7 +2394,7 @@ product_next_impl(productobject *self)
             if (result == NULL)
                 goto empty;
             lz->result = result;
-            Py_DECREF(old_result);
+            REPLACED_ITEMS_ADD(old_items, old_result);
         }
         // bpo-42536: The GC may have untracked this result tuple. Since we're
         // recycling it, make sure it's tracked again:
@@ -2316,6 +2403,23 @@ product_next_impl(productobject *self)
         }
         /* Now, we've got the only copy so we can update it in-place */
         assert (npools==0 || Py_REFCNT(result) == 1);
+
+#ifdef Py_GIL_DISABLED
+        if (npools >= REPLACED_ITEMS_SMALL) {
+            /* Make room for the items replaced below: one for each pool
+               that rolls over, and one more. */
+            Py_ssize_t k = npools - 1;
+            while (k >= 0 && indices[k] ==
+                   PyTuple_GET_SIZE(PyTuple_GET_ITEM(pools, k)) - 1) {
+                k--;
+            }
+            if (replaced_items_reserve(&old_items,
+                                       k < 0 ? npools : npools - k) < 0) {
+                replaced_items_release(&old_items);
+                return NULL;
+            }
+        }
+#endif
 
         /* Update the pool indices right-to-left.  Only advance to the
            next pool when the previous one rolls-over */
@@ -2329,14 +2433,14 @@ product_next_impl(productobject *self)
                 Py_INCREF(elem);
                 oldelem = PyTuple_GET_ITEM(result, i);
                 PyTuple_SET_ITEM(result, i, elem);
-                Py_DECREF(oldelem);
+                REPLACED_ITEMS_ADD(old_items, oldelem);
             } else {
                 /* No rollover. Just increment and stop here. */
                 elem = PyTuple_GET_ITEM(pool, indices[i]);
                 Py_INCREF(elem);
                 oldelem = PyTuple_GET_ITEM(result, i);
                 PyTuple_SET_ITEM(result, i, elem);
-                Py_DECREF(oldelem);
+                REPLACED_ITEMS_ADD(old_items, oldelem);
                 break;
             }
         }
@@ -2347,10 +2451,13 @@ product_next_impl(productobject *self)
             goto empty;
     }
 
-    return Py_NewRef(result);
+    Py_INCREF(result);
+    REPLACED_ITEMS_RELEASE(old_items);
+    return result;
 
 empty:
     lz->stopped = 1;
+    REPLACED_ITEMS_RELEASE(old_items);
     return NULL;
 }
 
@@ -2519,6 +2626,7 @@ combinations_next_impl(combinationsobject *self)
 
     if (co->stopped)
         return NULL;
+    REPLACED_ITEMS_DECLARE(old_items);
 
     if (result == NULL) {
         /* On the first pass, initialize result tuple using the indices */
@@ -2540,7 +2648,7 @@ combinations_next_impl(combinationsobject *self)
             if (result == NULL)
                 goto empty;
             co->result = result;
-            Py_DECREF(old_result);
+            REPLACED_ITEMS_ADD(old_items, old_result);
         }
         // bpo-42536: The GC may have untracked this result tuple. Since we're
         // recycling it, make sure it's tracked again:
@@ -2563,6 +2671,14 @@ combinations_next_impl(combinationsobject *self)
         if (i < 0)
             goto empty;
 
+#ifdef Py_GIL_DISABLED
+        /* Make room for the items replaced below. */
+        if (replaced_items_reserve(&old_items, r - i) < 0) {
+            replaced_items_release(&old_items);
+            return NULL;
+        }
+#endif
+
         /* Increment the current index which we know is not at its
            maximum.  Then move back to the right setting each index
            to its lowest possible value (one higher than the index
@@ -2579,14 +2695,17 @@ combinations_next_impl(combinationsobject *self)
             Py_INCREF(elem);
             oldelem = PyTuple_GET_ITEM(result, i);
             PyTuple_SET_ITEM(result, i, elem);
-            Py_DECREF(oldelem);
+            REPLACED_ITEMS_ADD(old_items, oldelem);
         }
     }
 
-    return Py_NewRef(result);
+    Py_INCREF(result);
+    REPLACED_ITEMS_RELEASE(old_items);
+    return result;
 
 empty:
     co->stopped = 1;
+    REPLACED_ITEMS_RELEASE(old_items);
     return NULL;
 }
 
@@ -2769,6 +2888,7 @@ cwr_next_impl(cwrobject *self)
 
     if (co->stopped)
         return NULL;
+    REPLACED_ITEMS_DECLARE(old_items);
 
     if (result == NULL) {
         /* On the first pass, initialize result tuple with pool[0] */
@@ -2792,7 +2912,7 @@ cwr_next_impl(cwrobject *self)
             if (result == NULL)
                 goto empty;
             co->result = result;
-            Py_DECREF(old_result);
+            REPLACED_ITEMS_ADD(old_items, old_result);
         }
         // bpo-42536: The GC may have untracked this result tuple. Since we're
         // recycling it, make sure it's tracked again:
@@ -2813,6 +2933,14 @@ cwr_next_impl(cwrobject *self)
         if (i < 0)
             goto empty;
 
+#ifdef Py_GIL_DISABLED
+        /* Make room for the items replaced below. */
+        if (replaced_items_reserve(&old_items, r - i) < 0) {
+            replaced_items_release(&old_items);
+            return NULL;
+        }
+#endif
+
         /* Increment the current index which we know is not at its
            maximum.  Then set all to the right to the same value. */
         index = indices[i] + 1;
@@ -2823,14 +2951,17 @@ cwr_next_impl(cwrobject *self)
             Py_INCREF(elem);
             oldelem = PyTuple_GET_ITEM(result, i);
             PyTuple_SET_ITEM(result, i, elem);
-            Py_DECREF(oldelem);
+            REPLACED_ITEMS_ADD(old_items, oldelem);
         }
     }
 
-    return Py_NewRef(result);
+    Py_INCREF(result);
+    REPLACED_ITEMS_RELEASE(old_items);
+    return result;
 
 empty:
     co->stopped = 1;
+    REPLACED_ITEMS_RELEASE(old_items);
     return NULL;
 }
 
@@ -3037,6 +3168,7 @@ permutations_next_impl(permutationsobject *self)
 
     if (po->stopped)
         return NULL;
+    REPLACED_ITEMS_DECLARE(old_items);
 
     if (result == NULL) {
         /* On the first pass, initialize result tuple using the indices */
@@ -3061,7 +3193,7 @@ permutations_next_impl(permutationsobject *self)
             if (result == NULL)
                 goto empty;
             po->result = result;
-            Py_DECREF(old_result);
+            REPLACED_ITEMS_ADD(old_items, old_result);
         }
         // bpo-42536: The GC may have untracked this result tuple. Since we're
         // recycling it, make sure it's tracked again:
@@ -3070,6 +3202,22 @@ permutations_next_impl(permutationsobject *self)
         }
         /* Now, we've got the only copy so we can update it in-place */
         assert(r == 0 || Py_REFCNT(result) == 1);
+
+#ifdef Py_GIL_DISABLED
+        if (r >= REPLACED_ITEMS_SMALL) {
+            /* Make room for the items replaced below: the cycles that are 1
+               roll over, and the first other one replaces the items from
+               its position to the end. */
+            k = r - 1;
+            while (k >= 0 && cycles[k] == 1) {
+                k--;
+            }
+            if (k >= 0 && replaced_items_reserve(&old_items, r - k) < 0) {
+                replaced_items_release(&old_items);
+                return NULL;
+            }
+        }
+#endif
 
         /* Decrement rightmost cycle, moving leftward upon zero rollover */
         for (i=r-1 ; i>=0 ; i--) {
@@ -3095,7 +3243,7 @@ permutations_next_impl(permutationsobject *self)
                     Py_INCREF(elem);
                     oldelem = PyTuple_GET_ITEM(result, k);
                     PyTuple_SET_ITEM(result, k, elem);
-                    Py_DECREF(oldelem);
+                    REPLACED_ITEMS_ADD(old_items, oldelem);
                 }
                 break;
             }
@@ -3105,10 +3253,13 @@ permutations_next_impl(permutationsobject *self)
         if (i < 0)
             goto empty;
     }
-    return Py_NewRef(result);
+    Py_INCREF(result);
+    REPLACED_ITEMS_RELEASE(old_items);
+    return result;
 
 empty:
     po->stopped = 1;
+    REPLACED_ITEMS_RELEASE(old_items);
     return NULL;
 }
 
