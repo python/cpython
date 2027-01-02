@@ -434,20 +434,28 @@ def detect_encoding(readline):
     if not first:
         return default, []
 
-    encoding = find_cookie(first)
+    # Binary readline() splits only at LF. A bare CR may put both
+    # physical lines in one read. Keep the original bytes for the caller.
+    first_line, _, rest = first.partition(b'\r')
+    encoding = find_cookie(first_line)
     if encoding:
         check(first, encoding)
         return encoding, [first]
-    if not blank_re.match(first):
+    if not blank_re.match(first_line):
         check(first, default)
         return default, [first]
+
+    if rest and not rest.startswith(b'\n'):
+        encoding = find_cookie(rest.partition(b'\r')[0]) or default
+        check(first, encoding)
+        return encoding, [first]
 
     second = read_or_stop()
     if not second:
         check(first, default)
         return default, [first]
 
-    encoding = find_cookie(second)
+    encoding = find_cookie(second.partition(b'\r')[0])
     if encoding:
         check(first + second, encoding)
         return encoding, [first, second]

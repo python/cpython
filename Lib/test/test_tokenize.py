@@ -1683,6 +1683,24 @@ class TestDetectEncoding(TestCase):
                 found, consumed_lines = tokenize.detect_encoding(rl)
                 self.assertEqual(found, "utf-8")
 
+    def test_cookie_after_carriage_return(self):
+        for prefix in (b'\r', b'# comment\r'):
+            with self.subTest(prefix=prefix):
+                header = prefix + b'# coding: big5\r\n'
+                source = BytesIO(header + b'pass\n')
+                self.assertEqual(tokenize.detect_encoding(source.readline),
+                                 ('big5', [header]))
+                self.assertEqual(source.read(), b'pass\n')
+
+    def test_cookie_after_second_physical_line(self):
+        for newline in (b'\r', b'\n', b'\r\n'):
+            with self.subTest(newline=newline):
+                data = b'# first' + newline + b'# second\r# coding: big5\n'
+                source = BytesIO(data)
+                encoding, lines = tokenize.detect_encoding(source.readline)
+                self.assertEqual(encoding, 'utf-8')
+                self.assertEqual(b''.join(lines), data)
+
     def test_short_files(self):
         readline = self.get_readline((b'print(something)\n',))
         encoding, consumed_lines = tokenize.detect_encoding(readline)
