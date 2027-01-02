@@ -1,0 +1,2 @@
+Refresh the File => Recent Files menu each time it is opened, so that files
+added to the list by another IDLE process are shown. Fix by Shixian Li.
