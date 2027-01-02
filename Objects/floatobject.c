@@ -931,10 +931,13 @@ double_round(double x, int ndigits) {
 #ifndef UNRELIABLE_FMA
     if (0 <= ndigits && ndigits <= 22) {
         /* Powers of ten up to 10**22 are exact. */
-        double scale = 1.0;
-        for (int i = 0; i < ndigits; i++) {
-            scale *= 10.0;
-        }
+        static const double powers_of_ten[] = {
+            1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9,
+            1e10, 1e11, 1e12, 1e13, 1e14, 1e15, 1e16, 1e17, 1e18, 1e19,
+            1e20, 1e21, 1e22
+        };
+
+        double scale = powers_of_ten[ndigits];
 
         _Py_SET_53BIT_PRECISION_START;
         double scaled = fabs(x) * scale;
