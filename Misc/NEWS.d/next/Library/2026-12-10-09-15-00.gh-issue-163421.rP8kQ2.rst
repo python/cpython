@@ -1,0 +1,2 @@
+Improve performance of :func:`os.path.realpath` on Windows by avoiding a
+redundant path resolution call.
