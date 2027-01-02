@@ -3,8 +3,11 @@ import select
 import subprocess
 import sys
 import textwrap
+import threading
 import unittest
 from test import support
+from test.support import threading_helper
+from test.support.isolation import runInSubprocess
 
 support.requires_working_socket(module=True)
 
@@ -90,6 +93,59 @@ class SelectTestCase(unittest.TestCase):
                 return sys.__stdout__.fileno()
         a[:] = [F()] * 10
         self.assertEqual(select.select([], a, []), ([], a[:5], []))
+
+    @unittest.skipIf(
+        support.is_emscripten, "Emscripten cannot select a fd multiple times."
+    )
+    def test_select_mutated_extended(self):
+        a = []
+        class F:
+            def fileno(self):
+                if len(a) < 100:
+                    a.append(F())
+                return sys.__stdout__.fileno()
+        a[:] = [F()]
+        self.assertEqual(select.select([], a, []), ([], a, []))
+
+    @runInSubprocess()
+    def test_select_recursive_fileno(self):
+        # gh-88881: Deep recursion through fileno() must raise
+        # RecursionError, not crash.
+        def test():
+            a = []
+            def f():
+                class F:
+                    def fileno(self):
+                        f()
+                        return 1
+                a[:] = [F()]
+                select.select([], a, [])
+            try:
+                f()
+            except RecursionError:
+                return True
+            return False
+
+        self.assertTrue(test())
+        if not threading_helper.can_start_thread:
+            return
+        # Test also in threads with different stack sizes.  Whether the
+        # stack overflows depends on where the C stack limit falls,
+        # so try several sizes.
+        for size in (384, 512, 640, 768, 1024, 1536, 2048, 4096):
+            with self.subTest(stack_size=f'{size}K'):
+                try:
+                    threading.stack_size(size * 1024)
+                except (ValueError, RuntimeError):
+                    continue
+                results = []
+                try:
+                    t = threading.Thread(target=lambda: results.append(test()))
+                    t.start()
+                    t.join()
+                finally:
+                    threading.stack_size(0)
+                self.assertEqual(results, [True])
 
     def test_disallow_instantiation(self):
         support.check_disallow_instantiation(self, type(select.poll()))
