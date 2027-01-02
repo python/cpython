@@ -353,6 +353,8 @@ class _ReadlineWrapper:
     f_out: int = -1
     reader: ReadlineAlikeReader | None = field(default=None, repr=False)
     saved_history_length: int = -1
+    # Number of entries already in the history file, for append_history_file()
+    history_entries_in_file: int = 0
     startup_hook: Callback | None = None
     config: ReadlineConfig = field(default_factory=ReadlineConfig, repr=False)
 
@@ -463,7 +465,7 @@ class _ReadlineWrapper:
                         del buffer[:]
                     if line:
                         history.append(line)
-        self.set_history_length(self.get_current_history_length())
+        self.history_entries_in_file = self.get_current_history_length()
 
     def write_history_file(self, filename: str = gethistoryfile()) -> None:
         maxlength = self.saved_history_length
@@ -477,7 +479,7 @@ class _ReadlineWrapper:
 
     def append_history_file(self, filename: str = gethistoryfile()) -> None:
         reader = self.get_reader()
-        saved_length = self.get_history_length()
+        saved_length = self.history_entries_in_file
         length = self.get_current_history_length() - saved_length
         history = reader.get_trimmed_history(length)
         f = open(os.path.expanduser(filename), "a",
@@ -486,7 +488,7 @@ class _ReadlineWrapper:
             for entry in history:
                 entry = entry.replace("\n", "\r\n")  # multiline history support
                 f.write(entry + "\n")
-        self.set_history_length(saved_length + length)
+        self.history_entries_in_file = saved_length + length
 
     def clear_history(self) -> None:
         del self.get_reader().history[:]
