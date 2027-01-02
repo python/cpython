@@ -3,9 +3,13 @@
 #endif
 
 #include "Python.h"
+#include "pycore_obmalloc.h"      // _PyMem_ReleaseArenaRegions()
 #include <errno.h>                // errno
 #include <string.h>
 #include <sys/resource.h>         // getrusage()
+#ifdef __linux__
+#  include <sys/syscall.h>        // SYS_tgkill
+#endif
 #include <unistd.h>               // getpagesize()
 
 /* On some systems, these aren't in any header file.
@@ -23,6 +27,24 @@ module resource
 /*[clinic end generated code: output=da39a3ee5e6b4b0d input=e89d38ed52609d7c]*/
 
 #include "clinic/resource.c.h"
+
+static void
+prepare_limit(int resource, const struct rlimit *rl)
+{
+#if defined(USE_ARENA_REGION) && defined(RLIMIT_AS)
+    bool limits_addresses = resource == RLIMIT_AS;
+#ifdef __APPLE__
+    // macOS counts reserved addresses as data too
+    limits_addresses |= resource == RLIMIT_DATA;
+#endif
+    // Setting only the hard limit can lower the soft limit too
+    if (limits_addresses
+        && (rl->rlim_cur != RLIM_INFINITY || rl->rlim_max != RLIM_INFINITY))
+    {
+        _PyMem_ReleaseArenaRegions();
+    }
+#endif
+}
 
 PyDoc_STRVAR(struct_rusage__doc__,
 "struct_rusage: Result from getrusage.\n\n"
@@ -272,6 +294,7 @@ resource_setrlimit_impl(PyObject *module, int resource, PyObject *limits)
         return NULL;
     }
 
+    prepare_limit(resource, &rl);
     if (setrlimit(resource, &rl) == -1) {
         if (errno == EINVAL)
             PyErr_SetString(PyExc_ValueError,
@@ -319,6 +342,16 @@ resource_prlimit_impl(PyObject *module, pid_t pid, int resource,
     if (limits != Py_None) {
         if (py2rlimit(limits, &new_limit) < 0) {
             return NULL;
+        }
+        // Only if it's this process. Linux also accepts the ID of any of its
+        // threads: signal 0 checks that there is such a thread.
+        if (pid == 0 || pid == getpid()
+#ifdef __linux__
+            || syscall(SYS_tgkill, getpid(), pid, 0) == 0
+#endif
+           )
+        {
+            prepare_limit(resource, &new_limit);
         }
         retval = prlimit(pid, resource, &new_limit, &old_limit);
     }

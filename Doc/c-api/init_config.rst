@@ -450,6 +450,10 @@ Configuration Options
      - :c:member:`pycache_prefix <PyConfig.pycache_prefix>`
      - ``str | None``
      - Public
+   * - ``"pymalloc_reserve"``
+     - :c:member:`pymalloc_reserve <PyConfig.pymalloc_reserve>`
+     - ``bool``
+     - Read-only
    * - ``"quiet"``
      - :c:member:`quiet <PyConfig.quiet>`
      - ``bool``
@@ -1812,6 +1816,18 @@ PyConfig
       If ``NULL``, :data:`sys.pycache_prefix` is set to ``None``.
 
       Default: ``NULL``.
+
+   .. c:member:: int pymalloc_reserve
+
+      If zero, the :ref:`pymalloc memory allocator <pymalloc>` does not reserve
+      address space for its arenas.
+
+      Set to ``0`` by the :envvar:`PYTHON_PYMALLOC_RESERVE=0
+      <PYTHON_PYMALLOC_RESERVE>` environment variable.
+
+      Default: ``1``.
+
+      .. versionadded:: next
 
    .. c:member:: int quiet
 

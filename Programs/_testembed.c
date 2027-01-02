@@ -684,6 +684,9 @@ static int test_init_from_config(void)
     config.malloc_stats = 1;
     config.pymalloc_hugepages = 1;
 
+    putenv("PYTHON_PYMALLOC_RESERVE=1");
+    config.pymalloc_reserve = 0;
+
     putenv("PYTHONPYCACHEPREFIX=env_pycache_prefix");
     config_set_string(&config, &config.pycache_prefix, L"conf_pycache_prefix");
 
@@ -829,6 +832,7 @@ static void set_most_env_vars(void)
     putenv("PYTHONNODEBUGRANGES=1");
     putenv("PYTHONMALLOCSTATS=1");
     putenv("PYTHON_PYMALLOC_HUGEPAGES=1");
+    putenv("PYTHON_PYMALLOC_RESERVE=0");
     putenv("PYTHONUTF8=1");
     putenv("PYTHONVERBOSE=1");
     putenv("PYTHONINSPECT=1");

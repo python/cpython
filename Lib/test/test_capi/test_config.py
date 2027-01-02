@@ -66,6 +66,7 @@ class CAPITests(unittest.TestCase):
             ("lazy_imports", int, None),
             ("malloc_stats", bool, None),
             ("pymalloc_hugepages", bool, None),
+            ("pymalloc_reserve", bool, None),
             ("module_search_paths", list[str], "path"),
             ("optimization_level", int, None),
             ("orig_argv", list[str], "orig_argv"),

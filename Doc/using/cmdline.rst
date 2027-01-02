@@ -1164,6 +1164,29 @@ conflict.
    .. versionadded:: 3.15
 
 
+.. envvar:: PYTHON_PYMALLOC_RESERVE
+
+   If set to ``0``, :ref:`pymalloc <pymalloc>` does not reserve address space
+   for its arenas.
+
+   By default, Python reserves 1 GiB of addresses at startup on most 64-bit
+   platforms, and more when these are used up.  Each subinterpreter with its own
+   memory allocator does the same.  This makes freeing memory faster.
+   Reserved addresses do not use memory until an arena needs them, but they
+   count as virtual memory of the process.  Set this variable to ``0`` if this
+   is a problem, for example if:
+
+   * a tool stops or restarts processes that have too much virtual memory;
+   * the program locks all its memory with ``mlockall()``;
+   * a memory profiler tracks ``mmap()`` calls: it can report freed memory as
+     a leak.
+
+   It is not needed if the address space is limited with
+   :data:`resource.RLIMIT_AS`: Python does not reserve addresses in this case.
+
+   .. versionadded:: next
+
+
 .. envvar:: PYTHONLEGACYWINDOWSFSENCODING
 
    If set to a non-empty string, the default :term:`filesystem encoding and

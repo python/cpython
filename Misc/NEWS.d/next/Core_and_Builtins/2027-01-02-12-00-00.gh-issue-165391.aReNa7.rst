@@ -1,0 +1,4 @@
+Speed up freeing and resizing small objects: on most 64-bit platforms,
+:ref:`pymalloc <pymalloc>` now reserves address space for its arenas. Add the
+:envvar:`PYTHON_PYMALLOC_RESERVE` environment variable and the
+:c:member:`PyConfig.pymalloc_reserve` member to disable the reservation.

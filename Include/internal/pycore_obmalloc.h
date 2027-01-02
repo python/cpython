@@ -1,5 +1,7 @@
 #ifndef Py_INTERNAL_OBMALLOC_H
 #define Py_INTERNAL_OBMALLOC_H
+
+#include <stdbool.h>
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -661,7 +663,94 @@ typedef struct arena_map_top {
 } arena_map_top_t;
 #endif
 
+/* A region is an aligned address range that is reserved for arenas.  A flat
+ * table tells whether pymalloc owns an address in it.  The radix tree is only
+ * asked about arenas outside of regions and about released regions.
+ */
+#ifdef __APPLE__
+#  include <TargetConditionals.h>
+#endif
+#if defined(WITH_PYMALLOC) && WITH_PYMALLOC_RADIX_TREE && SIZEOF_VOID_P > 4 \
+    && (defined(__x86_64__) || defined(_M_X64) \
+        || defined(__aarch64__) || defined(_M_ARM64)) \
+    && (defined(MS_WINDOWS) \
+        || (defined(HAVE_MMAP) \
+            && (defined(__linux__)      /* also Android */ \
+                || (defined(__APPLE__) && !TARGET_OS_IPHONE))))
+#  define USE_ARENA_REGION
+#  ifndef ARENA_REGION_BITS
+#    ifdef __ANDROID__
+/* Apps have less address space, and Python shares it with the app */
+#      define ARENA_REGION_BITS 28                      /* 256 MiB */
+#    else
+#      define ARENA_REGION_BITS 30                      /* 1 GiB */
+#    endif
+#  endif
+#  define ARENA_REGION_SIZE ((uintptr_t)1 << ARENA_REGION_BITS)
+#  define ARENA_REGION_SLOTS ((size_t)1 << (ARENA_REGION_BITS - ARENA_BITS))
+#  define ARENA_REGION_ADDRESS_BITS 48
+#  define ARENA_REGION_MAP_LENGTH \
+    ((size_t)1 << (ARENA_REGION_ADDRESS_BITS - ARENA_REGION_BITS))
+/* The mask keeps the index in bounds for tagged pointers.  It also drops the
+ * upper bits, so memory of another allocator above 2**48 can be mistaken for
+ * an arena.  By default, no supported system returns such addresses.
+ */
+#  define ARENA_REGION_MAP_INDEX(p) \
+    ((AS_UINT(p) >> ARENA_REGION_BITS) & (ARENA_REGION_MAP_LENGTH - 1))
+
+#  define ARENA_REGION_NONE 0
+#  define ARENA_REGION_ACTIVE 1
+#  define ARENA_REGION_RELEASED 2       /* ask the radix tree */
+#endif
+
+#ifdef USE_ARENA_REGION
+#ifndef MS_WINDOWS
+// Export for the 'resource' shared extension
+PyAPI_FUNC(void) _PyMem_ReleaseArenaRegions(void);
+#endif
+extern void _PyMem_ArenaRegionsAfterFork(void);
+extern void _PyMem_FiniArenaRegions(PyInterpreterState *interp);
+
+struct _obmalloc_region {
+    struct _obmalloc_region *next;
+    uintptr_t base;
+#ifdef MS_WINDOWS
+    void *reservation;          // can start before the base
+#endif
+    size_t first_slot;
+    // Slots with an arena. Changed only with the mutex.
+    size_t nused;
+    uint64_t used[(ARENA_REGION_SLOTS + 63) / 64];
+    // Slots whose arena was freed while another thread had the mutex
+    uint64_t pending[(ARENA_REGION_SLOTS + 63) / 64];
+};
+
+struct _obmalloc_regions {
+    // For multiple interpreters, each with its own GIL
+    PyMutex mutex;
+    bool linked;                // whether the state is in the list of states
+    bool failed;                // don't try to reserve another region
+    struct _obmalloc_state *next;
+    struct _obmalloc_region *head;
+};
+
+struct _obmalloc_region_states {
+    PyMutex mutex;
+    int released;               // don't reserve any more
+    Py_ssize_t nregions;
+    struct _obmalloc_state *head;
+};
+#endif
+
 struct _obmalloc_usage {
+#ifdef USE_ARENA_REGION
+    /* number of arenas outside of regions */
+    size_t other_arenas;
+    /* Like for the root of the radix tree below, only the used pages need
+     * memory.
+     */
+    uint8_t region_map[ARENA_REGION_MAP_LENGTH];
+#endif
     /* The root of radix tree.  Note that by initializing like this, the memory
      * should be in the BSS.  The OS will only memory map pages as the MAP_MID
      * nodes get used (OS pages are demand loaded as needed).
@@ -682,6 +771,9 @@ struct _obmalloc_usage {
 struct _obmalloc_global_state {
     int dump_debug_stats;
     Py_ssize_t interpreter_leaks;
+#ifdef USE_ARENA_REGION
+    struct _obmalloc_region_states region_states;
+#endif
 };
 
 struct _obmalloc_state {
@@ -689,6 +781,9 @@ struct _obmalloc_state {
     struct _obmalloc_mgmt mgmt;
 #if WITH_PYMALLOC_RADIX_TREE
     struct _obmalloc_usage usage;
+#ifdef USE_ARENA_REGION
+    struct _obmalloc_regions regions;
+#endif
 #endif
 };
 

@@ -416,7 +416,15 @@ _PyRuntimeState_Init(_PyRuntimeState *runtime)
     if (runtime->_initialized) {
         // Py_Initialize() must be running again.
         // Reset to _PyRuntimeState_INIT.
+#ifdef USE_ARENA_REGION
+        // Arena regions must be kept if Py_Initialize() is called twice
+        struct _obmalloc_region_states region_states =
+            runtime->obmalloc.region_states;
+#endif
         memcpy(runtime, &initial, sizeof(*runtime));
+#ifdef USE_ARENA_REGION
+        runtime->obmalloc.region_states = region_states;
+#endif
         // Preserve the cookie from the original runtime.
         memcpy(runtime->debug_offsets.cookie, _Py_Debug_Cookie, 8);
         assert(!runtime->_initialized);
@@ -474,6 +482,9 @@ _PyRuntimeState_ReInitThreads(_PyRuntimeState *runtime)
     for (size_t i = 0; i < Py_ARRAY_LENGTH(locks); i++) {
         _PyMutex_at_fork_reinit(locks[i]);
     }
+#ifdef USE_ARENA_REGION
+    _PyMem_ArenaRegionsAfterFork();
+#endif
 #ifdef Py_GIL_DISABLED
     for (PyInterpreterState *interp = runtime->interpreters.head;
          interp != NULL; interp = interp->next)
@@ -577,6 +588,9 @@ free_interpreter(PyInterpreterState *interp)
     if (interp != &_PyRuntime._main_interpreter) {
         if (_PyMem_obmalloc_state_on_heap(interp)) {
             // interpreter has its own obmalloc state, free it
+#ifdef USE_ARENA_REGION
+            _PyMem_FiniArenaRegions(interp);
+#endif
             PyMem_RawFree(interp->obmalloc);
             interp->obmalloc = NULL;
         }

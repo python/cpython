@@ -642,6 +642,50 @@ class EmbeddingTests(EmbeddingTestsMixin, unittest.TestCase):
         out, err = self.run_embedded_interpreter("test_repeated_init_exec", code)
         self.assertEqual(out, '1\n2\n3\n' * INIT_LOOPS)
 
+    @unittest.skipUnless(sys.platform == 'linux', 'Linux only')
+    @unittest.skipUnless(sys.maxsize > 2**32, 'requires a 64-bit build')
+    @unittest.skipIf(support.check_sanitizer(address=True, memory=True,
+                                             thread=True),
+                     'sanitizers reserve a lot of address space')
+    def test_repeated_init_address_space_limit(self):
+        # Not a decorator: it would skip the whole file without _testcapi
+        if not support.with_pymalloc():
+            self.skipTest('need pymalloc')
+        # The addresses that pymalloc reserved before Py_Finalize() must not
+        # count against a limit that is set after the next Py_Initialize()
+        code = textwrap.dedent("""
+            import mmap, resource
+            hard = resource.getrlimit(resource.RLIMIT_AS)[1]
+            resource.setrlimit(resource.RLIMIT_AS, (512 << 20, hard))
+            mmap.mmap(-1, 100 << 20).close()
+        """)
+        self.run_embedded_interpreter("test_repeated_init_exec", "pass", code)
+
+    @unittest.skipUnless(sys.platform == 'linux', 'needs /proc/self/statm')
+    @unittest.skipUnless(sys.maxsize > 2**32, 'requires a 64-bit build')
+    @unittest.skipIf(support.check_sanitizer(address=True, memory=True,
+                                             thread=True),
+                     'sanitizers reserve a lot of address space')
+    def test_repeated_init_pymalloc_reserve(self):
+        # Not a decorator: it would skip the whole file without _testcapi
+        if not support.with_pymalloc():
+            self.skipTest('need pymalloc')
+        code = textwrap.dedent("""
+            import mmap, os
+            blocks = [bytes(400) for i in range(10_000)]
+            with open('/proc/self/statm') as f:
+                print(int(f.read().split()[0]) * mmap.PAGESIZE)
+            # For the next Py_Initialize()
+            os.environ['PYTHON_PYMALLOC_RESERVE'] = '{}'
+        """)
+        out, err = self.run_embedded_interpreter(
+            "test_repeated_init_exec",
+            code.format(0), code.format(1), code.format(0), code.format(1))
+        reserved = [int(size) >= 1 << 30 for size in out.split()]
+        # Python doesn't reserve addresses on all platforms
+        supported = reserved[0]
+        self.assertEqual(reserved, [supported, False, supported, False])
+
     @staticmethod
     def _nogil_filtered_err(err: str, mod_name: str) -> str:
         if not support.Py_GIL_DISABLED:
@@ -784,6 +828,7 @@ class InitConfigTests(EmbeddingTestsMixin, unittest.TestCase):
         'dump_refs_file': None,
         'malloc_stats': False,
         'pymalloc_hugepages': False,
+        'pymalloc_reserve': True,
 
         'filesystem_encoding': GET_DEFAULT_CONFIG,
         'filesystem_errors': GET_DEFAULT_CONFIG,
@@ -1142,6 +1187,7 @@ class InitConfigTests(EmbeddingTestsMixin, unittest.TestCase):
             'show_ref_count': True,
             'malloc_stats': True,
             'pymalloc_hugepages': True,
+            'pymalloc_reserve': False,
 
             'stdio_encoding': 'iso8859-1',
             'stdio_errors': 'replace',
@@ -1208,6 +1254,7 @@ class InitConfigTests(EmbeddingTestsMixin, unittest.TestCase):
             'code_debug_ranges': False,
             'malloc_stats': True,
             'pymalloc_hugepages': True,
+            'pymalloc_reserve': False,
             'inspect': True,
             'optimization_level': 2,
             'pythonpath_env': '/my/path',
@@ -1245,6 +1292,7 @@ class InitConfigTests(EmbeddingTestsMixin, unittest.TestCase):
             'code_debug_ranges': False,
             'malloc_stats': True,
             'pymalloc_hugepages': True,
+            'pymalloc_reserve': False,
             'inspect': True,
             'optimization_level': 2,
             'pythonpath_env': '/my/path',

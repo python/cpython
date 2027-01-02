@@ -32,6 +32,7 @@ struct _pymem_allocators {
     } debug;
     int is_debug_enabled;
     int use_hugepages;
+    int use_arena_regions;
     PyObjectArenaAllocator obj_arena;
 };
 

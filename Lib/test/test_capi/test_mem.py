@@ -1,5 +1,6 @@
 import os
 import re
+import sys
 import textwrap
 import unittest
 
@@ -181,6 +182,97 @@ class PyMemMimallocDebugTests(PyMemDebugTests):
 class PyMemDefaultTests(PyMemDebugTests):
     # test default allocator of Python compiled in debug mode
     PYTHONMALLOC = ''
+
+
+@requires_subprocess()
+@unittest.skipUnless(support.with_pymalloc(), 'need pymalloc')
+class PyMallocArenaTests(unittest.TestCase):
+    def test_free_locked_arena(self):
+        ctypes = import_helper.import_module('ctypes')
+        try:
+            ctypes.CDLL(None).mlock
+        except (AttributeError, OSError, TypeError):
+            self.skipTest('need mlock()')
+        code = textwrap.dedent('''
+            import ctypes, mmap
+            mlock = ctypes.CDLL(None).mlock
+            mlock.argtypes = (ctypes.c_void_p, ctypes.c_size_t)
+            def locked_size():
+                try:
+                    with open('/proc/self/status') as f:
+                        for line in f:
+                            if line.startswith('VmLck:'):
+                                return int(line.split()[1])
+                except OSError:
+                    pass
+                return 0
+            blocks = [bytes(400) for i in range(50_000)]
+            # Lock pages in all arenas: any of them may stay in use
+            locked = 0
+            for block in blocks[::1000]:
+                page = id(block) & -mmap.PAGESIZE
+                locked += mlock(page, mmap.PAGESIZE) == 0
+            before = locked_size()
+            del block, blocks
+            print(locked, before, locked_size())
+        ''')
+        rc, out, err = assert_python_ok('-c', code, PYTHONMALLOC='pymalloc')
+        locked, before, after = map(int, out.split())
+        if locked < 10:
+            # A few pages can all be in arenas that stay in use
+            self.skipTest('cannot lock enough memory')
+        if before != 0:
+            # Python doesn't report a failure, but the pages stay locked
+            self.assertLess(after, before / 2)
+
+    @unittest.skipUnless(sys.platform == 'linux', 'needs /proc/self/statm')
+    @unittest.skipIf(support.check_sanitizer(address=True, memory=True, thread=True),
+                     'sanitizers reserve a lot of address space')
+    def test_reserve(self):
+        import_helper.import_module('_interpreters')
+        code = textwrap.dedent('''
+            import mmap
+            from concurrent import interpreters
+            fill = 'blocks = [bytes(400) for i in range(10_000)]'
+            exec(fill)
+            interp = interpreters.create()
+            interp.exec(fill)
+            with open('/proc/self/statm') as f:
+                print(int(f.read().split()[0]) * mmap.PAGESIZE)
+        ''')
+        # At most 1 GiB for each of the two interpreters
+        for reserve, limit in ('0', 1 << 30), ('1', 3 << 30):
+            with self.subTest(reserve=reserve):
+                rc, out, err = assert_python_ok(
+                    '-c', code, PYTHONMALLOC='pymalloc',
+                    PYTHON_PYMALLOC_RESERVE=reserve)
+                self.assertLess(int(out), limit)
+
+    @support.requires_fork()
+    def test_arenas_in_atfork_handlers(self):
+        # C handlers can run Python code before PyOS_AfterFork_Child()
+        ctypes = import_helper.import_module('ctypes')
+        try:
+            getattr(ctypes.CDLL(None), '__register_atfork')
+        except (AttributeError, OSError, TypeError):
+            self.skipTest('need __register_atfork()')
+        code = textwrap.dedent('''
+            import ctypes, os
+            from test.support import wait_process
+            def handler():
+                blocks = [bytes(400) for i in range(20_000)]
+                calls.append(len(blocks))
+            calls = []
+            handler = ctypes.CFUNCTYPE(None)(handler)
+            register = getattr(ctypes.CDLL(None), '__register_atfork')
+            assert register(handler, handler, handler, None) == 0
+            pid = os.fork()
+            if pid == 0:
+                os._exit(len(calls))
+            wait_process(pid, exitcode=2)
+            assert len(calls) == 2
+        ''')
+        assert_python_ok('-c', code, PYTHONMALLOC='pymalloc')
 
 
 @requires_subprocess()

@@ -155,6 +155,7 @@ typedef struct PyConfig {
     wchar_t *dump_refs_file;
     int malloc_stats;
     int pymalloc_hugepages;
+    int pymalloc_reserve;
     wchar_t *filesystem_encoding;
     wchar_t *filesystem_errors;
     wchar_t *pycache_prefix;

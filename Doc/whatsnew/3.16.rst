@@ -1237,6 +1237,14 @@ Optimizations
   about 30% faster.
   (Contributed by Shamil Abdulaev in :gh:`158304`.)
 
+* Freeing and resizing small objects is faster.  On most 64-bit platforms,
+  :ref:`pymalloc <pymalloc>` now reserves 1 GiB or more of address space for
+  its arenas.  This increases the virtual memory size of the process, but
+  not the amount of memory it uses.
+  Set the new :envvar:`PYTHON_PYMALLOC_RESERVE` environment variable to ``0``
+  to disable the reservation.
+  (Contributed by Andrew Svetlov in :gh:`165391`.)
+
 * The import time for several standard library modules has been improved,
   including
   :mod:`argparse`,
@@ -1820,6 +1828,10 @@ New features
   :c:func:`PyUnstable_Code_GetLocalPlusNames` to get the matching variable
   names.
   (Contributed by Guilherme Leobas in :gh:`156133`.)
+
+* Add :c:member:`PyConfig.pymalloc_reserve` to control whether
+  :ref:`pymalloc <pymalloc>` reserves address space for its arenas.
+  (Contributed by Andrew Svetlov in :gh:`165391`.)
 
 Porting to Python 3.16
 ----------------------

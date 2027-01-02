@@ -653,6 +653,8 @@ This variable is ignored if the
 environment variable is used to force the
 .BR malloc (3)
 allocator of the C library, or if Python is configured without pymalloc support.
+.IP PYTHON_PYMALLOC_RESERVE
+If set to 0, pymalloc does not reserve address space for its arenas.
 .IP PYTHONNOUSERSITE
 If this is set to a non-empty string it is equivalent to specifying the
 \fB\-s\fP option (Don't add the user site directory to sys.path).
