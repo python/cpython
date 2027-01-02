@@ -33,14 +33,19 @@ class Idb(bdb.Bdb):
 
     def __init__(self, gui):
         self.gui = gui  # An instance of Debugger or proxy thereof.
+        self.skip_idle = True
         super().__init__()
+
+    def set_skip_idle(self, skip):
+        "Set whether to skip IDLE's own code."
+        self.skip_idle = skip
 
     def user_line(self, frame):
         """Handle a user stopping or breaking at a line.
 
         Convert frame to a string and send it to gui.
         """
-        if _in_rpc_code(frame):
+        if self.skip_idle and _in_idle_code(frame):
             self.set_step()
             return
         message = _frame2message(frame)
@@ -51,26 +56,28 @@ class Idb(bdb.Bdb):
 
     def user_exception(self, frame, exc_info):
         """Handle an the occurrence of an exception."""
-        if _in_rpc_code(frame):
+        if self.skip_idle and _in_idle_code(frame):
             self.set_step()
             return
         message = _frame2message(frame)
         self.gui.interaction(message, frame, exc_info)
 
-def _in_rpc_code(frame):
-    "Determine if debugger is within RPC code."
-    if frame.f_code.co_filename.count('rpc.py'):
-        return True  # Skip this frame.
-    else:
-        prev_frame = frame.f_back
-        if prev_frame is None:
+# Frames called from these modules belong to the debugged program.
+# The debugger does not stop in the code of other IDLE modules, for example
+# the ones which execute the user code or implement standard streams.
+_debugger_modules = {'idlelib.debugger', 'idlelib.debugger_r'}
+
+def _in_idle_code(frame):
+    "Determine if debugger is within IDLE internal code."
+    while True:
+        name = frame.f_globals.get('__name__', '')
+        if name in _debugger_modules:
             return False
-        prev_name = prev_frame.f_code.co_filename
-        if 'idlelib' in prev_name and 'debugger' in prev_name:
-            # catch both idlelib/debugger.py and idlelib/debugger_r.py
-            # on both Posix and Windows
+        if name.startswith('idlelib.'):
+            return True  # Skip this frame.
+        frame = frame.f_back
+        if frame is None:
             return False
-        return _in_rpc_code(prev_frame)
 
 def _frame2message(frame):
     """Return a message string for frame."""
@@ -94,6 +101,7 @@ class Debugger:
     vsource = None
     vlocals = None
     vglobals = None
+    vidle = None
     stackviewer = None
     localsviewer = None
     globalsviewer = None
@@ -230,6 +238,12 @@ class Debugger:
         self.bglobals = Checkbutton(cframe,
             text="Globals", command=self.show_globals, variable=self.vglobals)
         self.bglobals.grid(row=1, column=1)
+        if not self.vidle:
+            self.__class__.vidle = BooleanVar(top)
+        self.bidle = Checkbutton(cframe,
+            text="IDLE", command=self.set_skip_idle, variable=self.vidle)
+        self.bidle.grid(row=0, column=2)
+        self.set_skip_idle()
 
         self.status = Label(top, anchor="w")
         self.status.pack(anchor="w")
@@ -382,6 +396,10 @@ class Debugger:
                 gv.close()
                 self.fglobals['height'] = 1
         self.show_variables()
+
+    def set_skip_idle(self):
+        "Step into IDLE's own code only if the IDLE box is checked."
+        self.idb.set_skip_idle(not self.vidle.get())
 
     def show_variables(self, force=0):
         lv = self.localsviewer
