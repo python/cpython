@@ -174,6 +174,10 @@ See :ref:`__slots__ documentation <slots>` for details.
    .. versionchanged:: 3.16
       Raise :exc:`!TypeError` if *callback* is not callable or ``None``.
 
+   .. versionchanged:: 3.16
+      In-place operators return the proxy if the operation returns the
+      referent.
+
 
 .. function:: getweakrefcount(object)
 

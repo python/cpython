@@ -1,0 +1,1 @@
+In-place operators on a :func:`weakref.proxy` now return the proxy instead of the referent if the operation returns the referent.

@@ -631,6 +631,55 @@ proxy_unwrap(PyObject *obj)
         return res; \
     }
 
+/* In-place operators return the proxy itself if the operation
+ * returned the referent, so that "p += x" keeps "p" a proxy.
+ */
+#define WRAP_INPLACE(method, generic) \
+    static PyObject * \
+    method(PyObject *x, PyObject *y) { \
+        PyObject *proxy = x; \
+        UNWRAP(x); \
+        y = proxy_unwrap(y); \
+        if (y == NULL) { \
+            Py_DECREF(x); \
+            return NULL; \
+        } \
+        PyObject* res = generic(x, y); \
+        if (res == x && PyWeakref_CheckProxy(proxy)) { \
+            Py_SETREF(res, Py_NewRef(proxy)); \
+        } \
+        Py_DECREF(x); \
+        Py_DECREF(y); \
+        return res; \
+    }
+
+/* The same as WRAP_INPLACE, but nb_inplace_power is a ternary slot. */
+static PyObject *
+proxy_ipow(PyObject *proxy, PyObject *v, PyObject *w)
+{
+    PyObject *obj = proxy;
+    UNWRAP(obj);
+    v = proxy_unwrap(v);
+    if (v == NULL) {
+        Py_DECREF(obj);
+        return NULL;
+    }
+    w = proxy_unwrap(w);
+    if (w == NULL) {
+        Py_DECREF(obj);
+        Py_DECREF(v);
+        return NULL;
+    }
+    PyObject *res = PyNumber_InPlacePower(obj, v, w);
+    if (res == obj && PyWeakref_CheckProxy(proxy)) {
+        Py_SETREF(res, Py_NewRef(proxy));
+    }
+    Py_DECREF(obj);
+    Py_DECREF(v);
+    Py_DECREF(w);
+    return res;
+}
+
 #define WRAP_METHOD(method, SPECIAL) \
     static PyObject * \
     method(PyObject *proxy, PyObject *Py_UNUSED(ignored)) { \
@@ -714,21 +763,20 @@ WRAP_BINARY(proxy_xor, PyNumber_Xor)
 WRAP_BINARY(proxy_or, PyNumber_Or)
 WRAP_UNARY(proxy_int, PyNumber_Long)
 WRAP_UNARY(proxy_float, PyNumber_Float)
-WRAP_BINARY(proxy_iadd, PyNumber_InPlaceAdd)
-WRAP_BINARY(proxy_isub, PyNumber_InPlaceSubtract)
-WRAP_BINARY(proxy_imul, PyNumber_InPlaceMultiply)
-WRAP_BINARY(proxy_ifloor_div, PyNumber_InPlaceFloorDivide)
-WRAP_BINARY(proxy_itrue_div, PyNumber_InPlaceTrueDivide)
-WRAP_BINARY(proxy_imod, PyNumber_InPlaceRemainder)
-WRAP_TERNARY(proxy_ipow, PyNumber_InPlacePower)
-WRAP_BINARY(proxy_ilshift, PyNumber_InPlaceLshift)
-WRAP_BINARY(proxy_irshift, PyNumber_InPlaceRshift)
-WRAP_BINARY(proxy_iand, PyNumber_InPlaceAnd)
-WRAP_BINARY(proxy_ixor, PyNumber_InPlaceXor)
-WRAP_BINARY(proxy_ior, PyNumber_InPlaceOr)
+WRAP_INPLACE(proxy_iadd, PyNumber_InPlaceAdd)
+WRAP_INPLACE(proxy_isub, PyNumber_InPlaceSubtract)
+WRAP_INPLACE(proxy_imul, PyNumber_InPlaceMultiply)
+WRAP_INPLACE(proxy_ifloor_div, PyNumber_InPlaceFloorDivide)
+WRAP_INPLACE(proxy_itrue_div, PyNumber_InPlaceTrueDivide)
+WRAP_INPLACE(proxy_imod, PyNumber_InPlaceRemainder)
+WRAP_INPLACE(proxy_ilshift, PyNumber_InPlaceLshift)
+WRAP_INPLACE(proxy_irshift, PyNumber_InPlaceRshift)
+WRAP_INPLACE(proxy_iand, PyNumber_InPlaceAnd)
+WRAP_INPLACE(proxy_ixor, PyNumber_InPlaceXor)
+WRAP_INPLACE(proxy_ior, PyNumber_InPlaceOr)
 WRAP_UNARY(proxy_index, PyNumber_Index)
 WRAP_BINARY(proxy_matmul, PyNumber_MatrixMultiply)
-WRAP_BINARY(proxy_imatmul, PyNumber_InPlaceMatrixMultiply)
+WRAP_INPLACE(proxy_imatmul, PyNumber_InPlaceMatrixMultiply)
 
 static int
 proxy_bool(PyObject *proxy)
