@@ -1,0 +1,3 @@
+Limit the size of the codec registry cache. Previously, looking up a codec
+under many different spellings of its name, such as ``windows-1252`` and
+``windows--1252``, could grow memory use without limit.

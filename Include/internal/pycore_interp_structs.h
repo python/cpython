@@ -392,7 +392,7 @@ struct codecs_state {
     PyObject *search_path;
 
     // A dict mapping codec names to codecs returned from a callable in
-    // search_path.
+    // search_path.  Bounded: the oldest entry is evicted when it is full.
     PyObject *search_cache;
 
     // A dict mapping error handling strategies to functions to implement them.

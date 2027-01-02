@@ -11,6 +11,7 @@ Copyright (c) Corporation for National Research Initiatives.
 #include "Python.h"
 #include "pycore_call.h"          // _PyObject_CallNoArgs()
 #include "pycore_codecs.h"        // export _PyCodec_LookupTextEncoding()
+#include "pycore_critical_section.h" // Py_BEGIN_CRITICAL_SECTION()
 #include "pycore_initconfig.h"    // _Py_DumpPathConfig()
 #include "pycore_interp.h"        // PyInterpreterState.codec_search_path
 #include "pycore_pyerrors.h"      // _PyErr_FormatNote()
@@ -115,6 +116,35 @@ normalizestring(const char *string)
     return v;
 }
 
+/* Limit the cache size: a codec can have any number of spellings
+   ("windows-1252", "windows--1252", ...). */
+#define SEARCH_CACHE_MAXSIZE 256
+
+/* Add an entry, evicting the oldest one if the cache is full. */
+static int
+search_cache_add(PyObject *cache, PyObject *name, PyObject *codec)
+{
+    int res = 0;
+    PyObject *oldest_codec = NULL;
+    Py_BEGIN_CRITICAL_SECTION(cache);
+    if (PyDict_GET_SIZE(cache) >= SEARCH_CACHE_MAXSIZE) {
+        Py_ssize_t pos = 0;
+        PyObject *oldest_name;
+        if (PyDict_Next(cache, &pos, &oldest_name, NULL)) {
+            // Borrowed from the entry that is about to be removed.
+            Py_INCREF(oldest_name);
+            res = PyDict_Pop(cache, oldest_name, &oldest_codec);
+            Py_DECREF(oldest_name);
+        }
+    }
+    if (res >= 0) {
+        res = PyDict_SetItem(cache, name, codec);
+    }
+    Py_END_CRITICAL_SECTION();
+    Py_XDECREF(oldest_codec);
+    return res;
+}
+
 /* Lookup the given encoding and return a tuple providing the codec
    facilities.
 
@@ -152,12 +182,10 @@ PyObject *_PyCodec_Lookup(const char *encoding)
         return NULL;
     }
 
-    /* Intern the string. We'll make it immortal later if lookup succeeds. */
-    _PyUnicode_InternMortal(interp, &v);
-
     /* First, try to lookup the name in the registry dictionary */
+    PyObject *cache = interp->codecs.search_cache;
     PyObject *result;
-    if (PyDict_GetItemRef(interp->codecs.search_cache, v, &result) < 0) {
+    if (PyDict_GetItemRef(cache, v, &result) < 0) {
         goto onError;
     }
     if (result != NULL) {
@@ -206,10 +234,13 @@ PyObject *_PyCodec_Lookup(const char *encoding)
         goto onError;
     }
 
-    _PyUnicode_InternImmortal(interp, &v);
-
-    /* Cache and return the result */
-    if (PyDict_SetItem(interp->codecs.search_cache, v, result) < 0) {
+    /* Cache and return the result.  If the name is interned, other threads can
+       find it without locking the cache.  But it can then be immortal, so stop
+       interning once the cache is full. */
+    if (PyDict_GET_SIZE(cache) < SEARCH_CACHE_MAXSIZE) {
+        _PyUnicode_InternMortal(interp, &v);
+    }
+    if (search_cache_add(cache, v, result) < 0) {
         Py_DECREF(result);
         goto onError;
     }
