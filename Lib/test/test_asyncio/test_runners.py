@@ -6,6 +6,8 @@ import signal
 import sys
 import threading
 import unittest
+import weakref
+from test import support
 from test.test_asyncio import utils as test_utils
 from unittest import mock
 from unittest.mock import patch
@@ -404,6 +406,17 @@ class RunnerTests(BaseTest):
 
             self.assertEqual(2, runner.run(get_context()).get(cvar))
 
+    def test_close_releases_context(self):
+        async def main():
+            return weakref.ref(asyncio.current_task().get_context())
+
+        with asyncio.Runner() as runner:
+            context_ref = runner.run(main())
+            self.assertIsNotNone(context_ref())
+
+        support.gc_collect()
+        self.assertIsNone(context_ref())
+
     def test_recursive_run(self):
         async def g():
             pass
@@ -474,6 +487,18 @@ class RunnerTests(BaseTest):
         with asyncio.Runner() as runner:
             with self.assertRaises(asyncio.CancelledError):
                 runner.run(coro())
+
+    def test_interrupt_after_main_task_done(self):
+        async def coro():
+            nonlocal task
+            task = asyncio.create_task(asyncio.Event().wait())
+            asyncio.get_running_loop().call_soon(interrupt_self)
+
+        task = None
+        with asyncio.Runner(loop_factory=self.new_loop) as runner:
+            with self.assertRaises(KeyboardInterrupt):
+                runner.run(coro())
+        self.assertTrue(task.cancelled())
 
     def test_signal_install_not_supported_ok(self):
         # signal.signal() can throw if the "main thread" doesn't have signals enabled

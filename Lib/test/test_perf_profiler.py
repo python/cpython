@@ -23,15 +23,11 @@ if support.check_sanitizer(address=True, memory=True, function=False):
     raise unittest.SkipTest("test crash randomly on ASAN/MSAN build")
 
 
-def supports_trampoline_profiling():
-    perf_trampoline = sysconfig.get_config_var("PY_HAVE_PERF_TRAMPOLINE")
-    if not perf_trampoline:
-        return False
-    return int(perf_trampoline) == 1
-
-
-if not supports_trampoline_profiling():
+if not support.supports_perf_trampoline_profiling():
     raise unittest.SkipTest("perf trampoline profiling not supported")
+
+# Tests using perf map files in /tmp must not run in parallel.
+support.requires_exclusive('perf')
 
 
 def _perf_env(**env_vars):
@@ -60,7 +56,7 @@ class TestPerfTrampoline(unittest.TestCase):
             set(pathlib.Path("/tmp/").glob("perf-*.map")) - self.perf_files
         )
         for file in files_to_delete:
-            file.unlink()
+            file.unlink(missing_ok=True)
 
     def test_trampoline_works(self):
         code = """if 1:
@@ -569,7 +565,7 @@ class TestPerfProfiler(unittest.TestCase, TestPerfProfilerMixin):
             set(pathlib.Path("/tmp/").glob("perf-*.map")) - self.perf_files
         )
         for file in files_to_delete:
-            file.unlink()
+            file.unlink(missing_ok=True)
 
     def test_pre_fork_compile(self):
         code = """if 1:
@@ -687,7 +683,7 @@ class TestPerfProfilerWithDwarf(unittest.TestCase, TestPerfProfilerMixin):
         files_to_delete |= set(pathlib.Path("/tmp/").glob("jitted-*.so"))
         files_to_delete = files_to_delete - self.perf_files
         for file in files_to_delete:
-            file.unlink()
+            file.unlink(missing_ok=True)
 
 
 if __name__ == "__main__":

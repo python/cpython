@@ -451,7 +451,7 @@ using the `Makefile` in the main directory. If you are on Windows you can
 use the Visual Studio project files to regenerate the parser or to execute:
 
 ```dos
-PCbuild/build.bat --regen
+Platforms/Windows/build.bat --regen
 ```
 
 The generated parser file is located at [`Parser/parser.c`](../Parser/parser.c).
@@ -475,7 +475,7 @@ If you are on Windows you can use the Visual Studio project files
 to regenerate the parser or to execute:
 
 ```dos
-PCbuild/build.bat --regen
+Platforms/Windows/build.bat --regen
 ```
 
 
@@ -559,7 +559,7 @@ If you are on Windows you can use the Visual Studio project files to regenerate
 the tokens or to execute:
 
 ```dos
-PCbuild/build.bat --regen
+Platforms/Windows/build.bat --regen
 ```
 
 How tokens are generated and the rules governing this are completely up to the tokenizer
@@ -940,7 +940,7 @@ Verbose mode
 
 When Python is compiled in debug mode (by adding `--with-pydebug` when
 running the configure step in Linux or by adding `-d` when calling the
-[PCbuild/build.bat](../PCbuild/build.bat)), it is possible to activate a
+[Platforms/Windows/build.bat](../Platforms/Windows/build.bat)), it is possible to activate a
 **very** verbose mode in the generated parser. This is very useful to
 debug the generated parser and to understand how it works, but it
 can be a bit hard to understand at first.

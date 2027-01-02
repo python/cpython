@@ -202,15 +202,62 @@ def skip_unless_symlink(test):
     return test if ok else unittest.skip(msg)(test)
 
 
+_can_junction = None
+
+def can_junction():
+    global _can_junction
+    if _can_junction is not None:
+        return _can_junction
+    junction_path = os.path.abspath(TESTFN) + "can_junction"
+    try:
+        import _winapi
+        _winapi.CreateJunction(os.getcwd(), junction_path)
+        can = True
+    except (ImportError, AttributeError, OSError):
+        can = False
+        # CreateJunction() can leave an empty directory if the filesystem
+        # does not support reparse points (for example FAT).
+        rmdir(junction_path)
+    else:
+        os.unlink(junction_path)
+    _can_junction = can
+    return can
+
+
+def skip_unless_junction(test):
+    """Skip decorator for tests that require functional junctions"""
+    ok = can_junction()
+    msg = "requires junction support"
+    return test if ok else unittest.skip(msg)(test)
+
+
 _can_hardlink = None
 
 def can_hardlink():
     global _can_hardlink
-    if _can_hardlink is None:
-        # Android blocks hard links using SELinux
-        # (https://stackoverflow.com/q/32365690).
-        _can_hardlink = hasattr(os, "link") and not support.is_android
-    return _can_hardlink
+    if _can_hardlink is not None:
+        return _can_hardlink
+    # Android blocks hard links using SELinux
+    # (https://stackoverflow.com/q/32365690).
+    if not hasattr(os, "link") or support.is_android:
+        can = False
+    else:
+        src = os.path.abspath(TESTFN)
+        link_path = src + "can_hardlink"
+        try:
+            with open(src, "wb"):
+                pass
+            try:
+                os.link(src, link_path)
+            finally:
+                os.remove(src)
+            can = True
+        except OSError:
+            can = False
+        else:
+            os.remove(link_path)
+    _can_hardlink = can
+    return can
 
 
 def skip_unless_hardlink(test):
@@ -425,6 +472,26 @@ if sys.platform.startswith("win"):
     def _rmtree(path):
         from test.support import _force_run
 
+        def _unlink_inner(filename):
+            try:
+                _force_run(filename, os.unlink, filename)
+            except PermissionError as exc:
+                if exc.winerror != _winapi.ERROR_ACCESS_DENIED:
+                    raise
+
+                # The emulation cache can keep an image mapped after its
+                # subprocess has exited.
+                # See https://github.com/python/cpython/pull/163023
+                for _ in support.sleeping_retry(1.0, max_delay=0.1, error=False):
+                    try:
+                        os.unlink(filename)
+                    except PermissionError as retry_exc:
+                        if retry_exc.winerror != _winapi.ERROR_ACCESS_DENIED:
+                            raise
+                    else:
+                        return
+                raise
+
         def _rmtree_inner(path):
             for name in _force_run(path, os.listdir, path):
                 fullname = os.path.join(path, name)
@@ -442,7 +509,7 @@ if sys.platform.startswith("win"):
                         _waitfor(_rmtree_inner, fullname, waitall=True)
                     _force_run(fullname, os.rmdir, fullname)
                 else:
-                    _force_run(fullname, os.unlink, fullname)
+                    _unlink_inner(fullname)
         _waitfor(_rmtree_inner, path, waitall=True)
         _waitfor(lambda p: _force_run(p, os.rmdir, p), path)
 

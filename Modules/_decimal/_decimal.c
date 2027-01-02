@@ -289,7 +289,7 @@ typedef struct DecCondMap {
 #define INEXACT 6
 #define ROUNDED 7
 #define SIGNAL_MAP_LEN 9
-static DecCondMap signal_map_template[] = {
+static const DecCondMap signal_map_template[] = {
   {"InvalidOperation", "decimal.InvalidOperation", MPD_IEEE_Invalid_operation, NULL},
   {"FloatOperation", "decimal.FloatOperation", MPD_Float_operation, NULL},
   {"DivisionByZero", "decimal.DivisionByZero", MPD_Division_by_zero, NULL},
@@ -303,7 +303,7 @@ static DecCondMap signal_map_template[] = {
 };
 
 /* Exceptions that inherit from InvalidOperation */
-static DecCondMap cond_map_template[] = {
+static const DecCondMap cond_map_template[] = {
   {"InvalidOperation", "decimal.InvalidOperation", MPD_Invalid_operation, NULL},
   {"ConversionSyntax", "decimal.ConversionSyntax", MPD_Conversion_syntax, NULL},
   {"DivisionImpossible", "decimal.DivisionImpossible", MPD_Division_impossible, NULL},
@@ -317,7 +317,7 @@ static DecCondMap cond_map_template[] = {
 
 /* Return a duplicate of DecCondMap template */
 static inline DecCondMap *
-dec_cond_map_init(DecCondMap *template, Py_ssize_t size)
+dec_cond_map_init(const DecCondMap *template, Py_ssize_t size)
 {
     DecCondMap *cm;
     cm = PyMem_Malloc(size);
@@ -1430,7 +1430,7 @@ _decimal_Context_clear_flags_impl(PyObject *self)
 #define DEC_DFLT_EMAX 999999
 #define DEC_DFLT_EMIN -999999
 
-static mpd_context_t dflt_ctx = {
+static const mpd_context_t dflt_ctx = {
   28, DEC_DFLT_EMAX, DEC_DFLT_EMIN,
   MPD_IEEE_Invalid_operation|MPD_Division_by_zero|MPD_Overflow,
   0, 0, MPD_ROUND_HALF_EVEN, 0, 1
@@ -2003,6 +2003,13 @@ current_context(decimal_state *state)
     }
 
     if (tl_context != NULL) {
+        if (!PyDecContext_Check(state, tl_context)) {
+            PyErr_Format(PyExc_TypeError,
+                         "current decimal context must be a Context "
+                         "instance, got %T", tl_context);
+            Py_DECREF(tl_context);
+            return NULL;
+        }
         return tl_context;
     }
 

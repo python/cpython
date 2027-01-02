@@ -573,14 +573,10 @@ class AsyncioTest(InterpretersMixin, testasyncio_utils.TestCase):
         time.sleep(0.4)
         self.assertFalse(called)
 
-    def test_default_executor(self):
-        unexpected, _ = _interpreters.get_current()
-
-        self.loop.set_default_executor(self.executor)
-        fut = self.loop.run_in_executor(None, get_current_interpid)
-        interpid, = self.loop.run_until_complete(fut)
-
-        self.assertNotEqual(interpid, unexpected)
+    def test_set_default_executor_rejected(self):
+        # gh-163431
+        with self.assertRaisesRegex(TypeError, 'InterpreterPoolExecutor'):
+            self.loop.set_default_executor(self.executor)
 
 
 def setUpModule():

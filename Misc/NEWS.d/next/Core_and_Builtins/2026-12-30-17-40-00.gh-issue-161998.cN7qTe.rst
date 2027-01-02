@@ -1,0 +1,4 @@
+Reduce the per-thread memory used for reference counting in the
+:term:`free-threaded build`.  Only code objects of nested functions now use
+per-thread reference counting, as only those functions are likely to be
+created repeatedly.

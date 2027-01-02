@@ -1164,7 +1164,7 @@ hamt_node_bitmap_dump(PyHamtNode_Bitmap *node,
     if (tmp1 == NULL) {
         goto error;
     }
-    tmp2 = _PyLong_Format(tmp1, 2);
+    tmp2 = _PyLong_Format(tmp1, 2, 1);
     Py_DECREF(tmp1);
     if (tmp2 == NULL) {
         goto error;

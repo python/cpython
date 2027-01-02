@@ -68,6 +68,21 @@ sha256_sparse = (
 )
 
 
+def stored_mtime(dirname, mtime):
+    """Return the modification time as stored by the filesystem.
+
+    Some filesystems (for example FAT) round the modification time.
+    """
+    probe = os.path.join(dirname, 'mtime-probe')
+    with open(probe, 'wb'):
+        pass
+    try:
+        os.utime(probe, (mtime, mtime))
+        return os.path.getmtime(probe)
+    finally:
+        os.remove(probe)
+
+
 class TarTest:
     tarname = tarname
     suffix = ''
@@ -796,7 +811,8 @@ class MiscReadTestBase(CommonReadTest):
                     format_mtime(tarinfo.mtime),
                     format_mtime(file_mtime),
                     path)
-                self.assertEqual(tarinfo.mtime, file_mtime, errmsg)
+                self.assertEqual(stored_mtime(DIR, tarinfo.mtime), file_mtime,
+                                 errmsg)
         finally:
             tar.close()
             os_helper.rmtree(DIR)
@@ -829,7 +845,8 @@ class MiscReadTestBase(CommonReadTest):
                 tarinfo = tar.getmember(dirtype)
                 tar.extract(tarinfo, path=DIR, filter='fully_trusted')
                 extracted = os.path.join(DIR, dirtype)
-                self.assertEqual(os.path.getmtime(extracted), tarinfo.mtime)
+                self.assertEqual(os.path.getmtime(extracted),
+                                 stored_mtime(DIR, tarinfo.mtime))
                 if sys.platform != "win32":
                     self.assertEqual(os.stat(extracted).st_mode & 0o777, 0o755)
         finally:
@@ -843,7 +860,8 @@ class MiscReadTestBase(CommonReadTest):
             tar.extractall(os_helper.FakePath(DIR), directories, filter='fully_trusted')
             for tarinfo in directories:
                 path = os.path.join(DIR, tarinfo.name)
-                self.assertEqual(os.path.getmtime(path), tarinfo.mtime)
+                self.assertEqual(os.path.getmtime(path),
+                                 stored_mtime(DIR, tarinfo.mtime))
 
     def test_extract_pathlike_dir(self):
         dirtype = "ustar/dirtype"
@@ -853,7 +871,8 @@ class MiscReadTestBase(CommonReadTest):
             tarinfo = tar.getmember(dirtype)
             tar.extract(tarinfo, path=os_helper.FakePath(DIR), filter='fully_trusted')
             extracted = os.path.join(DIR, dirtype)
-            self.assertEqual(os.path.getmtime(extracted), tarinfo.mtime)
+            self.assertEqual(os.path.getmtime(extracted),
+                             stored_mtime(DIR, tarinfo.mtime))
 
     def test_init_close_fobj(self):
         # Issue #7341: Close the internal file object in the TarFile
@@ -1060,6 +1079,44 @@ class StreamReadTest(CommonReadTest, unittest.TestCase):
                         "stream extraction failed")
         finally:
             tar1.close()
+
+    def test_ignore_zeros_concatenated(self):
+        # gh-159643: reading past the end of the compressed data
+        # must not raise EOFError.
+        with self.open(tmpname, "wb") as fobj:
+            for name in ("a", "b"):
+                with tarfile.open(fileobj=fobj, mode="w") as tar:
+                    tar.addfile(tarfile.TarInfo(name))
+        with tarfile.open(tmpname, self.mode, ignore_zeros=True) as tar:
+            self.assertEqual(tar.getnames(), ["a", "b"])
+
+    def test_no_end_of_archive_blocks(self):
+        # gh-159643
+        tarinfo = tarfile.TarInfo("a")
+        tarinfo.size = 5
+        with self.open(tmpname, "wb") as fobj:
+            fobj.write(tarinfo.tobuf())
+            fobj.write(b"hello".ljust(tarfile.BLOCKSIZE, b"\0"))
+        with tarfile.open(tmpname, self.mode) as tar:
+            self.assertEqual(tar.getnames(), ["a"])
+
+    def test_data_after_end_of_stream(self):
+        # gh-159643: with a small bufsize, the compressed data spans
+        # several reads of the file and the padding that follows it
+        # is not read together with the end of the compressed data.
+        bufsize = tarfile.BLOCKSIZE
+        data = Random(0).randbytes(8 * bufsize)
+        tarinfo = tarfile.TarInfo("a")
+        tarinfo.size = len(data)
+        with self.open(tmpname, "wb") as fobj:
+            with tarfile.open(fileobj=fobj, mode="w") as tar:
+                tar.addfile(tarinfo, io.BytesIO(data))
+        with open(tmpname, "ab") as fobj:
+            fobj.write(bytes(4 * bufsize))
+        with tarfile.open(tmpname, self.mode, bufsize=bufsize,
+                          ignore_zeros=True) as tar:
+            members = [(m.name, tar.extractfile(m).read()) for m in tar]
+        self.assertEqual(members, [("a", data)])
 
 class GzipStreamReadTest(GzipTest, GzipReadTestBase, StreamReadTest):
     pass
@@ -1511,6 +1568,34 @@ class GNUReadTest(LongnameTest, ReadTest, unittest.TestCase):
             self.assertEqual(tar.getnames(), ["sparse", "last"])
             self.assertEqual(tar.extractfile("last").read(), data)
 
+    def test_pax_size_with_gnu_longname(self):
+        # gh-159435: a GNU long-name header between a pax header and its
+        # member must not make the member header get read a second time.
+        long_name = "long-name-" * 12 + "file.txt"
+
+        def header(name, type, size):
+            info = tarfile.TarInfo(name)
+            info.type = type
+            info.size = size
+            return info.tobuf(tarfile.USTAR_FORMAT)
+
+        def padded(data):
+            return data + b"\0" * (-len(data) % tarfile.BLOCKSIZE)
+
+        pax_record = b"9 size=5\n"
+        buf = header("././@PaxHeader", tarfile.XHDTYPE, len(pax_record))
+        buf += padded(pax_record)
+        longname = long_name.encode() + b"\0"
+        buf += header("././@LongLink", tarfile.GNUTYPE_LONGNAME, len(longname))
+        buf += padded(longname)
+        buf += header("member-short", tarfile.REGTYPE, 5) + padded(b"hello")
+        buf += header("next.txt", tarfile.REGTYPE, 3) + padded(b"bye")
+        buf += b"\0" * (tarfile.BLOCKSIZE * 2)
+
+        with tarfile.open(fileobj=io.BytesIO(buf)) as tar:
+            self.assertEqual(tar.getnames(), [long_name, "next.txt"])
+            self.assertEqual(tar.extractfile("next.txt").read(), b"bye")
+
     @staticmethod
     def _fs_supports_holes():
         # Return True if the platform knows the st_blocks stat attribute and
@@ -1822,17 +1907,13 @@ class WriteTest(WriteTestBase, unittest.TestCase):
             self.assertEqual(tarinfo.name, tarinfo2.name)
             self.assertEqual(tarinfo.size, 3)
 
-    @unittest.skipUnless(hasattr(os, "link"),
-                         "Missing hardlink implementation")
+    @os_helper.skip_unless_hardlink
     def test_link_size(self):
         link = os.path.join(TEMPDIR, "link")
         target = os.path.join(TEMPDIR, "link_target")
         with open(target, "wb") as fobj:
             fobj.write(b"aaa")
-        try:
-            os.link(target, link)
-        except PermissionError as e:
-            self.skipTest('os.link(): %s' % e)
+        os.link(target, link)
         try:
             tar = tarfile.open(tmpname, self.mode)
             try:
@@ -2057,7 +2138,42 @@ class WriteTest(WriteTestBase, unittest.TestCase):
                 tar.addfile(tarinfo)
 
 
-class GzipWriteTest(GzipTest, WriteTest):
+class GzipFnameTestBase:
+    # gh-88661: the FNAME field of the gzip header holds the name that the
+    # archive is expected to have after decompression.  Like gunzip, the
+    # suffix is matched ignoring case, and ".tgz" becomes ".tar".
+
+    def gzip_header_fname(self, path):
+        with open(path, "rb") as fobj:
+            header = fobj.read(1024)
+        self.assertEqual(header[:2], b"\037\213")  # gzip magic number
+        self.assertEqual(header[3], 8)  # only the FNAME flag
+        return header[10:header.index(b"\0", 10)].decode("latin-1")
+
+    def test_fname(self):
+        # Only the suffix is matched ignoring case; the rest of the name
+        # keeps the case it was given, the way make_ofname() does in gunzip.
+        for name, expected in (("tmp.tar.gz", "tmp.tar"),
+                               ("tmp.TAR.GZ", "tmp.TAR"),
+                               ("tmp.tgz", "tmp.tar"),
+                               ("tmp.TGZ", "tmp.tar"),
+                               ("tmp.tGz", "tmp.tar"),
+                               # .taz means .tar.Z, not gzip.
+                               ("tmp.taz", "tmp.taz"),
+                               ("tmp.TAZ", "tmp.TAZ"),
+                               ("TMP.TGZ", "TMP.tar"),
+                               ("TMP.TAZ", "TMP.TAZ"),
+                               ("tmp.tar", "tmp.tar")):
+            with self.subTest(name=name):
+                path = os.path.join(TEMPDIR, name)
+                try:
+                    tarfile.open(path, self.mode).close()
+                    self.assertEqual(self.gzip_header_fname(path), expected)
+                finally:
+                    os_helper.unlink(path)
+
+
+class GzipWriteTest(GzipTest, GzipFnameTestBase, WriteTest):
     pass
 
 
@@ -2124,7 +2240,7 @@ class StreamWriteTest(WriteTestBase, unittest.TestCase):
                 os_helper.unlink(tmpname)
 
 
-class GzipStreamWriteTest(GzipTest, StreamWriteTest):
+class GzipStreamWriteTest(GzipTest, GzipFnameTestBase, StreamWriteTest):
     def test_source_directory_not_leaked(self):
         """
         Ensure the source directory is not included in the tar header
@@ -2539,7 +2655,7 @@ class CreateWithXModeTest(CreateTest):
     test_create_existing_taropen = None
 
 
-@unittest.skipUnless(hasattr(os, "link"), "Missing hardlink implementation")
+@os_helper.skip_unless_hardlink
 class HardlinkTest(unittest.TestCase):
     # Test the creation of LNKTYPE (hardlink) members in an archive.
 
@@ -2550,10 +2666,7 @@ class HardlinkTest(unittest.TestCase):
         with open(self.foo, "wb") as fobj:
             fobj.write(b"foo")
 
-        try:
-            os.link(self.foo, self.bar)
-        except PermissionError as e:
-            self.skipTest('os.link(): %s' % e)
+        os.link(self.foo, self.bar)
 
         self.tar = tarfile.open(tmpname, "w")
         self.tar.add(self.foo)

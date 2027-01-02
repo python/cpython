@@ -279,7 +279,9 @@ Directory and files operations
    process.  :func:`ignore_patterns` can be used to create such a callable that
    ignores names based on glob-style patterns.
 
-   If exception(s) occur, an :exc:`Error` is raised with a list of reasons.
+   If scanning *src* or creating *dst* fails, the :exc:`OSError` is raised
+   directly. Any :exc:`OSError` raised later, while copying, is collected and
+   reported in a single :exc:`Error` at the end.
 
    If *copy_function* is given, it must be a callable that will be used to copy
    each file. It will be called with the source path and the destination path
@@ -531,6 +533,9 @@ Directory and files operations
       ``PATHEXT`` is used now even when *cmd* includes a directory component
       or ends with an extension that is in ``PATHEXT``; and filenames that
       have no extension can now be found.
+
+   .. versionchanged:: 3.16
+      Accepts a :term:`path-like object` for *cmd*.
 
 .. exception:: Error
 
@@ -786,7 +791,7 @@ provided.  They rely on the :mod:`zipfile` and :mod:`tarfile` modules.
    .. versionchanged:: 3.12
       Added the *filter* argument.
 
-   .. versionchanged:: next
+   .. versionchanged:: 3.16
       Added the "whl" format.
 
 .. function:: register_unpack_format(name, extensions, function[, extra_args[, description]])
@@ -837,7 +842,7 @@ provided.  They rely on the :mod:`zipfile` and :mod:`tarfile` modules.
    You can register new formats or provide your own unpacker for any existing
    formats, by using :func:`register_unpack_format`.
 
-   .. versionchanged:: next
+   .. versionchanged:: 3.16
       Added the *whl* format.
 
 

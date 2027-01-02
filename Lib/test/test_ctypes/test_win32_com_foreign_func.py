@@ -56,6 +56,9 @@ def is_equal_guid(guid1, guid2):
 
 
 ole32 = ctypes.oledll.ole32
+# CoUninitialize returns void rather than OleDLL's default HRESULT.
+ole32.CoUninitialize.argtypes = ()
+ole32.CoUninitialize.restype = None
 
 IID_IUnknown = create_guid("{00000000-0000-0000-C000-000000000046}")
 IID_IStream = create_guid("{0000000C-0000-0000-C000-000000000046}")

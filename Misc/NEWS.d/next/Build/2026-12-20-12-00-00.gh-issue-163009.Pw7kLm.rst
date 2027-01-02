@@ -1,0 +1,5 @@
+Move the Windows build files from :file:`PCbuild/` and :file:`PC/` to
+:file:`Platforms/Windows/`. The old :file:`PCbuild/build.bat`,
+:file:`PCbuild/rt.bat`, :file:`PCbuild/get_externals.bat`,
+:file:`PCbuild/find_python.bat` and :file:`PC/layout` entry points still work
+and will be removed in Python 3.21.

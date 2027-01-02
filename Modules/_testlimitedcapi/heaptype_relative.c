@@ -32,13 +32,13 @@ make_sized_heaptypes(PyObject *module, PyObject *args)
     }
 
     PyType_Spec base_spec = {
-        .name = "_testcapi.Base",
+        .name = MODULE_NAME ".Base",
         .basicsize = sizeof(PyObject) + extra_base_size,
         .flags = Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE,
         .slots = empty_slots,
     };
     PyType_Spec sub_spec = {
-        .name = "_testcapi.Sub",
+        .name = MODULE_NAME ".Sub",
         .basicsize = basicsize,
         .flags = Py_TPFLAGS_DEFAULT,
         .slots = empty_slots,
@@ -68,7 +68,7 @@ make_sized_heaptypes(PyObject *module, PyObject *args)
     }
 
     result = Py_BuildValue("OOOKnn", base, sub, instance,
-                           (unsigned long long)data_ptr,
+                           (unsigned long long)(uintptr_t)data_ptr,
                            (Py_ssize_t)(data_ptr - (char*)instance),
                            data_size);
   finally:
@@ -140,7 +140,7 @@ subclass_var_heaptype(PyObject *module, PyObject *args)
     };
 
     PyType_Spec sub_spec = {
-        .name = "_testcapi.Sub",
+        .name = MODULE_NAME ".Sub",
         .basicsize = basicsize,
         .itemsize = itemsize,
         .flags = Py_TPFLAGS_DEFAULT | Py_TPFLAGS_ITEMS_AT_END,
@@ -171,7 +171,7 @@ subclass_heaptype(PyObject *module, PyObject *args)
     };
 
     PyType_Spec sub_spec = {
-        .name = "_testcapi.Sub",
+        .name = MODULE_NAME ".Sub",
         .basicsize = basicsize,
         .itemsize = itemsize,
         .flags = Py_TPFLAGS_DEFAULT,
@@ -272,7 +272,7 @@ heapctypewithrelativedict_dealloc(PyObject* self)
 }
 
 static PyType_Spec HeapCTypeWithRelativeDict_spec = {
-    .name = "_testcapi.HeapCTypeWithRelativeDict",
+    .name = MODULE_NAME ".HeapCTypeWithRelativeDict",
     .basicsize = -(int)sizeof(HeapCTypeWithDictStruct),
     .flags = Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE,
     .slots = (PyType_Slot[]) {
@@ -314,7 +314,7 @@ heapctypewithrelativeweakref_dealloc(PyObject* self)
 }
 
 static PyType_Spec HeapCTypeWithRelativeWeakref_spec = {
-    .name = "_testcapi.HeapCTypeWithRelativeWeakref",
+    .name = MODULE_NAME ".HeapCTypeWithRelativeWeakref",
     .basicsize = -(int)sizeof(HeapCTypeWithWeakrefStruct),
     .flags = Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE,
     .slots = (PyType_Slot[]) {
@@ -367,7 +367,7 @@ make_heaptype_with_member_impl(PyObject *module, int extra_base_size,
     PyObject *result = NULL;
 
     PyType_Spec base_spec = {
-        .name = "_testcapi.Base",
+        .name = MODULE_NAME ".Base",
         .basicsize = sizeof(PyObject) + extra_base_size,
         .flags = Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE,
         .slots = empty_slots,
@@ -389,7 +389,7 @@ make_heaptype_with_member_impl(PyObject *module, int extra_base_size,
     };
 
     PyType_Spec sub_spec = {
-        .name = "_testcapi.Sub",
+        .name = MODULE_NAME ".Sub",
         .basicsize = basicsize,
         .flags = Py_TPFLAGS_DEFAULT,
         .slots = slots,

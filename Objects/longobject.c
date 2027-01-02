@@ -3,6 +3,7 @@
 /* XXX The functional organization of this file is terrible */
 
 #include "Python.h"
+#include "pycore_abstract.h"      // _PyNumber_Index()
 #include "pycore_bitutils.h"      // _Py_popcount32()
 #include "pycore_initconfig.h"    // _PyStatus_OK()
 #include "pycore_call.h"          // _PyObject_MakeTpCall
@@ -2022,7 +2023,7 @@ rem1(PyLongObject *a, digit n)
 }
 
 #ifdef WITH_PYLONG_MODULE
-/* asymptotically faster long_to_decimal_string, using _pylong.py */
+/* asymptotically faster long_repr(), using _pylong.py */
 static int
 pylong_int_to_decimal_string(PyObject *aa,
                              PyObject **p_output,
@@ -2095,7 +2096,15 @@ long_to_decimal_string_internal(PyObject *aa,
                                 PyBytesWriter *bytes_writer,
                                 char **bytes_str)
 {
-    PyLongObject *scratch, *a;
+#define FREE_SCRATCH()                        \
+        do {                                  \
+            if (scratch != scratch_stack) {   \
+                PyMem_Free(scratch);          \
+            }                                 \
+        } while (0)
+
+    digit scratch_stack[8], *scratch;
+    PyLongObject *a;
     PyObject *str = NULL;
     Py_ssize_t size, strlen, size_a, i, j;
     digit *pout, *pin, rem, tenpow;
@@ -2134,10 +2143,10 @@ long_to_decimal_string_internal(PyObject *aa,
     if (size_a > 1000) {
         /* Switch to _pylong.int_to_decimal_string(). */
         return pylong_int_to_decimal_string(aa,
-                                         p_output,
-                                         writer,
-                                         bytes_writer,
-                                         bytes_str);
+                                            p_output,
+                                            writer,
+                                            bytes_writer,
+                                            bytes_str);
     }
 #endif
 
@@ -2159,15 +2168,22 @@ long_to_decimal_string_internal(PyObject *aa,
         (10 * PyLong_SHIFT - 33 * _PyLong_DECIMAL_SHIFT);
     assert(size_a < PY_SSIZE_T_MAX/2);
     size = 1 + size_a + size_a / d;
-    scratch = long_alloc(size);
-    if (scratch == NULL)
-        return -1;
+    if (size <= (Py_ssize_t)Py_ARRAY_LENGTH(scratch_stack)) {
+        scratch = scratch_stack;
+    }
+    else {
+        scratch = PyMem_Malloc(size * sizeof(digit));
+        if (scratch == NULL) {
+            PyErr_NoMemory();
+            return -1;
+        }
+    }
 
     /* convert array of base _PyLong_BASE digits in pin to an array of
        base _PyLong_DECIMAL_BASE digits in pout, following Knuth (TAOCP,
        Volume 2 (3rd edn), section 4.4, Method 1b). */
     pin = a->long_value.ob_digit;
-    pout = scratch->long_value.ob_digit;
+    pout = scratch;
     size = 0;
     for (i = size_a; --i >= 0; ) {
         digit hi = pin[i];
@@ -2183,7 +2199,7 @@ long_to_decimal_string_internal(PyObject *aa,
         }
         /* check for keyboard interrupt */
         SIGCHECK({
-                Py_DECREF(scratch);
+                FREE_SCRATCH();
                 return -1;
             });
     }
@@ -2205,7 +2221,7 @@ long_to_decimal_string_internal(PyObject *aa,
         int max_str_digits = _Py_atomic_load_int(&interp->long_state.max_str_digits);
         Py_ssize_t strlen_nosign = strlen - negative;
         if ((max_str_digits > 0) && (strlen_nosign > max_str_digits)) {
-            Py_DECREF(scratch);
+            FREE_SCRATCH();
             PyErr_Format(PyExc_ValueError, _MAX_STR_DIGITS_ERROR_FMT_TO_STR,
                          max_str_digits);
             return -1;
@@ -2213,7 +2229,7 @@ long_to_decimal_string_internal(PyObject *aa,
     }
     if (writer) {
         if (_PyUnicodeWriter_Prepare(writer, strlen, 127) == -1) {
-            Py_DECREF(scratch);
+            FREE_SCRATCH();
             return -1;
         }
         assert(_PyUnicodeWriter_CanWrite(writer));
@@ -2222,14 +2238,14 @@ long_to_decimal_string_internal(PyObject *aa,
         *bytes_str = PyBytesWriter_GrowAndUpdatePointer(bytes_writer, strlen,
                                                         *bytes_str);
         if (*bytes_str == NULL) {
-            Py_DECREF(scratch);
+            FREE_SCRATCH();
             return -1;
         }
     }
     else {
         str = PyUnicode_New(strlen, 127);
         if (str == NULL) {
-            Py_DECREF(scratch);
+            FREE_SCRATCH();
             return -1;
         }
     }
@@ -2299,7 +2315,7 @@ long_to_decimal_string_internal(PyObject *aa,
 #undef WRITE_DIGITS
 #undef WRITE_UNICODE_DIGITS
 
-    _Py_DECREF_INT(scratch);
+    FREE_SCRATCH();
     if (writer) {
         writer->pos += strlen;
     }
@@ -2311,14 +2327,92 @@ long_to_decimal_string_internal(PyObject *aa,
         *p_output = (PyObject *)str;
     }
     return 0;
+
+#undef FREE_SCRATCH
 }
 
-static PyObject *
-long_to_decimal_string(PyObject *aa)
+static inline char*
+format_longlong_impl(char *buffer, const size_t bufsize,
+                     long long value, Py_ssize_t *len)
 {
-    PyObject *v;
-    if (long_to_decimal_string_internal(aa, &v, NULL, NULL, NULL) == -1)
+    char *p = buffer + bufsize;
+    if (value < 0) {
+        unsigned long long n = (unsigned long long)(-(value + 1)) + 1;
+        do {
+            *--p = '0' + (n % 10);
+            n /= 10;
+        } while (n);
+        *--p = '-';
+    }
+    else {
+        unsigned long long n = (unsigned long long)value;
+        do {
+            *--p = '0' + (n % 10);
+            n /= 10;
+        } while (n);
+    }
+    assert(p >= buffer);  // Make sure that sizeof(buffer) was big enough
+
+    *len = (buffer + bufsize) - p;
+    assert(*len >= 1);
+    return p;
+}
+
+static PyObject*
+format_longlong(long long value)
+{
+    char buffer[_Py_MAX_INTMAX_CHARS];
+    Py_ssize_t len;
+    char *p = format_longlong_impl(buffer, sizeof(buffer), value, &len);
+    return _PyUnicode_FromASCII(p, len);
+}
+
+static int
+format_writer_longlong(_PyUnicodeWriter *writer, long long value)
+{
+    char buffer[_Py_MAX_INTMAX_CHARS];
+    Py_ssize_t len;
+    char *p = format_longlong_impl(buffer, sizeof(buffer), value, &len);
+    return _PyUnicodeWriter_WriteASCIIString(writer, p, len);
+}
+
+static char*
+format_bytes_writer_longlong(PyBytesWriter *writer, char *str,
+                             long long value)
+{
+    char buffer[_Py_MAX_INTMAX_CHARS];
+    Py_ssize_t len;
+    char *p = format_longlong_impl(buffer, sizeof(buffer), value, &len);
+
+    str = PyBytesWriter_GrowAndUpdatePointer(writer, len, str);
+    if (str == NULL) {
         return NULL;
+    }
+
+    memcpy(str, p, len);
+    str += len;
+    return str;
+}
+
+// Format to decimal
+static PyObject *
+long_repr(PyObject *aa)
+{
+    assert(PyLong_Check(aa));
+
+    int overflow = 0;
+    long long value = PyLong_AsLongLongAndOverflow(aa, &overflow);
+    if (!overflow) {
+        return format_longlong(value);
+    }
+    // PyLong_Check() is true, so PyLong_AsLongLongAndOverflow() cannot raise
+    // an exception.
+    assert(!PyErr_Occurred());
+
+    PyObject *v;
+    if (long_to_decimal_string_internal(aa, &v, NULL, NULL, NULL) == -1) {
+        return NULL;
+    }
     return v;
 }
 
@@ -2332,7 +2426,7 @@ long_format_binary(PyObject *aa, int base, int alternate,
                    PyObject **p_output, _PyUnicodeWriter *writer,
                    PyBytesWriter *bytes_writer, char **bytes_str)
 {
-    PyLongObject *a = (PyLongObject *)aa;
+    PyLongObject *a = _PyLong_CAST(aa);
     PyObject *v = NULL;
     Py_ssize_t sz;
     Py_ssize_t size_a;
@@ -2497,14 +2591,27 @@ long_format_binary(PyObject *aa, int base, int alternate,
 }
 
 PyObject *
-_PyLong_Format(PyObject *obj, int base)
+_PyLong_Format(PyObject *obj, int base, int alternate)
 {
+    assert(PyLong_Check(obj));
+
     PyObject *str;
     int err;
-    if (base == 10)
+    if (base == 10) {
+        int overflow = 0;
+        long long value = PyLong_AsLongLongAndOverflow(obj, &overflow);
+        if (!overflow) {
+            return format_longlong(value);
+        }
+        // PyLong_Check() is true, so PyLong_AsLongLongAndOverflow() cannot
+        // raise an exception.
+        assert(!PyErr_Occurred());
+
         err = long_to_decimal_string_internal(obj, &str, NULL, NULL, NULL);
-    else
-        err = long_format_binary(obj, base, 1, &str, NULL, NULL, NULL);
+    }
+    else {
+        err = long_format_binary(obj, base, alternate, &str, NULL, NULL, NULL);
+    }
     if (err == -1)
         return NULL;
     return str;
@@ -2515,12 +2622,26 @@ _PyLong_FormatWriter(_PyUnicodeWriter *writer,
                      PyObject *obj,
                      int base, int alternate)
 {
-    if (base == 10)
+    assert(writer != NULL);
+    assert(PyLong_Check(obj));
+
+    if (base == 10) {
+        int overflow = 0;
+        long long value = PyLong_AsLongLongAndOverflow(obj, &overflow);
+        if (!overflow) {
+            return format_writer_longlong(writer, value);
+        }
+        // PyLong_Check() is true, so PyLong_AsLongLongAndOverflow() cannot
+        // raise an exception.
+        assert(!PyErr_Occurred());
+
         return long_to_decimal_string_internal(obj, NULL, writer,
                                                NULL, NULL);
-    else
+    }
+    else {
         return long_format_binary(obj, base, alternate, NULL, writer,
                                   NULL, NULL);
+    }
 }
 
 char*
@@ -2528,15 +2649,29 @@ _PyLong_FormatBytesWriter(PyBytesWriter *writer, char *str,
                           PyObject *obj,
                           int base, int alternate)
 {
+    assert(writer != NULL);
+    assert(PyLong_Check(obj));
+
     char *str2;
     int res;
     str2 = str;
-    if (base == 10)
+    if (base == 10) {
+        int overflow = 0;
+        long long value = PyLong_AsLongLongAndOverflow(obj, &overflow);
+        if (!overflow) {
+            return format_bytes_writer_longlong(writer, str, value);
+        }
+        // PyLong_Check() is true, so PyLong_AsLongLongAndOverflow() cannot
+        // raise an exception.
+        assert(!PyErr_Occurred());
+
         res = long_to_decimal_string_internal(obj, NULL, NULL,
                                               writer, &str2);
-    else
+    }
+    else {
         res = long_format_binary(obj, base, alternate, NULL, NULL,
                                  writer, &str2);
+    }
     if (res < 0)
         return NULL;
     assert(str2 != NULL);
@@ -3325,8 +3460,7 @@ x_divrem(PyLongObject *v1, PyLongObject *w1, PyLongObject **prem)
     int d;
     digit wm1, wm2, carry, q, r, vtop, *v0, *vk, *w0, *ak;
     twodigits vv;
-    sdigit zhi;
-    stwodigits z;
+    stwodigits z, zhi;
 
     /* We follow Knuth [The Art of Computer Programming, Vol. 2 (3rd
        edn.), section 4.3.1, Algorithm D], except that we don't explicitly
@@ -3416,16 +3550,15 @@ x_divrem(PyLongObject *v1, PyLongObject *w1, PyLongObject **prem)
         for (i = 0; i < size_w; ++i) {
             /* invariants: -PyLong_BASE <= -q <= zhi <= 0;
                -PyLong_BASE * q <= z < PyLong_BASE */
-            z = (sdigit)vk[i] + zhi -
+            z = (stwodigits)vk[i] + zhi -
                 (stwodigits)q * (stwodigits)w0[i];
             vk[i] = (digit)z & PyLong_MASK;
-            zhi = (sdigit)Py_ARITHMETIC_RIGHT_SHIFT(stwodigits,
-                                                    z, PyLong_SHIFT);
+            zhi = Py_ARITHMETIC_RIGHT_SHIFT(stwodigits, z, PyLong_SHIFT);
         }
 
         /* add w back if q was too large (this branch taken rarely) */
-        assert((sdigit)vtop + zhi == -1 || (sdigit)vtop + zhi == 0);
-        if ((sdigit)vtop + zhi < 0) {
+        assert((stwodigits)vtop + zhi == -1 || (stwodigits)vtop + zhi == 0);
+        if ((stwodigits)vtop + zhi < 0) {
             carry = 0;
             for (i = 0; i < size_w; ++i) {
                 carry += vk[i] + w0[i];
@@ -3757,7 +3890,13 @@ x_add(PyLongObject *a, PyLongObject *b)
             size_a = size_b;
             size_b = size_temp; }
     }
-    z = long_alloc(size_a+1);
+    assert(size_a >= 1);
+    /* A carry out of the top digit is only possible if the top digits sum
+       to at least PyLong_MASK; only then allocate a digit for it. */
+    digit top_sum = a->long_value.ob_digit[size_a - 1]
+        + (size_b == size_a ? b->long_value.ob_digit[size_b - 1] : 0);
+    int extra_digit = top_sum >= PyLong_MASK;
+    z = long_alloc(size_a + extra_digit);
     if (z == NULL)
         return NULL;
     for (i = 0; i < size_b; ++i) {
@@ -3770,8 +3909,13 @@ x_add(PyLongObject *a, PyLongObject *b)
         z->long_value.ob_digit[i] = carry & PyLong_MASK;
         carry >>= PyLong_SHIFT;
     }
-    z->long_value.ob_digit[i] = carry;
-    return long_normalize(z);
+    if (extra_digit) {
+        z->long_value.ob_digit[i] = carry;
+        return long_normalize(z);
+    }
+    assert(carry == 0);
+    assert(z->long_value.ob_digit[i - 1] != 0);
+    return z;
 }
 
 /* Subtract the absolute values of two integers. */
@@ -3863,7 +4007,7 @@ long_add(PyLongObject *a, PyLongObject *b)
     return z;
 }
 
-_PyStackRef
+extern inline _PyStackRef
 _PyCompactLong_Add(PyLongObject *a, PyLongObject *b)
 {
     assert(_PyLong_BothAreCompact(a, b));
@@ -3908,7 +4052,7 @@ long_sub(PyLongObject *a, PyLongObject *b)
     return z;
 }
 
-_PyStackRef
+extern inline _PyStackRef
 _PyCompactLong_Subtract(PyLongObject *a, PyLongObject *b)
 {
     assert(_PyLong_BothAreCompact(a, b));
@@ -3939,8 +4083,8 @@ x_mul(PyLongObject *a, PyLongObject *b)
     if (z == NULL)
         return NULL;
 
-    memset(z->long_value.ob_digit, 0, _PyLong_DigitCount(z) * sizeof(digit));
     if (a == b) {
+        memset(z->long_value.ob_digit, 0, _PyLong_DigitCount(z) * sizeof(digit));
         /* Efficient squaring per HAC, Algorithm 14.16:
          * https://cacr.uwaterloo.ca/hac/about/chap14.pdf
          * Gives slightly less than a 2x speedup when a == b,
@@ -4011,15 +4155,17 @@ x_mul(PyLongObject *a, PyLongObject *b)
                     return NULL;
                 });
 
+            /* Row 0 has nothing to add to yet (z is not zeroed); every
+               later row only reads digits that the previous row wrote.
+               Compilers split the i == 0 row off into its own loop. */
             while (pb < pbend) {
-                carry += *pz + *pb++ * f;
+                carry += (i ? *pz : 0) + *pb++ * f;
                 *pz++ = (digit)(carry & PyLong_MASK);
                 carry >>= PyLong_SHIFT;
                 assert(carry <= PyLong_MASK);
             }
-            if (carry)
-                *pz += (digit)(carry & PyLong_MASK);
             assert((carry >> PyLong_SHIFT) == 0);
+            *pz = (digit)carry;
         }
     }
     return long_normalize(z);
@@ -4196,6 +4342,12 @@ k_mul(PyLongObject *a, PyLongObject *b)
     if (a == b) {
         t2 = (PyLongObject*)Py_NewRef(t1);
     }
+    else if (_PyLong_IsZero(bh)) {
+        /* b can be an unnormalized slice made by k_lopsided_mul(), so bh
+         * (and bl too) can be zero, and x_add() needs a nonzero operand.
+         */
+        t2 = (PyLongObject*)Py_NewRef(bl);
+    }
     else if ((t2 = x_add(bh, bl)) == NULL) {
         Py_DECREF(t1);
         goto fail;
@@ -4355,7 +4507,7 @@ long_mul(PyLongObject *a, PyLongObject *b)
 
 /* This function returns NULL if the result is not compact,
  * or if it fails to allocate, but never raises */
-_PyStackRef
+extern inline _PyStackRef
 _PyCompactLong_Multiply(PyLongObject *a, PyLongObject *b)
 {
     assert(_PyLong_BothAreCompact(a, b));
@@ -4564,6 +4716,14 @@ l_mod(PyLongObject *v, PyLongObject *w, PyLongObject **pmod)
         *pmod = (PyLongObject *)fast_mod(v, w);
         return -(*pmod == NULL);
     }
+#if WITH_PYLONG_MODULE
+    Py_ssize_t size_v = _PyLong_DigitCount(v); /* digits in numerator */
+    Py_ssize_t size_w = _PyLong_DigitCount(w); /* digits in denominator */
+    if (size_w > 300 && (size_v - size_w) > 150) {
+        /* Switch to _pylong.int_divmod(). See comments in l_divmod(). */
+        return pylong_int_divmod(v, w, NULL, pmod);
+    }
+#endif
     if (long_rem(v, w, &mod) < 0)
         return -1;
     if ((_PyLong_IsNegative(mod) && _PyLong_IsPositive(w)) ||
@@ -4579,20 +4739,147 @@ l_mod(PyLongObject *v, PyLongObject *w, PyLongObject **pmod)
     return 0;
 }
 
+/* Floor division for longs that are not both single-digit longs.
+   Not inlined to keep long_div() fast for single-digit longs. */
+static Py_NO_INLINE PyObject *
+large_floor_div(PyLongObject *a, PyLongObject *b)
+{
+    Py_ssize_t size_a = _PyLong_DigitCount(a);
+    Py_ssize_t size_b = _PyLong_DigitCount(b);
+    PyLongObject *div;
+
+    if (size_a >= 2 && (size_b == size_a || size_b == size_a - 1)) {
+        /* Try to find the quotient with a single division of the leading
+           digits.  With n = size_a - 2 and B = PyLong_BASE**n let
+
+               |a| = x * B + a0, 0 <= a0 < B
+               |b| = y * B + b0, 0 <= b0 < B
+               q, r = divmod(x, y)
+
+           |a| // |b| can't be greater than q, because k * |b| <= |a| implies
+           k * y <= x for every integer k.  It is equal to q if
+
+               |a| - q * |b| = r * B + a0 - q * b0 >= (r - q) * B + q
+
+           is not negative, which is certain if r >= q or n = 0.  If the
+           quotient is small then r < q is very unlikely.
+
+           In both cases this remainder is 0 if and only if r is 0, because
+           q and r can't both be 0. */
+        twodigits x = ((twodigits)a->long_value.ob_digit[size_a-1]
+                       << PyLong_SHIFT) | a->long_value.ob_digit[size_a-2];
+        twodigits y = b->long_value.ob_digit[size_b-1];
+        if (size_b == size_a) {
+            y = (y << PyLong_SHIFT) | b->long_value.ob_digit[size_b-2];
+        }
+        twodigits q = x / y;
+        stwodigits t = (stwodigits)(x % y);
+        Py_ssize_t i = size_a - 2;
+        if (q < PyLong_BASE || i == 0) {
+            /* If r < q, the leading digits are not enough. t starts as r. Take
+               the lower digits into account one at a time, most significant first.
+               After the digits at index i and above have been used, with
+               C = PyLong_BASE**i,
+
+                   |a| - q * |b| = t * C + a1 - q * b1,  0 <= a1, b1 < C
+
+               which is greater than (t - q) * C and less than (t + 1) * C.
+               So if t >= q the quotient is q, and if t < 0 it is less than
+               q.  Otherwise 0 <= t < q < PyLong_BASE: use the next digit, or
+               stop if there is none, in which case the remainder is t.  A
+               step is inconclusive with probability about 1/PyLong_BASE,
+               unless b divides a almost exactly.
+
+               If t < 0 then it was at least 0 one digit earlier, so
+               |a| - q * |b| > -q * B.  Since |b| >= y * B, the quotient is
+               q - 1 if q <= y, and the remainder is not 0. */
+            const digit *pa = a->long_value.ob_digit;
+            const digit *pb = b->long_value.ob_digit;
+            while (t >= 0 && t < (stwodigits)q && i > 0) {
+                --i;
+                t = t * PyLong_BASE + pa[i] - (stwodigits)q * pb[i];
+            }
+            if (t >= 0 || q <= y) {
+                stwodigits z = (stwodigits)q - (t < 0);
+                if (!_PyLong_SameSign(a, b)) {
+                    z = -z - (t != 0);  /* round down */
+                }
+                return (PyObject *)_PyLong_FromSTwoDigits(z);
+            }
+        }
+    }
+
+#if WITH_PYLONG_MODULE
+    if (size_b > 300 && (size_a - size_b) > 150) {
+        /* Switch to _pylong.int_divmod(). See comments in l_divmod(). */
+        if (pylong_int_divmod(a, b, &div, NULL) < 0) {
+            return NULL;
+        }
+        return (PyObject *)div;
+    }
+#endif
+    if (size_b == 0) {
+        PyErr_SetString(PyExc_ZeroDivisionError, "division by zero");
+        return NULL;
+    }
+    if (size_a < size_b) {
+        /* |a| < |b|. */
+        if (size_a == 0 || _PyLong_SameSign(a, b)) {
+            return _PyLong_GetZero();
+        }
+        return PyLong_FromLong(-1);
+    }
+
+    /* Divide |a| by |b|.  Unlike l_divmod(), don't adjust the remainder:
+       all that matters is whether it is zero. */
+    int exact;
+    if (size_b == 1) {
+        digit rem;
+        div = divrem1(a, b->long_value.ob_digit[0], &rem);
+        if (div == NULL) {
+            return NULL;
+        }
+        exact = (rem == 0);
+    }
+    else {
+        PyLongObject *rem;
+        div = x_divrem(a, b, &rem);
+        if (div == NULL) {
+            return NULL;
+        }
+        exact = _PyLong_IsZero(rem);
+        Py_DECREF(rem);
+    }
+    if (!_PyLong_SameSign(a, b)) {
+        if (!exact) {
+            /* Round down: add 1 to |div|, in place if there is no carry. */
+            if (!_PyLong_IsZero(div)
+                && div->long_value.ob_digit[0] < PyLong_MASK)
+            {
+                div->long_value.ob_digit[0]++;
+            }
+            else {
+                Py_SETREF(div,
+                          long_add(div, (PyLongObject *)_PyLong_GetOne()));
+                if (div == NULL) {
+                    return NULL;
+                }
+            }
+        }
+        _PyLong_Negate(&div);
+    }
+    return (PyObject *)maybe_small_long(div);
+}
+
 static PyObject *
 long_div(PyObject *a, PyObject *b)
 {
-    PyLongObject *div;
-
     CHECK_BINOP(a, b);
 
     if (_PyLong_DigitCount((PyLongObject*)a) == 1 && _PyLong_DigitCount((PyLongObject*)b) == 1) {
         return fast_floor_div((PyLongObject*)a, (PyLongObject*)b);
     }
-
-    if (l_divmod((PyLongObject*)a, (PyLongObject*)b, &div, NULL) < 0)
-        div = NULL;
-    return (PyObject *)div;
+    return large_floor_div((PyLongObject*)a, (PyLongObject*)b);
 }
 
 /* PyLong/PyLong -> float, with correctly rounded result. */
@@ -6662,7 +6949,7 @@ PyTypeObject PyLong_Type = {
     0,                                          /* tp_getattr */
     0,                                          /* tp_setattr */
     0,                                          /* tp_as_async */
-    long_to_decimal_string,                     /* tp_repr */
+    long_repr,                                  /* tp_repr */
     &long_as_number,                            /* tp_as_number */
     0,                                          /* tp_as_sequence */
     0,                                          /* tp_as_mapping */

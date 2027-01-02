@@ -747,20 +747,20 @@ Formatter Objects
       .. versionchanged:: 3.3
          Previously, the default format was hard-coded as in this example:
          ``2010-09-06 22:38:15,292`` where the part before the comma is
-         handled by a strptime format string (``'%Y-%m-%d %H:%M:%S'``), and the
-         part after the comma is a millisecond value. Because strptime does not
+         handled by a strftime format string (``'%Y-%m-%d %H:%M:%S'``), and the
+         part after the comma is a millisecond value. Because strftime does not
          have a format placeholder for milliseconds, the millisecond value is
          appended using another format string, ``'%s,%03d'`` --- and both of these
          format strings have been hardcoded into this method. With the change,
          these strings are defined as class-level attributes which can be
          overridden at the instance level when desired. The names of the
-         attributes are ``default_time_format`` (for the strptime format string)
+         attributes are ``default_time_format`` (for the strftime format string)
          and ``default_msec_format`` (for appending the millisecond value).
 
       .. versionchanged:: 3.9
          The ``default_msec_format`` can be ``None``.
 
-   .. method:: formatException(exc_info)
+   .. method:: formatException(ei)
 
       Formats the specified exception information (a standard exception tuple as
       returned by :func:`sys.exc_info`) as a string. This default implementation
@@ -919,7 +919,7 @@ wire).
    :param exc_info: An exception tuple with the current exception information,
       as returned by :func:`sys.exc_info`,
       or ``None`` if no exception information is available.
-   :type exc_info: tuple[type[BaseException], BaseException, types.TracebackType] | None
+   :type exc_info: tuple[type[BaseException], BaseException, types.TracebackType | None] | tuple[None, None, None] | None
 
    :param func: The name of the function or method
       from which the logging call was invoked.
@@ -1338,10 +1338,10 @@ functions.
 
    .. versionadded:: 3.12
 
-.. function:: makeLogRecord(attrdict)
+.. function:: makeLogRecord(dict)
 
    Creates and returns a new :class:`LogRecord` instance whose attributes are
-   defined by *attrdict*. This function is useful for taking a pickled
+   defined by *dict*. This function is useful for taking a pickled
    :class:`LogRecord` attribute dictionary, sent over a socket, and reconstituting
    it as a :class:`LogRecord` instance at the receiving end.
 

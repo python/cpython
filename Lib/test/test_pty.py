@@ -193,8 +193,18 @@ class PtyTest(unittest.TestCase):
         s2 = _readline(master_fd)
         self.assertEqual(b'For my pet fish, Eric.\n', normalize_output(s2))
 
-    @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
     def test_fork(self):
+        self._check_fork()
+
+    @unittest.skipUnless(hasattr(os, "forkpty") and hasattr(os, "login_tty"),
+                         "requires both forkpty and login_tty")
+    def test_fork_fallback(self):
+        self.addCleanup(setattr, os, "forkpty", os.forkpty)
+        del os.forkpty
+        self._check_fork()
+
+    @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
+    def _check_fork(self):
         debug("calling pty.fork()")
         pid, master_fd = pty.fork()
         self.addCleanup(os.close, master_fd)

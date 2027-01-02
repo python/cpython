@@ -1,0 +1,2 @@
+Support WASI SDK 35. Running the WASI build now requires Wasmtime 51 or newer
+with the component model threading feature enabled.

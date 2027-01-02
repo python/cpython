@@ -3438,6 +3438,17 @@ class TestStack(unittest.TestCase):
             ['  File "foo.py", line 1, in fred\n    line\n'],
             s.format())
 
+    @support.subTests("extracted_list", [
+        [('foo.py', 1, 'fred', 'line')],
+        [traceback.FrameSummary('foo.py', 1, 'fred', line='line')],
+        traceback.StackSummary.from_list([('foo.py', 1, 'fred', 'line')]),
+    ])
+    def test_print_list_matches_format_list(self, extracted_list):
+        file = StringIO()
+        traceback.print_list(extracted_list, file=file)
+        formatted_lines = traceback.format_list(extracted_list)
+        self.assertEqual(file.getvalue(), ''.join(formatted_lines))
+
     def test_locals(self):
         linecache.updatecache('/foo.py', globals())
         c = test_code('/foo.py', 'method')
@@ -5683,7 +5694,17 @@ class TestLazyImportSuggestions(unittest.TestCase):
 class LazyImportTest(unittest.TestCase):
     @support.cpython_only
     def test_lazy_import(self):
-        ensure_lazy_imports("traceback", {"_colorize"})
+        ensure_lazy_imports(
+            "traceback",
+            {
+                "_colorize",
+                "codeop",
+                "importlib.util",
+                "pathlib",
+                "tokenize",
+                "warnings",
+            },
+        )
 
 
 if __name__ == "__main__":

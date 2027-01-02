@@ -171,7 +171,8 @@ on a per-module basis in Python 3.7 using a :mod:`__future__` import::
 
     from __future__ import annotations
 
-It will become the default in Python 3.10.
+This was originally planned to become the default in Python 3.10, but the
+change was delayed and ultimately canceled.  See :pep:`649` and :pep:`749`.
 
 .. seealso::
 
@@ -248,7 +249,7 @@ locales are available on the running system, it has the downside of having no
 effect on extension modules (such as GNU ``readline``), child processes running
 non-Python applications, and child processes running older versions of Python.
 To reduce the risk of corrupting text data when communicating with such
-components, Python 3.7 also implements :ref:`whatsnew37-pep540`).
+components, Python 3.7 also implements :ref:`whatsnew37-pep538`.
 
 The UTF-8 mode is enabled by default when the locale is ``C`` or ``POSIX``, and
 the :pep:`538` locale coercion feature fails to change it to a UTF-8 based
@@ -1085,7 +1086,7 @@ itertools
 
 :func:`itertools.islice` now accepts
 :meth:`integer-like objects <object.__index__>` as start, stop,
-and slice arguments.
+and step arguments.
 (Contributed by Will Roberts in :issue:`30537`.)
 
 

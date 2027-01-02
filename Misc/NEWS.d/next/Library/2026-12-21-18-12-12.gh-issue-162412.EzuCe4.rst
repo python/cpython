@@ -1,0 +1,2 @@
+Fix a reference leak in :mod:`ctypes` callbacks on Windows
+when the conversion of an argument fails.

@@ -68,7 +68,7 @@ typedef struct TaskObj {
     PyObject *task_context;
     struct llist_node task_node;
 #ifdef Py_GIL_DISABLED
-    // unique id of the thread state where the task was registered
+    // ID of the registering thread state, or zero if the task is unregistered.
     uint64_t task_tstate_id;
 #endif
 } TaskObj;
@@ -872,6 +872,7 @@ future_cancel(asyncio_state *state, FutureObj *fut, PyObject *msg)
 }
 
 /*[clinic input]
+@vectorcall
 _asyncio.Future.__init__
 
     *
@@ -893,7 +894,7 @@ This class is *almost* compatible with concurrent.futures.Future.
 
 static int
 _asyncio_Future___init___impl(FutureObj *self, PyObject *loop)
-/*[clinic end generated code: output=9ed75799eaccb5d6 input=89af317082bc0bf8]*/
+/*[clinic end generated code: output=9ed75799eaccb5d6 input=28ff6d3b6c3aa828]*/
 
 {
     return future_init(self, loop);
@@ -1083,7 +1084,7 @@ _asyncio.Future.add_done_callback
     fn: object
     /
     *
-    context: object = NULL
+    context: object = None
 
 Add a callback to be run when the future becomes done.
 
@@ -1095,10 +1096,10 @@ scheduled with call_soon.
 static PyObject *
 _asyncio_Future_add_done_callback_impl(FutureObj *self, PyTypeObject *cls,
                                        PyObject *fn, PyObject *context)
-/*[clinic end generated code: output=922e9a4cbd601167 input=f4f6adb074cd3e0f]*/
+/*[clinic end generated code: output=922e9a4cbd601167 input=2cb9b22485841753]*/
 {
     asyncio_state *state = get_asyncio_state_by_cls(cls);
-    if (context == NULL) {
+    if (context == Py_None) {
         context = PyContext_CopyCurrent();
         if (context == NULL) {
             return NULL;
@@ -1734,6 +1735,7 @@ static PyType_Slot Future_slots[] = {
     {Py_tp_methods, FutureType_methods},
     {Py_tp_getset, FutureType_getsetlist},
     {Py_tp_init, _asyncio_Future___init__},
+    {Py_tp_vectorcall, _asyncio_Future_vectorcall},
     {Py_tp_new, PyType_GenericNew},
     {Py_tp_finalize, FutureObj_finalize},
 
@@ -2186,7 +2188,7 @@ register_task(_PyThreadStateImpl *ts, TaskObj *task)
         return;
     }
 #ifdef Py_GIL_DISABLED
-    task->task_tstate_id = ts->base.id;
+    _Py_atomic_store_uint64_relaxed(&task->task_tstate_id, ts->base.id);
 #endif
     struct llist_node *head = &ts->asyncio_tasks_head;
     llist_insert_tail(head, &task->task_node);
@@ -2201,16 +2203,26 @@ unregister_task_safe(TaskObj *task)
         return;
     }
     llist_remove(&task->task_node);
+#ifdef Py_GIL_DISABLED
+    _Py_atomic_store_uint64_release(&task->task_tstate_id, 0);
+#endif
 }
 
 static void
 unregister_task(TaskObj *task)
 {
 #ifdef Py_GIL_DISABLED
+    // Registration sets the ID before linking, and removal clears it after
+    // unlinking. An unregistered task needs no list synchronization. Its
+    // links cannot be inspected here: neighbors may modify them while linked.
+    uint64_t owner = _Py_atomic_load_uint64_relaxed(&task->task_tstate_id);
+    if (owner == 0) {
+        return;
+    }
     PyThreadState *tstate = _PyThreadState_GET();
     // The task can only be on this thread's list if this thread state
     // registered it, in which case no locking is needed.
-    if (task->task_tstate_id == tstate->id) {
+    if (owner == tstate->id) {
         unregister_task_safe(task);
     }
     else {
@@ -2290,6 +2302,7 @@ swap_current_task(_PyThreadStateImpl *ts, PyObject *loop, PyObject *task)
 /* ----- Task */
 
 /*[clinic input]
+@vectorcall
 _asyncio.Task.__init__
 
     coro: object
@@ -2306,7 +2319,7 @@ static int
 _asyncio_Task___init___impl(TaskObj *self, PyObject *coro, PyObject *loop,
                             PyObject *name, PyObject *context,
                             int eager_start)
-/*[clinic end generated code: output=7aced2d27836f1a1 input=18e3f113a51b829d]*/
+/*[clinic end generated code: output=7aced2d27836f1a1 input=de87c52b0800ab4b]*/
 {
     if (future_init((FutureObj*)self, loop)) {
         return -1;
@@ -2353,7 +2366,7 @@ _asyncio_Task___init___impl(TaskObj *self, PyObject *coro, PyObject *loop,
         // store the task counter as PyLong in the name
         // for deferred formatting in get_name
 #ifdef Py_GIL_DISABLED
-        unsigned long long counter = _Py_atomic_add_uint64(&state->task_name_counter, 1) + 1;
+        unsigned long long counter = _Py_atomic_add_uint64_relaxed(&state->task_name_counter, 1) + 1;
 #else
         unsigned long long counter = ++state->task_name_counter;
 #endif
@@ -2593,8 +2606,9 @@ _asyncio_Task_cancel_impl(TaskObj *self, PyObject *msg)
         PyObject *res;
         int is_true;
 
-        res = PyObject_CallMethodOneArg(self->task_fut_waiter,
-                                           &_Py_ID(cancel), msg);
+        PyObject *fut_waiter = Py_NewRef(self->task_fut_waiter);
+        res = PyObject_CallMethodOneArg(fut_waiter, &_Py_ID(cancel), msg);
+        Py_DECREF(fut_waiter);
         if (res == NULL) {
             return NULL;
         }
@@ -2952,6 +2966,7 @@ static PyType_Slot Task_slots[] = {
     {Py_tp_methods, TaskType_methods},
     {Py_tp_getset, TaskType_getsetlist},
     {Py_tp_init, _asyncio_Task___init__},
+    {Py_tp_vectorcall, _asyncio_Task_vectorcall},
     {Py_tp_new, PyType_GenericNew},
     {Py_tp_finalize, TaskObj_finalize},
 
@@ -3238,8 +3253,8 @@ task_step_handle_result_impl(asyncio_state *state, TaskObj *task, PyObject *resu
         }
         Py_DECREF(tmp);
 
-        /* task._fut_waiter = result */
-        task->task_fut_waiter = result;  /* no incref is necessary */
+        /* Ownership transfer: `result` is a borrowed reference now */
+        task->task_fut_waiter = result;
 
         if (task->task_must_cancel) {
             PyObject *r;
@@ -3251,8 +3266,10 @@ task_step_handle_result_impl(asyncio_state *state, TaskObj *task, PyObject *resu
             //
             // See https://github.com/python/cpython/issues/126138
             PyObject *task_cancel_msg = Py_NewRef(task->task_cancel_msg);
+            Py_INCREF(result);
             r = PyObject_CallMethodOneArg(result, &_Py_ID(cancel),
                                           task_cancel_msg);
+            Py_DECREF(result);
             Py_DECREF(task_cancel_msg);
 
             if (r == NULL) {
@@ -3350,8 +3367,8 @@ task_step_handle_result_impl(asyncio_state *state, TaskObj *task, PyObject *resu
         }
         Py_DECREF(tmp);
 
-        /* task._fut_waiter = result */
-        task->task_fut_waiter = result;  /* no incref is necessary */
+        /* Ownership transfer: `result` is a borrowed reference now */
+        task->task_fut_waiter = result;
 
         if (task->task_must_cancel) {
             PyObject *r;
@@ -3363,8 +3380,10 @@ task_step_handle_result_impl(asyncio_state *state, TaskObj *task, PyObject *resu
             //
             // See https://github.com/python/cpython/issues/126138
             PyObject *task_cancel_msg = Py_NewRef(task->task_cancel_msg);
+            Py_INCREF(result);
             r = PyObject_CallMethodOneArg(result, &_Py_ID(cancel),
                                           task_cancel_msg);
+            Py_DECREF(result);
             Py_DECREF(task_cancel_msg);
 
             if (r == NULL) {
@@ -3491,17 +3510,36 @@ task_eager_start(_PyThreadStateImpl *ts, asyncio_state *state, TaskObj *task)
 
     int retval = 0;
 
+    // gh-157299: the eager step must record the awaited_by edge
+    int eager_edge = TaskOrFuture_Check(state, prevtask);
     PyObject *stepres;
     Py_BEGIN_CRITICAL_SECTION(task);
-    stepres = task_step_impl(state, task, NULL);
-    Py_END_CRITICAL_SECTION();
+    if (eager_edge &&
+        future_awaited_by_add(state, (FutureObj *)task, prevtask) < 0)
+    {
+        eager_edge = 0;
+        task->task_log_destroy_pending = 0;
+        unregister_task(task);
+        stepres = NULL;
+    }
+    else {
+        stepres = task_step_impl(state, task, NULL);
+    }
+
+    PyObject *exc = stepres == NULL ? PyErr_GetRaisedException() : NULL;
+    if (eager_edge) {
+        int res = future_awaited_by_discard(state, (FutureObj *)task, prevtask);
+        if (res) {
+            retval = -1;
+        }
+    }
     if (stepres == NULL) {
-        PyObject *exc = PyErr_GetRaisedException();
         _PyErr_ChainExceptions1(exc);
         retval = -1;
     } else {
         Py_DECREF(stepres);
     }
+    Py_END_CRITICAL_SECTION();
 
     PyObject *curtask = swap_current_task(ts, task->task_loop, prevtask);
     Py_DECREF(prevtask);
@@ -4195,6 +4233,23 @@ _asyncio_future_discard_from_awaited_by_impl(PyObject *module, PyObject *fut,
     Py_RETURN_NONE;
 }
 
+/*[clinic input]
+_asyncio._clear_caches
+
+Clear internal caches. Used for internal tests.
+[clinic start generated code]*/
+
+static PyObject *
+_asyncio__clear_caches_impl(PyObject *module)
+/*[clinic end generated code: output=9691a293f83d4303 input=6e1ae31e51dc906c]*/
+{
+    asyncio_state *state = get_asyncio_state(module);
+    if (PySet_Clear(state->iscoroutine_typecache) < 0) {
+        return NULL;
+    }
+    Py_RETURN_NONE;
+}
+
 static int
 module_traverse(PyObject *mod, visitproc visit, void *arg)
 {
@@ -4366,6 +4421,7 @@ static PyMethodDef asyncio_methods[] = {
     _ASYNCIO_ALL_TASKS_METHODDEF
     _ASYNCIO_FUTURE_ADD_TO_AWAITED_BY_METHODDEF
     _ASYNCIO_FUTURE_DISCARD_FROM_AWAITED_BY_METHODDEF
+    _ASYNCIO__CLEAR_CACHES_METHODDEF
     {NULL, NULL}
 };
 

@@ -225,6 +225,8 @@ class UnparseTestCase(ASTTestCase):
             r'''t"""Value: {value =\
 }"""'''
         )
+        source = "t'''" + r"\x27\x27\x27\x22\x22\x22" + "{\nx\n}'''"
+        self.check_ast_roundtrip(source)
 
     def test_tstring_with_nonsensical_str_field(self):
         # `value` suggests that the original code is `t'{test1}`, but `str` suggests otherwise
@@ -306,6 +308,11 @@ class UnparseTestCase(ASTTestCase):
             )),
             '''t"{'foo'!r}"''',
         )
+
+    def test_none_coalescing_operator(self):
+        self.check_ast_roundtrip("a ?? c")
+        self.check_ast_roundtrip("a or b.func() ?? c")
+        self.check_ast_roundtrip("(a if True else b.func()) ?? c ?? c")
 
     def test_strings(self):
         self.check_ast_roundtrip("u'foo'")
@@ -719,6 +726,16 @@ class UnparseTestCase(ASTTestCase):
         src = 'match x:\n    ' + case + '\n        pass'
         self.check_src_roundtrip(src)
 
+    def test_optimized_complex_patterns(self):
+        for key in ("1+2j", "-5j", "0-5j", "-0j", "0-0j", "1+1e1000j"):
+            for pattern in (key, f"{{{key}: _}}"):
+                with self.subTest(pattern=pattern):
+                    src = f"match x:\n    case {pattern}:\n        pass"
+                    tree = ast.parse(src, optimize=1)
+                    new_tree = ast.parse(ast.unparse(tree), optimize=1)
+                    # assertASTEqual doesn't distinguish signed zeros.
+                    self.assertEqual(ast.dump(tree), ast.dump(new_tree))
+
 
 class CosmeticTestCase(ASTTestCase):
     """Test if there are cosmetic issues caused by unnecessary additions"""
@@ -920,6 +937,12 @@ class CosmeticTestCase(ASTTestCase):
         self.check_ast_roundtrip("""f"{x:\\\\\\n}" """)
 
         self.check_ast_roundtrip("""f"{x:\\\\\\\\ }" """)
+
+    def test_braces_in_format_spec(self):
+        for prefix in "ft":
+            self.check_ast_roundtrip(prefix + r'"{value:\x7b>3}"')
+            self.check_ast_roundtrip(prefix + r'"{value:\x7d>3}"')
+        self.check_ast_roundtrip(r't"{value:\x7bwidth\x7d}"')
 
     def test_quote_in_format_spec(self):
         self.check_ast_roundtrip("""f"{x:'}" """)

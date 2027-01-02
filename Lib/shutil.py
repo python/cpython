@@ -7,7 +7,7 @@ XXX The functions here don't copy the resource fork or other metadata on Mac.
 import os
 import sys
 import stat
-import fnmatch
+lazy import fnmatch
 import collections
 import errno
 
@@ -633,7 +633,9 @@ def copytree(src, dst, symlinks=False, ignore=None, copy_function=copy2,
              *, copy_dir_stat=True):
     """Recursively copy a directory tree and return the destination directory.
 
-    If exception(s) occur, an Error is raised with a list of reasons.
+    If scanning `src` or creating `dst` fails, the OSError is raised
+    directly. Any OSError raised later, while copying, is collected and
+    reported in a single Error at the end.
 
     If the optional symlinks flag is true, symbolic links in the
     source tree result in symbolic links in the destination tree; if
@@ -1608,6 +1610,7 @@ def which(cmd, mode=os.F_OK | os.X_OK, path=None):
     path.
 
     """
+    cmd = os.fspath(cmd)
     use_bytes = isinstance(cmd, bytes)
 
     # If we're given a path with a directory part, look it up directly rather

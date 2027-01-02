@@ -5,6 +5,7 @@ import io
 import marshal
 import os
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -15,6 +16,7 @@ try:
     import _remote_debugging
     import profiling.sampling
     import profiling.sampling.sample
+    from profiling.sampling._control import ControlServer
     from profiling.sampling.pstats_collector import PstatsCollector
     from profiling.sampling.stack_collector import CollapsedStackCollector
     from profiling.sampling.sample import SampleProfiler, _is_process_running
@@ -25,8 +27,12 @@ except ImportError:
     )
 
 from test.support import (
+    captured_stderr,
+    captured_stdout,
     requires_remote_subprocess_debugging,
     SHORT_TIMEOUT,
+    os_helper,
+    socket_helper,
 )
 
 from .helpers import (
@@ -508,7 +514,10 @@ do_work()
                 if ";" in stack_trace:
                     stack_parts = stack_trace.split(";")
                     for part in stack_parts:
-                        # Each part should be file:function:line
+                        # Special frames, such as <GC> and <unreadable frame>,
+                        # do not have file and line information.
+                        if part.startswith("<") and part.endswith(">"):
+                            continue
                         self.assertIn(":", part)
 
     def test_sampling_all_threads(self):
@@ -710,7 +719,7 @@ class TestSampleProfilerErrorHandling(unittest.TestCase):
             with self.subTest(args=args):
                 test_args = ["profiling.sampling.cli", "run", "--live"] + args + ["test.py"]
                 with mock.patch("sys.argv", test_args):
-                    with self.assertRaises(SystemExit) as cm:
+                    with captured_stderr(), self.assertRaises(SystemExit) as cm:
                                     main()
                     self.assertNotEqual(cm.exception.code, 0)
 
@@ -722,7 +731,7 @@ class TestSampleProfilerErrorHandling(unittest.TestCase):
         ]
 
         with mock.patch("sys.argv", test_args):
-            with self.assertRaises(SystemExit) as cm:
+            with captured_stderr(), self.assertRaises(SystemExit) as cm:
                     main()
             self.assertNotEqual(cm.exception.code, 0)
 
@@ -732,7 +741,7 @@ class TestSampleProfilerErrorHandling(unittest.TestCase):
         test_args = ["profiling.sampling.cli", "run", "--live", "--sort=nsamples", "test.py"]
 
         with mock.patch("sys.argv", test_args):
-            with self.assertRaises(SystemExit) as cm:
+            with captured_stderr(), self.assertRaises(SystemExit) as cm:
                     main()
             self.assertNotEqual(cm.exception.code, 0)
 
@@ -740,7 +749,7 @@ class TestSampleProfilerErrorHandling(unittest.TestCase):
         test_args = ["profiling.sampling.cli", "run", "--live", "--limit=15", "test.py"]
 
         with mock.patch("sys.argv", test_args):
-            with self.assertRaises(SystemExit) as cm:
+            with captured_stderr(), self.assertRaises(SystemExit) as cm:
                     main()
             self.assertNotEqual(cm.exception.code, 0)
 
@@ -788,12 +797,13 @@ asyncio.run(supervisor())
         """
         with test_subprocess(self.async_script, wait_for_working=True) as subproc:
             collector = CollapsedStackCollector(1000, skip_idle=False)
-            profiling.sampling.sample.sample(
-                subproc.process.pid,
-                collector,
-                duration_sec=PROFILING_DURATION_SEC,
-                async_aware=async_aware_mode,
-            )
+            with captured_stdout():
+                profiling.sampling.sample.sample(
+                    subproc.process.pid,
+                    collector,
+                    duration_sec=PROFILING_DURATION_SEC,
+                    async_aware=async_aware_mode,
+                )
 
         # Count samples per function from collapsed stacks
         # stack_counter keys are (call_tree, thread_id) where call_tree
@@ -951,3 +961,44 @@ class TestDeepGeneratorFrameCache(unittest.TestCase):
             f"missing the entry point function 'run_forever'. This indicates "
             f"incomplete stacks are being returned, likely due to frame cache "
             f"storing partial stack traces.")
+
+
+@requires_remote_subprocess_debugging()
+@socket_helper.skip_unless_bind_unix_socket
+class TestControlSocketIntegration(unittest.TestCase):
+    """Test the --control socket with an in-process sampler."""
+
+    def test_control_socket_disable_enable_quit_cycle(self):
+        path = socket_helper.create_unix_domain_name()
+        self.addCleanup(os_helper.unlink, path)
+        server = ControlServer(f"unix:{path}")
+        self.addCleanup(server.stop)
+        server.start()
+
+        # Keep the target alive until the profiler has stopped on quit.
+        script = f"""
+import socket
+with socket.socket(socket.AF_UNIX) as client:
+    client.settimeout({SHORT_TIMEOUT})
+    client.connect({path!r})
+    with client.makefile("rb") as replies:
+        for command in (b"disable", b"status", b"enable", b"status", b"quit"):
+            client.sendall(command + b"\\n")
+            _test_sock.sendall(replies.readline())
+_test_sock.recv(1)
+"""
+        collector = PstatsCollector(sample_interval_usec=1000, skip_idle=False)
+        with test_subprocess(script) as target:
+            with captured_stdout():
+                profiling.sampling.sample.sample(
+                    target.process.pid, collector, duration_sec=SHORT_TIMEOUT,
+                    control_server=server,
+                )
+            self.assertFalse(server.running, "sample() did not exit on quit")
+            target.socket.shutdown(socket.SHUT_WR)
+            with target.socket.makefile("rb") as replies:
+                self.assertEqual(
+                    replies.read(),
+                    b"ok\nok enabled=False\nok\nok enabled=True\nok\n",
+                )
+            self.assertEqual(target.process.wait(timeout=SHORT_TIMEOUT), 0)

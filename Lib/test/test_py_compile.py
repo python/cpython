@@ -9,8 +9,14 @@ import tempfile
 import unittest
 
 from test import support
-from test.support import os_helper, script_helper
+from test.support import import_helper, os_helper, script_helper
 from test.support.os_helper import SourceDateEpochTestMeta
+
+
+class LazyImportTest(unittest.TestCase):
+    @support.cpython_only
+    def test_lazy_import(self):
+        import_helper.ensure_lazy_imports("py_compile", {"traceback"})
 
 
 class PyCompileTestsBase:

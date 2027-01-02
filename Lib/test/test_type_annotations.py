@@ -153,7 +153,11 @@ class TypeAnnotationTests(unittest.TestCase):
         self.assertEqual(D.__annotations__, {})
 
     def test_partially_executed_module(self):
-        partialexe = import_helper.import_fresh_module("test.typinganndata.partialexecution")
+        # Results are different with and without lazy imports, we need both:
+        partialexe = import_helper.import_fresh_module(
+            "test.typinganndata.partialexecution",
+            eager_imports=False,
+        )
         self.assertEqual(
             partialexe.a.__annotations__,
             {"v1": int, "v2": int},
@@ -461,6 +465,48 @@ class DeferredEvaluationTests(unittest.TestCase):
                 check_syntax_error(self, prelude + "(x): {y async for y in x}", "asynchronous comprehension outside of an asynchronous function")
                 check_syntax_error(self, prelude + "(x): {y: y async for y in x}", "asynchronous comprehension outside of an asynchronous function")
 
+    def test_no_walrus_in_comprehension_in_annotations(self):
+        msg = "assignment expression within a comprehension cannot be used within an annotation"
+        preludes = [
+            "",
+            "class X:\n ",
+            "def f():\n ",
+            "async def f():\n ",
+            "from __future__ import annotations\n",
+            "from __future__ import annotations\nclass X:\n ",
+            "from __future__ import annotations\ndef f():\n ",
+            "from __future__ import annotations\nasync def f():\n ",
+        ]
+        snippets = [
+            "x: [(y := 3) for _ in (1,)]",
+            "(x): [(y := 3) for _ in (1,)]",
+            "x: {(y := 3) for _ in (1,)}",
+            "x: {1: (y := 3) for _ in (1,)}",
+            "x: ((y := 3) for _ in (1,))",
+            "x: [[(y := 3) for _ in (1,)] for _ in (1,)]",
+            "def func(x: [(y := 3) for _ in (1,)]): ...",
+            "def func() -> [(y := 3) for _ in (1,)]: ...",
+            "def func[T](x: [(y := 3) for _ in (1,)]): ...",
+        ]
+        for prelude in preludes:
+            for snippet in snippets:
+                with self.subTest(prelude=prelude, snippet=snippet):
+                    check_syntax_error(self, prelude + snippet, msg)
+
+    def test_walrus_in_comprehension_inside_lambda_in_annotation(self):
+        ns = run_code("""
+            x: (lambda: [(y := 3) for _ in (1,)])
+            def func(a: (lambda: [(z := 4) for _ in (1,)])): ...
+            class C:
+                w: (lambda: [(u := 5) for _ in (1,)])
+        """)
+        self.assertEqual(ns["__annotate__"](1)["x"](), [3])
+        self.assertEqual(ns["func"].__annotations__["a"](), [4])
+        self.assertEqual(ns["C"].__annotations__["w"](), [5])
+        self.assertNotIn("y", ns)
+        self.assertNotIn("z", ns)
+        self.assertNotIn("u", ns)
+
     def test_ignore_non_simple_annotations(self):
         ns = run_code("class X: (y): int")
         self.assertEqual(ns["X"].__annotations__, {})
@@ -504,6 +550,32 @@ class DeferredEvaluationTests(unittest.TestCase):
                 __classdict__: int
         """)
         self.assertEqual(ns["C"].__annotations__, {"__classdict__": int})
+
+    def test_class_binds_dunder_classdict(self):
+        # The class body binding __classdict__ must not hide the cell that
+        # annotation and type parameter scopes use to see the class namespace.
+        for binding in (
+            "__classdict__ = 1",
+            "__classdict__: str = 1",
+            "for __classdict__ in (1,): pass",
+            "global __classdict__",
+        ):
+            with self.subTest(binding=binding):
+                ns = run_code(f"""
+                    class C:
+                        {binding}
+                        y = int
+                        def f(x: y): pass
+                        class D[T: y]: pass
+                        class E[T]: pass
+                        type A[T: y] = y
+                """)
+                C = ns["C"]
+                self.assertEqual(C.f.__annotations__, {"x": int})
+                self.assertIs(C.D.__type_params__[0].__bound__, int)
+                self.assertEqual(C.E.__type_params__[0].__name__, "T")
+                self.assertIs(C.A.__type_params__[0].__bound__, int)
+                self.assertIs(C.A.__value__, int)
 
     def test_future_annotations(self):
         code = """

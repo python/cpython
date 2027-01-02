@@ -618,8 +618,6 @@ codegen_unwind_fblock(compiler *c, location *ploc,
             RETURN_IF_ERROR(codegen_call_exit_with_nones(c, *ploc));
             if (info->fb_type == COMPILE_FBLOCK_ASYNC_WITH) {
                 ADDOP_I(c, *ploc, GET_AWAITABLE, 2);
-                ADDOP(c, *ploc, PUSH_NULL);
-                ADDOP_LOAD_CONST(c, *ploc, Py_None);
                 ADD_YIELD_FROM(c, *ploc, 1);
             }
             ADDOP(c, *ploc, POP_TOP);
@@ -656,9 +654,12 @@ codegen_unwind_fblock(compiler *c, location *ploc,
     Py_UNREACHABLE();
 }
 
-/** Unwind block stack. If loop is not NULL, then stop when the first loop is encountered. */
+/** Unwind block stack. If loop is not NULL, then stop when the first loop is encountered.
+ * origin_loc is the location of the statement that causes the unwinding:
+ * unwinding a with or try/finally block makes *ploc artificial, so errors
+ * use origin_loc instead. */
 static int
-codegen_unwind_fblock_stack(compiler *c, location *ploc,
+codegen_unwind_fblock_stack(compiler *c, location *ploc, location origin_loc,
                             int preserve_tos, fblockinfo **loop)
 {
     fblockinfo *top = _PyCompile_TopFBlock(c);
@@ -667,7 +668,7 @@ codegen_unwind_fblock_stack(compiler *c, location *ploc,
     }
     if (top->fb_type == COMPILE_FBLOCK_EXCEPTION_GROUP_HANDLER) {
         return _PyCompile_Error(
-            c, *ploc, "'break', 'continue' and 'return' cannot appear in an except* block");
+            c, origin_loc, "'break', 'continue' and 'return' cannot appear in an except* block");
     }
     if (loop != NULL && (top->fb_type == COMPILE_FBLOCK_WHILE_LOOP ||
                          top->fb_type == COMPILE_FBLOCK_FOR_LOOP ||
@@ -678,7 +679,7 @@ codegen_unwind_fblock_stack(compiler *c, location *ploc,
     fblockinfo copy = *top;
     _PyCompile_PopFBlock(c, top->fb_type, top->fb_block);
     RETURN_IF_ERROR(codegen_unwind_fblock(c, ploc, &copy, preserve_tos));
-    RETURN_IF_ERROR(codegen_unwind_fblock_stack(c, ploc, preserve_tos, loop));
+    RETURN_IF_ERROR(codegen_unwind_fblock_stack(c, ploc, origin_loc, preserve_tos, loop));
     RETURN_IF_ERROR(_PyCompile_PushFBlock(c, copy.fb_loc, copy.fb_type, copy.fb_block,
                           copy.fb_exit, copy.fb_datum));
     return SUCCESS;
@@ -1986,6 +1987,9 @@ codegen_jump_if(compiler *c, location loc,
         /* fallback to general implementation */
         break;
     case BoolOp_kind: {
+        if (e->v.BoolOp.op == Coalesce) {
+            break;
+        }
         asdl_expr_seq *s = e->v.BoolOp.values;
         Py_ssize_t i, n = asdl_seq_LEN(s) - 1;
         assert(n >= 0);
@@ -2225,8 +2229,6 @@ codegen_async_for(compiler *c, stmt_ty s)
     /* SETUP_FINALLY to guard the __anext__ call */
     ADDOP_JUMP(c, loc, SETUP_FINALLY, except);
     ADDOP(c, loc, GET_ANEXT);
-    ADDOP(c, loc, PUSH_NULL);
-    ADDOP_LOAD_CONST(c, loc, Py_None);
     USE_LABEL(c, send);
     ADD_YIELD_FROM(c, loc, 1);
     ADDOP(c, loc, POP_BLOCK);  /* for SETUP_FINALLY */
@@ -2310,7 +2312,7 @@ codegen_return(compiler *c, stmt_ty s)
         ADDOP(c, loc, NOP);
     }
 
-    RETURN_IF_ERROR(codegen_unwind_fblock_stack(c, &loc, preserve_tos, NULL));
+    RETURN_IF_ERROR(codegen_unwind_fblock_stack(c, &loc, loc, preserve_tos, NULL));
     if (s->v.Return.value == NULL) {
         ADDOP_LOAD_CONST(c, loc, Py_None);
     }
@@ -2329,7 +2331,7 @@ codegen_break(compiler *c, location loc)
     location origin_loc = loc;
     /* Emit instruction with line number */
     ADDOP(c, loc, NOP);
-    RETURN_IF_ERROR(codegen_unwind_fblock_stack(c, &loc, 0, &loop));
+    RETURN_IF_ERROR(codegen_unwind_fblock_stack(c, &loc, origin_loc, 0, &loop));
     if (loop == NULL) {
         return _PyCompile_Error(c, origin_loc, "'break' outside loop");
     }
@@ -2345,7 +2347,7 @@ codegen_continue(compiler *c, location loc)
     location origin_loc = loc;
     /* Emit instruction with line number */
     ADDOP(c, loc, NOP);
-    RETURN_IF_ERROR(codegen_unwind_fblock_stack(c, &loc, 0, &loop));
+    RETURN_IF_ERROR(codegen_unwind_fblock_stack(c, &loc, origin_loc, 0, &loop));
     if (loop == NULL) {
         return _PyCompile_Error(c, origin_loc, "'continue' not properly in loop");
     }
@@ -3359,7 +3361,10 @@ codegen_nameop(compiler *c, location loc,
             }
             break;
         case Store: op = STORE_DEREF; break;
-        case Del: op = DELETE_DEREF; break;
+        case Del:
+            ADDOP(c, loc, PUSH_NULL);
+            op = STORE_DEREF;
+            break;
         }
         break;
     case COMPILE_OP_FAST:
@@ -3430,10 +3435,19 @@ codegen_boolop(compiler *c, expr_ty e)
 
     location loc = LOC(e);
     assert(e->kind == BoolOp_kind);
-    if (e->v.BoolOp.op == And)
-        jumpi = JUMP_IF_FALSE;
-    else
-        jumpi = JUMP_IF_TRUE;
+    switch (e->v.BoolOp.op) {
+        case And:
+            jumpi = JUMP_IF_FALSE;
+            break;
+        case Or:
+            jumpi = JUMP_IF_TRUE;
+            break;
+        case Coalesce:
+            jumpi = JUMP_IF_NOT_NONE;
+            break;
+        default:
+            Py_UNREACHABLE();
+    }
     NEW_JUMP_TARGET_LABEL(c, end);
     s = e->v.BoolOp.values;
     n = asdl_seq_LEN(s) - 1;
@@ -4029,6 +4043,20 @@ maybe_optimize_function_call(compiler *c, expr_ty e, jump_target_label end)
 
     if (_PyUnicode_EqualToASCIIString(func->v.Name.id, "frozenset")
         && (arg_expr->kind == Set_kind || arg_expr->kind == SetComp_kind)) {
+        if (arg_expr->kind == SetComp_kind) {
+            /* A comprehension that is not inlined returns its set from a
+               call, so a trace function may still hold a reference to it. */
+            PySTEntryObject *entry = _PySymtable_Lookup(SYMTABLE(c),
+                                                        (void *)arg_expr);
+            if (entry == NULL) {
+                return ERROR;
+            }
+            int is_inlined = (entry->ste_type == InlinedComprehensionBlock);
+            Py_DECREF(entry);
+            if (!is_inlined) {
+                return 0;
+            }
+        }
         NEW_JUMP_TARGET_LABEL(c, skip_optimization);
 
         ADDOP_I(c, loc, COPY, 1);
@@ -4038,7 +4066,7 @@ maybe_optimize_function_call(compiler *c, expr_ty e, jump_target_label end)
         ADDOP(c, loc, POP_TOP);
 
         VISIT(c, expr, arg_expr);
-        ADDOP_I(c, loc, CALL_INTRINSIC_1, INTRINSIC_BUILD_FROZENSET);
+        ADDOP_I(c, loc, CALL_INTRINSIC_1, INTRINSIC_FREEZE_SET);
 
         ADDOP_JUMP(c, loc, JUMP, end);
 
@@ -4137,7 +4165,7 @@ maybe_optimize_function_call(compiler *c, expr_ty e, jump_target_label end)
             // result is already a set
         }
         else if (const_oparg == CONSTANT_BUILTIN_FROZENSET) {
-            ADDOP_I(c, loc, CALL_INTRINSIC_1, INTRINSIC_BUILD_FROZENSET);
+            ADDOP_I(c, loc, CALL_INTRINSIC_1, INTRINSIC_FREEZE_SET);
         }
         else {
             ADDOP_LOAD_CONST(c, loc, initial_res);
@@ -4843,8 +4871,6 @@ codegen_async_comprehension_generator(compiler *c, location loc,
 
     ADDOP_JUMP(c, loc, SETUP_FINALLY, except);
     ADDOP(c, loc, GET_ANEXT);
-    ADDOP(c, loc, PUSH_NULL);
-    ADDOP_LOAD_CONST(c, loc, Py_None);
     USE_LABEL(c, send);
     ADD_YIELD_FROM(c, loc, 1);
     ADDOP(c, loc, POP_BLOCK);
@@ -5167,8 +5193,6 @@ codegen_comprehension(compiler *c, expr_ty e, int type,
 
     if (is_async_comprehension && type != COMP_GENEXP) {
         ADDOP_I(c, loc, GET_AWAITABLE, 0);
-        ADDOP(c, loc, PUSH_NULL);
-        ADDOP_LOAD_CONST(c, loc, Py_None);
         ADD_YIELD_FROM(c, loc, 1);
     }
 
@@ -5312,8 +5336,6 @@ codegen_async_with_inner(compiler *c, stmt_ty s, int pos)
     ADDOP_I(c, loc, LOAD_SPECIAL, SPECIAL___AENTER__);
     ADDOP_I(c, loc, CALL, 0);
     ADDOP_I(c, loc, GET_AWAITABLE, 1);
-    ADDOP(c, loc, PUSH_NULL);
-    ADDOP_LOAD_CONST(c, loc, Py_None);
     ADD_YIELD_FROM(c, loc, 1);
 
     ADDOP_JUMP(c, loc, SETUP_WITH, final);
@@ -5349,8 +5371,6 @@ codegen_async_with_inner(compiler *c, stmt_ty s, int pos)
      */
     RETURN_IF_ERROR(codegen_call_exit_with_nones(c, loc));
     ADDOP_I(c, loc, GET_AWAITABLE, 2);
-    ADDOP(c, loc, PUSH_NULL);
-    ADDOP_LOAD_CONST(c, loc, Py_None);
     ADD_YIELD_FROM(c, loc, 1);
 
     ADDOP(c, loc, POP_TOP);
@@ -5364,8 +5384,6 @@ codegen_async_with_inner(compiler *c, stmt_ty s, int pos)
     ADDOP(c, loc, PUSH_EXC_INFO);
     ADDOP(c, loc, WITH_EXCEPT_START);
     ADDOP_I(c, loc, GET_AWAITABLE, 2);
-    ADDOP(c, loc, PUSH_NULL);
-    ADDOP_LOAD_CONST(c, loc, Py_None);
     ADD_YIELD_FROM(c, loc, 1);
     RETURN_IF_ERROR(codegen_with_except_finish(c, cleanup));
 
@@ -5552,8 +5570,6 @@ codegen_visit_expr_impl(compiler *c, expr_ty e, bool result_is_unused)
     case Await_kind:
         VISIT(c, expr, e->v.Await.value);
         ADDOP_I(c, loc, GET_AWAITABLE, 0);
-        ADDOP(c, loc, PUSH_NULL);
-        ADDOP_LOAD_CONST(c, loc, Py_None);
         ADD_YIELD_FROM(c, loc, 1);
         break;
     case Compare_kind:

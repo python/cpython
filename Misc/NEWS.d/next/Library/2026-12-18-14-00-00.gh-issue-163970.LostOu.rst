@@ -1,0 +1,3 @@
+Fix :meth:`subprocess.Popen.communicate` losing the output in the raised
+:exc:`~subprocess.TimeoutExpired` if the child process closed its pipes
+but did not exit before the timeout.

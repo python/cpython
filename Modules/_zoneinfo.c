@@ -109,11 +109,11 @@ typedef struct {
 
 // Constants
 static const int EPOCHORDINAL = 719163;
-static int DAYS_IN_MONTH[] = {
+static const int DAYS_IN_MONTH[] = {
     -1, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31,
 };
 
-static int DAYS_BEFORE_MONTH[] = {
+static const int DAYS_BEFORE_MONTH[] = {
     -1, 0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334,
 };
 
@@ -236,7 +236,7 @@ zoneinfo_new_instance(zoneinfo_state *state, PyTypeObject *type, PyObject *key)
     }
     else if (file_path == Py_None) {
         PyObject *meth = state->_common_mod;
-        file_obj = PyObject_CallMethod(meth, "load_tzdata", "O", key);
+        file_obj = PyObject_CallMethod(meth, "load_tzdata", "(O)", key);
         if (file_obj == NULL) {
             Py_DECREF(file_path);
             return NULL;
@@ -302,6 +302,7 @@ get_weak_cache(zoneinfo_state *state, PyTypeObject *type)
 }
 
 /*[clinic input]
+@vectorcall
 @critical_section
 @classmethod
 zoneinfo.ZoneInfo.__new__
@@ -313,7 +314,7 @@ Create a new ZoneInfo instance.
 
 static PyObject *
 zoneinfo_ZoneInfo_impl(PyTypeObject *type, PyObject *key)
-/*[clinic end generated code: output=95e61dab86bb95c3 input=ef73d7a83bf8790e]*/
+/*[clinic end generated code: output=95e61dab86bb95c3 input=8cb93934e6a8d11b]*/
 {
     zoneinfo_state *state = zoneinfo_get_state_by_self(type);
     PyObject *instance = zone_from_strong_cache(state, type, key);
@@ -325,7 +326,7 @@ zoneinfo_ZoneInfo_impl(PyTypeObject *type, PyObject *key)
     if (weak_cache == NULL) {
         return NULL;
     }
-    instance = PyObject_CallMethod(weak_cache, "get", "O", key, Py_None);
+    instance = PyObject_CallMethod(weak_cache, "get", "OO", key, Py_None);
     if (instance == NULL) {
         Py_DECREF(weak_cache);
         return NULL;
@@ -983,7 +984,7 @@ load_data(zoneinfo_state *state, PyZoneInfo_ZoneInfo *self, PyObject *file_obj)
 
     size_t ttinfos_allocated = 0;
 
-    data_tuple = PyObject_CallMethod(state->_common_mod, "load_data", "O",
+    data_tuple = PyObject_CallMethod(state->_common_mod, "load_data", "(O)",
                                      file_obj);
 
     if (data_tuple == NULL) {
@@ -2438,11 +2439,9 @@ find_in_strong_cache(const StrongCacheNode *const root, PyObject *const key)
 {
     const StrongCacheNode *node = root;
     while (node != NULL) {
-        int rv = PyObject_RichCompareBool(key, node->key, Py_EQ);
-        if (rv < 0) {
-            return NULL;
-        }
-        if (rv) {
+        if (key == node->key ||
+            (PyUnicode_Check(key) && PyUnicode_Check(node->key) &&
+             PyUnicode_Equal(key, node->key))) {
             return (StrongCacheNode *)node;
         }
 
@@ -2687,6 +2686,7 @@ static PyType_Slot zoneinfo_slots[] = {
     {Py_tp_methods, zoneinfo_methods},
     {Py_tp_members, zoneinfo_members},
     {Py_tp_new, zoneinfo_ZoneInfo},
+    {Py_tp_vectorcall, zoneinfo_ZoneInfo_vectorcall},
     {Py_tp_dealloc, zoneinfo_dealloc},
     {Py_tp_traverse, zoneinfo_traverse},
     {Py_tp_clear, zoneinfo_clear},

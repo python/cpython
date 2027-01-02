@@ -17,3 +17,11 @@ class SamplingModuleNotFoundError(SamplingProfilerError):
     def __init__(self, module_name):
         self.module_name = module_name
         super().__init__(f"Module '{module_name}' not found.")
+
+
+class SamplingControlError(SamplingProfilerError):
+    """Base exception for profiler control channel errors."""
+
+
+class SamplingControlAddressError(SamplingControlError):
+    """Raised when a control address is invalid or unsupported."""

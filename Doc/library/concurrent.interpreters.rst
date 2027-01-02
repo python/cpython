@@ -189,6 +189,7 @@ objects are either directly shared or copied efficiently.  For example:
 * :class:`str`
 * :class:`int`
 * :class:`float`
+* :class:`complex`
 * :class:`tuple` (of similarly supported objects)
 
 There are a small number of Python types that actually share mutable
@@ -250,7 +251,7 @@ Interpreter objects
       with interpreters.create() as interp:
           interp.exec('print("hello")')
 
-   .. versionchanged:: next
+   .. versionchanged:: 3.16
       Added support for using :class:`!Interpreter` objects in
       a :term:`context manager`.
 

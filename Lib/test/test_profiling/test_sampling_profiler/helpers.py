@@ -12,10 +12,7 @@ from test.support.socket_helper import find_unused_port
 from test.support.os_helper import unlink
 
 
-PROCESS_VM_READV_SUPPORTED = False
-
 try:
-    from _remote_debugging import PROCESS_VM_READV_SUPPORTED  # noqa: F401
     import _remote_debugging  # noqa: F401
 except ImportError:
     raise unittest.SkipTest(
@@ -25,15 +22,6 @@ else:
     import profiling.sampling  # noqa: F401
     from profiling.sampling.sample import SampleProfiler  # noqa: F401
 
-
-skip_if_not_supported = unittest.skipIf(
-    (
-        sys.platform != "darwin"
-        and sys.platform != "linux"
-        and sys.platform != "win32"
-    ),
-    "Test only runs on Linux, Windows and MacOS",
-)
 
 SubprocessInfo = namedtuple("SubprocessInfo", ["process", "socket"])
 

@@ -461,8 +461,13 @@ class _Stream:
             mtime = 0
         timestamp = struct.pack("<L", int(mtime))
         self.__write(b"\037\213\010\010" + timestamp + b"\002\377")
-        if self.name.endswith(".gz"):
+        # Like gunzip, match the suffix ignoring case, and turn ".tgz" into
+        # ".tar" instead of just stripping it.  (gzip._gunzip_name does the
+        # same, but importing gzip here would pull it into the w|gz path.)
+        if self.name[-3:].lower() == ".gz":
             self.name = self.name[:-3]
+        elif self.name[-4:].lower() == ".tgz":
+            self.name = self.name[:-4] + ".tar"
         # Honor "directory components removed" from RFC1952
         self.name = os.path.basename(self.name)
         # RFC1952 says we must use ISO-8859-1 for the FNAME field.
@@ -594,6 +599,8 @@ class _Stream:
             else:
                 # Other decompressors have needs_input.
                 # decompress() can buffer data internally.
+                if self.cmp.eof:
+                    break
                 if self.cmp.needs_input:
                     cbuf = self.fileobj.read(self.bufsize)
                     if not cbuf:
@@ -738,7 +745,7 @@ class _FileInFile(object):
         else:
             size = min(size, self.size - self.position)
 
-        buf = b""
+        chunks = []
         while size > 0:
             while True:
                 data, start, stop, offset = self.map[self.map_index]
@@ -757,12 +764,12 @@ class _FileInFile(object):
                     raise ReadError(f"invalid compressed data: {e}") from e
                 if len(b) != length:
                     raise ReadError("unexpected end of data")
-                buf += b
+                chunks.append(b)
             else:
-                buf += NUL * length
+                chunks.append(NUL * length)
             size -= length
             self.position += length
-        return buf
+        return b"".join(chunks)
 
     def readinto(self, b):
         buf = self.read(len(b))
@@ -1628,6 +1635,8 @@ class TarInfo(object):
         except HeaderError as e:
             raise SubsequentHeaderError(str(e)) from None
 
+        data_offset = next.offset_data
+
         # Process GNU sparse information.
         if "GNU.sparse.map" in pax_headers:
             # GNU extended sparse format version 0.1.
@@ -1649,7 +1658,7 @@ class TarInfo(object):
                 # If the extended header replaces the size field,
                 # we need to recalculate the offset where the next
                 # header starts.
-                offset = next.offset + BLOCKSIZE
+                offset = data_offset
                 if next.isreg() or next.type not in SUPPORTED_TYPES:
                     try:
                         size = PAX_NUMBER_FIELDS["size"](pax_headers["size"])
@@ -2550,7 +2559,7 @@ class TarFile(object):
                     continue
                 dirpath = os.path.join(path, tarinfo.name)
                 try:
-                    lstat = os.lstat(dirpath)
+                    lstat = os.lstat(dirpath.replace(r'/', os.sep))
                 except FileNotFoundError:
                     self._log_no_directory_fixup(tarinfo, 'missing')
                     continue
@@ -3170,6 +3179,10 @@ open = TarFile.open
 
 def main():
     import argparse
+    import runpy
+
+    # Prevent shadowing stdlib modules from extracted files
+    runpy._remove_sys_path0()
 
     description = 'A simple command-line interface for tarfile module.'
     parser = argparse.ArgumentParser(description=description)

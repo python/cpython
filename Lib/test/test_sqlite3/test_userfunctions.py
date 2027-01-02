@@ -786,7 +786,7 @@ class AuthorizerRaiseExceptionTests(AuthorizerTests):
 
     @with_tracebacks(ValueError, msg_regex="authorizer_cb")
     def test_column_access(self):
-        super().test_table_access()
+        super().test_column_access()
 
 class AuthorizerIllegalTypeTests(AuthorizerTests):
     @staticmethod

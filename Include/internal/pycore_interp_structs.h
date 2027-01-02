@@ -458,7 +458,6 @@ typedef struct _PyOptimizationConfig {
 
     // Optimization flags
     bool specialization_enabled;
-    bool uops_optimize_enabled;
 } _PyOptimizationConfig;
 
 struct
@@ -506,13 +505,6 @@ struct _py_code_state {
     struct _Py_hashtable_t *constants;
 };
 
-#define FUNC_VERSION_CACHE_SIZE (1<<12)  /* Must be a power of 2 */
-
-struct _func_version_cache_item {
-    PyFunctionObject *func;
-    PyObject *code;
-};
-
 struct _py_func_state {
 #ifdef Py_GIL_DISABLED
     // Protects next_version
@@ -520,11 +512,6 @@ struct _py_func_state {
 #endif
 
     uint32_t next_version;
-    // Borrowed references to function and code objects whose
-    // func_version % FUNC_VERSION_CACHE_SIZE
-    // once was equal to the index in the table.
-    // They are cleared when the function or code object is deallocated.
-    struct _func_version_cache_item func_version_cache[FUNC_VERSION_CACHE_SIZE];
 };
 
 #include "pycore_dict_state.h"    // struct _Py_dict_state
@@ -580,8 +567,6 @@ typedef struct {
     void *_tp_cache;
 } managed_static_type_state;
 
-#define TYPE_VERSION_CACHE_SIZE (1<<12)  /* Must be a power of 2 */
-
 struct types_state {
     /* Used to set PyTypeObject.tp_version_tag.
        It starts at _Py_MAX_GLOBAL_TYPE_VERSION_TAG + 1,
@@ -635,12 +620,6 @@ struct types_state {
         managed_static_type_state initialized[_Py_MAX_MANAGED_STATIC_EXT_TYPES];
     } for_extensions;
     PyMutex mutex;
-
-    // Borrowed references to type objects whose
-    // tp_version_tag % TYPE_VERSION_CACHE_SIZE
-    // once was equal to the index in the table.
-    // They are cleared when the type object is deallocated.
-    PyTypeObject *type_version_cache[TYPE_VERSION_CACHE_SIZE];
 };
 
 struct _warnings_runtime_state {
@@ -654,7 +633,7 @@ struct _warnings_runtime_state {
     // Whether the thread calling fork() owns the warnings lock.
     bool lock_held_at_fork;
 #endif
-    long filters_version;
+    Py_ssize_t filters_version;
     PyObject *context;
 };
 
@@ -861,6 +840,11 @@ struct _is {
         uint64_t next_unique_id;
         /* The linked list of threads, newest first. */
         PyThreadState *head;
+        /* The linked list of thread states that have been created but are
+           not bound to an OS thread yet.  They are moved to `head` once
+           they are bound, so that `head` only lists fully initialized
+           thread states.  Protected by HEAD_LOCK. */
+        PyThreadState *pending;
         _PyThreadStateImpl *preallocated;
         /* The thread currently executing in the __main__ module, if any. */
         PyThreadState *main;

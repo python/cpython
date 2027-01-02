@@ -286,6 +286,37 @@ class TestWeakSet(unittest.TestCase):
             else:
                 self.assertNotIn(c, self.s)
 
+    def test_iand_dead_refs(self):
+        # gh-162618: &= and intersection_update should preserve callbacks
+        # and not leave dead refs.
+        item = ustr('a')
+        ws = WeakSet([item])
+        ws &= map(ustr, 'a')
+        support.gc_collect()
+        self.assertEqual(len(ws), 1)
+        self.assertEqual(list(ws), [item])
+        self.assertIn(item, ws)
+        del item
+        support.gc_collect()
+        self.assertEqual(len(ws), 0)
+        self.assertEqual(list(ws), [])
+
+        item = ustr('a')
+        ws = WeakSet([item])
+        ws.intersection_update([item])
+        del item
+        support.gc_collect()
+        self.assertEqual(len(ws), 0)
+        self.assertEqual(list(ws), [])
+
+        item = ustr('a')
+        ws = WeakSet([item])
+        ws &= ws
+        del item
+        support.gc_collect()
+        self.assertEqual(len(ws), 0)
+        self.assertEqual(list(ws), [])
+
     def test_difference_update(self):
         retval = self.s.difference_update(self.items2)
         self.assertEqual(retval, None)
@@ -322,6 +353,44 @@ class TestWeakSet(unittest.TestCase):
                 self.assertIn(c, self.s)
             else:
                 self.assertNotIn(c, self.s)
+
+    def test_ixor_dead_refs(self):
+        # gh-162618: ^=, symmetric_difference_update, and symmetric_difference
+        # should not leave dead refs for temporaries.
+        item = ustr('a')
+        ws = WeakSet([item])
+        ws ^= map(ustr, 'b')
+        support.gc_collect()
+        self.assertEqual(len(ws), 1)
+        self.assertEqual(list(ws), [item])
+
+        ws.symmetric_difference_update(map(ustr, 'a'))
+        support.gc_collect()
+        self.assertEqual(len(ws), 0)
+        self.assertEqual(list(ws), [])
+
+        item = ustr('a')
+        ws = WeakSet([item])
+        res = ws ^ map(ustr, 'b')
+        support.gc_collect()
+        self.assertEqual(len(res), 1)
+        self.assertEqual(list(res), [item])
+        res = ws.symmetric_difference(map(ustr, 'b'))
+        support.gc_collect()
+        self.assertEqual(len(res), 1)
+        self.assertEqual(list(res), [item])
+
+        # Duplicates in other should be deduplicated like set.__ixor__.
+        a = ustr('a')
+        b = ustr('b')
+        ws = WeakSet([a])
+        ws ^= [a, a, b, b]
+        self.assertEqual(len(ws), 1)
+        self.assertEqual(list(ws), [b])
+        del b
+        support.gc_collect()
+        self.assertEqual(len(ws), 0)
+        self.assertEqual(list(ws), [])
 
     def test_inplace_on_self(self):
         t = self.s.copy()
@@ -461,23 +530,32 @@ class TestWeakSet(unittest.TestCase):
             s.x = ['x']
             s.z = ['z']
 
+            # A shallow copy contains the same elements, without the
+            # user-defined attributes (like copy()).
             dup = copy.copy(s)
             self.assertIsInstance(dup, cls)
             self.assertEqual(dup, s)
             self.assertIsNot(dup, s)
-            self.assertIs(dup.x, s.x)
-            self.assertIs(dup.z, s.z)
+            self.assertNotHasAttr(dup, 'x')
+            self.assertNotHasAttr(dup, 'z')
             self.assertNotHasAttr(dup, 'y')
 
-            dup = copy.deepcopy(s)
+            # A deep copy refers to the deep copies of the elements, so they
+            # must be deep-copied together with it.
+            dup, items = copy.deepcopy((s, self.items))
             self.assertIsInstance(dup, cls)
-            self.assertEqual(dup, s)
-            self.assertIsNot(dup, s)
+            self.assertEqual(dup, WeakSet(items))
+            self.assertEqual(set(map(id, dup)), set(map(id, items)))
+            self.assertNotEqual(set(map(id, dup)), set(map(id, s)))
             self.assertEqual(dup.x, s.x)
             self.assertIsNot(dup.x, s.x)
             self.assertEqual(dup.z, s.z)
             self.assertIsNot(dup.z, s.z)
             self.assertNotHasAttr(dup, 'y')
+            # Otherwise the copies of the elements are discarded.
+            dup = copy.deepcopy(s)
+            support.gc_collect()
+            self.assertEqual(len(dup), 0)
 
     def test_pickling(self):
         for cls in WeakSet, WeakSetWithSlots:

@@ -13,45 +13,45 @@
 
 /* A series of definitions written using pointers. */
 
-inline static void load128_le_(uint8_t *b, uint128_t *r) {
+inline static void load128_le_(uint8_t *b, FStar_UInt128_uint128 *r) {
   LOW64_OF(r) = load64_le(b);
   HIGH64_OF(r) = load64_le(b + 8);
 }
 
-inline static void store128_le_(uint8_t *b, uint128_t *n) {
+inline static void store128_le_(uint8_t *b, FStar_UInt128_uint128 *n) {
   store64_le(b, LOW64_OF(n));
   store64_le(b + 8, HIGH64_OF(n));
 }
 
-inline static void load128_be_(uint8_t *b, uint128_t *r) {
+inline static void load128_be_(uint8_t *b, FStar_UInt128_uint128 *r) {
   HIGH64_OF(r) = load64_be(b);
   LOW64_OF(r) = load64_be(b + 8);
 }
 
-inline static void store128_be_(uint8_t *b, uint128_t *n) {
+inline static void store128_be_(uint8_t *b, FStar_UInt128_uint128 *n) {
   store64_be(b, HIGH64_OF(n));
   store64_be(b + 8, LOW64_OF(n));
 }
 
 #ifndef KRML_NOSTRUCT_PASSING
 
-inline static uint128_t load128_le(uint8_t *b) {
-  uint128_t r;
+inline static FStar_UInt128_uint128 load128_le(uint8_t *b) {
+  FStar_UInt128_uint128 r;
   load128_le_(b, &r);
   return r;
 }
 
-inline static void store128_le(uint8_t *b, uint128_t n) {
+inline static void store128_le(uint8_t *b, FStar_UInt128_uint128 n) {
   store128_le_(b, &n);
 }
 
-inline static uint128_t load128_be(uint8_t *b) {
-  uint128_t r;
+inline static FStar_UInt128_uint128 load128_be(uint8_t *b) {
+  FStar_UInt128_uint128 r;
   load128_be_(b, &r);
   return r;
 }
 
-inline static void store128_be(uint8_t *b, uint128_t n) {
+inline static void store128_be(uint8_t *b, FStar_UInt128_uint128 n) {
   store128_be_(b, &n);
 }
 

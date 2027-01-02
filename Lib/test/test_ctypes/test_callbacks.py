@@ -15,6 +15,7 @@ from ctypes import (CDLL, cdll, Structure, Union, CFUNCTYPE,
 from ctypes.util import find_library, struct, wrap_dll_function
 from test import support
 from test.support import import_helper
+from test.support import script_helper
 _ctypes_test = import_helper.import_module("_ctypes_test")
 
 
@@ -529,6 +530,53 @@ class SampleCallbacksTestCase(unittest.TestCase):
         with self.assertRaises(ArgumentError):
             CFUNCTYPE(c_int, *(c_int,) * (CTYPES_MAX_ARGCOUNT + 1))
 
+    @unittest.skipUnless(hasattr(ctypes, 'WINFUNCTYPE'),
+                         'COM reference counting is Windows-only')
+    def test_callback_com_addref_lookup_error(self):
+        # gh-162412: make the _needs_com_addref_ lookup fail while
+        # converting an argument. A COM wrapper would call Release() on
+        # a non-null pointer in __del__. Just record its value here.
+        class EvilKey:
+            def __hash__(self):
+                return hash("_needs_com_addref_")
+            def __eq__(self, other):
+                raise RuntimeError("evil comparison")
+
+        finalized = []
+
+        def record_value(obj):
+            finalized.append(obj.value)
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", RuntimeWarning)
+            Evil = type("Evil", (ctypes.c_void_p,),
+                        {EvilKey(): True, "__del__": record_value})
+
+        called = False
+
+        def cb(arg):
+            nonlocal called
+            called = True
+
+        ctypes_func = CFUNCTYPE(None, Evil)(cb)
+        # Only the receiving side should create an Evil instance.
+        caller = ctypes.cast(ctypes_func, CFUNCTYPE(None, ctypes.c_void_p))
+        storage = c_byte()
+        for address in (None, ctypes.addressof(storage)):
+            finalized.clear()
+            with support.catch_unraisable_exception() as cm:
+                caller(address)
+                self.assertFalse(called)
+                self.assertIsInstance(cm.unraisable.exc_value, RuntimeError)
+                self.assertEqual(str(cm.unraisable.exc_value),
+                                 "evil comparison")
+                self.assertEqual(cm.unraisable.err_msg,
+                                 f"Exception ignored while creating argument 0 "
+                                 f"for ctypes callback function {cb!r}")
+            support.gc_collect()
+            self.assertEqual(len(finalized), 1)
+            self.assertIsNone(finalized[0], "borrowed pointer at finalization")
+
     def test_convert_result_error(self):
         def func():
             return ("tuple",)
@@ -558,6 +606,19 @@ class SampleCallbacksTestCase(unittest.TestCase):
             return -1
 
         self.assertEqual(_testfunc_callback_int_to_longlong(cb), -1)
+
+    def test_import_does_not_open_fds(self):
+        # gh-135893: Importing ctypes must not allocate a libffi closure,
+        # which can leave a file descriptor open for the rest of the
+        # process' lifetime.
+        code = """if 1:
+            from test.support import os_helper
+            before = os_helper.fd_count()
+            import ctypes
+            after = os_helper.fd_count()
+            assert before == after
+            """
+        script_helper.assert_python_ok("-c", code)
 
 
 if __name__ == '__main__':

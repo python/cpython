@@ -29,6 +29,13 @@ code changes or restarts. Because sampling occurs externally to the target
 process, overhead is virtually zero, making Tachyon suitable for both
 development and production environments.
 
+Tachyon follows earlier work on external sampling profilers such as
+`Austin <https://github.com/P403n1x87/austin>`__,
+`py-spy <https://github.com/benfred/py-spy>`__,
+`Pyflame <https://github.com/uber-archive/pyflame>`__, and
+`rbspy <https://github.com/rbspy/rbspy>`__. We thank their authors and the wider
+profiling community for their work and ideas.
+
 
 What is statistical profiling?
 ==============================
@@ -612,6 +619,50 @@ working correctly and that sufficient samples are being collected. See
 :ref:`sampling-efficiency` for details on interpreting these metrics.
 
 
+.. _profiling-sampling-control:
+
+Controlling sampling at runtime
+-------------------------------
+
+Use :option:`--control` with ``run`` or ``attach`` to pause, resume, or stop
+sampling from another process. On Unix, give the profiler a path for a new
+Unix domain socket::
+
+   python -m profiling.sampling run --control unix:tachyon.sock script.py
+
+From another terminal in the same directory, connect to the socket with
+``nc -U tachyon.sock``. For example, type ``disable`` and press Enter to pause
+sampling. Once the profiler replies ``ok``, type ``status`` to check that it
+replies ``ok enabled=False``.
+
+On Windows, use ``--control pipe:tachyon`` and connect to the local named
+pipe ``\\.\pipe\tachyon``. The pipe name cannot contain a backslash.
+
+Send one command per line in UTF-8. Each command and reply ends with a
+newline (``\n``).
+
+===========  ====================  ===========================================
+Command      Effect                Reply
+===========  ====================  ===========================================
+``disable``  Pause sampling        ``ok``
+``enable``   Resume sampling       ``ok``
+``status``   Show sampling state   ``ok enabled=True`` or ``ok enabled=False``
+``ping``     Check the connection  ``ok``
+``quit``     End the session       ``ok``
+===========  ====================  ===========================================
+
+The profiler replies ``err unknown_command`` to an unrecognized command.
+Sampling starts enabled. While sampling is paused, the target keeps running
+and time still counts towards :option:`--duration`. Disconnecting leaves the
+sampling state unchanged. On ``quit``, ``run`` terminates the process it
+started and ``attach`` leaves the target running.
+
+If the profiler cannot open the control channel, it exits with an error.
+If the channel fails later, the profiler prints a warning to standard error.
+Active sampling continues without the control channel. A paused session ends
+with the samples collected so far.
+
+
 Subprocess profiling
 --------------------
 
@@ -772,7 +823,8 @@ hotspot---actively using the CPU. Optimization should focus on algorithmic
 improvements or more efficient code.
 
 If a function is high in wall-clock mode but low or absent in CPU mode, it is
-I/O-bound or waiting. The function spends most of its time waiting for network,
+:term:`I/O-bound` or waiting. The function spends most of its time
+waiting for network,
 disk, locks, or sleep. CPU optimization won't help here; consider async I/O,
 connection pooling, or reducing wait time instead.
 
@@ -1044,7 +1096,7 @@ an interactive flame graph visualization::
    `Try the interactive example <../_static/tachyon-example-flamegraph.html>`__!
 
 If no output file is specified, the profiler generates a filename based on
-the process ID (for example, ``flamegraph.12345.html``).
+the process ID (for example, ``flamegraph_12345.html``).
 
 The generated HTML file requires no external dependencies and can be opened
 directly in a web browser. The visualization displays call stacks as nested
@@ -1314,10 +1366,13 @@ data, similar to the ``top`` command for system processes::
 
 .. only:: not latex
 
-   .. figure:: tachyon-live-mode-2.gif
+   .. figure:: tachyon-live-mode-2.svg
       :alt: Tachyon live mode showing all threads
       :align: center
       :width: 100%
+
+   .. This screenshot has been rendered with this one-liner CLI:
+      uvx 'click-extra==10.3.1' screenshot --record --columns 120 --rows 47 --start 6 --end 10 --hold 0 --blank 0 --preset plain --prompt '' --watermark '' --margin 0 --padding 0 --shadow none --border none --output tachyon-live-mode-2.svg -- python3.15 -m profiling.sampling run --live --all-threads --sampling-rate 10khz -m test test_gc test_threading test_list test_dict
 
    Live mode displays real-time profiling statistics, showing combined
    data from multiple threads in a multi-threaded application.
@@ -1339,10 +1394,13 @@ frequently, including specialized variants and their base opcodes.
 
 .. only:: not latex
 
-   .. figure:: tachyon-live-mode-1.gif
+   .. figure:: tachyon-live-mode-1.svg
       :alt: Tachyon live mode with opcode panel
       :align: center
       :width: 100%
+
+   .. This screenshot has been rendered with this one-liner CLI:
+      uvx 'click-extra==10.3.1' screenshot --record --columns 120 --rows 47 --start 6 --end 10 --hold 0 --blank 0 --preset plain --prompt '' --watermark '' --margin 0 --padding 0 --shadow none --border none --output tachyon-live-mode-1.svg -- python3.15 -m profiling.sampling run --live --all-threads --sampling-rate 10khz --opcodes -m test test_gc test_threading test_list test_dict
 
    Live mode with ``--opcodes`` enabled shows an opcode panel with a bytecode
    instruction breakdown for the selected function.
@@ -1605,7 +1663,15 @@ Sampling options
 .. option:: --subprocesses
 
    Also profile subprocesses. Each subprocess gets its own profiler
-   instance and output file. Incompatible with ``--live``.
+   instance and output file. Incompatible with ``--live`` and ``--control``.
+
+.. option:: --control <address>
+
+   Accept commands on a Unix domain socket (``unix:PATH``) or a Windows
+   named pipe (``pipe:NAME``). Incompatible with :option:`--subprocesses`.
+   See :ref:`profiling-sampling-control` for the commands and replies.
+
+   .. versionadded:: next
 
 .. option:: --blocking
 

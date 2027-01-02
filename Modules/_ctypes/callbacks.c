@@ -9,6 +9,7 @@
 #endif
 
 #include "pycore_call.h"          // _PyObject_CallNoArgs()
+#include "pycore_lock.h"          // _PyOnceFlag_CallOnce()
 #include "pycore_runtime.h"       // _Py_ID()
 
 #include <ffi.h>
@@ -82,22 +83,13 @@ PyType_Spec cthunk_spec = {
  * slower.
  */
 static int
-TryAddRef(PyObject *cnv, CDataObject *obj)
+NeedsComAddRef(PyObject *cnv)
 {
-    IUnknown *punk;
     PyObject *attrdict = _PyType_GetDict((PyTypeObject *)cnv);
     if (!attrdict) {
         return 0;
     }
-    int r = PyDict_Contains(attrdict, &_Py_ID(_needs_com_addref_));
-    if (r <= 0) {
-        return r;
-    }
-
-    punk = *(IUnknown **)obj->b_ptr;
-    if (punk)
-        punk->lpVtbl->AddRef(punk);
-    return 0;
+    return PyDict_Contains(attrdict, &_Py_ID(_needs_com_addref_));
 }
 #endif
 
@@ -176,13 +168,24 @@ static void _CallPythonObject(ctypes_state *st,
                 Py_DECREF(obj);
                 goto Error;
             }
-            memcpy(obj->b_ptr, *pArgs, info->size);
-            args[i] = (PyObject *)obj;
 #ifdef MS_WIN32
-            if (TryAddRef(cnv, obj) < 0) {
+            // A finalizer must not see a borrowed pointer if the lookup fails.
+            int needs_addref = NeedsComAddRef(cnv);
+            if (needs_addref < 0) {
+                Py_DECREF(obj);
                 goto Error;
             }
 #endif
+            memcpy(obj->b_ptr, *pArgs, info->size);
+#ifdef MS_WIN32
+            if (needs_addref) {
+                IUnknown *punk = *(IUnknown **)obj->b_ptr;
+                if (punk) {
+                    punk->lpVtbl->AddRef(punk);
+                }
+            }
+#endif
+            args[i] = (PyObject *)obj;
         } else {
             PyErr_Format(PyExc_TypeError,
                          "cannot build parameter of type %R", cnv);
@@ -412,6 +415,27 @@ static CThunkObject* CThunkObject_new(ctypes_state *st, Py_ssize_t nargs)
     return p;
 }
 
+static _PyOnceFlag closure_alloc_init_once = {0};
+
+// This is done lazily with a once flag rather than in the module exec function,
+// because allocating a closure can have some side effects that affect the whole
+// process (gh-135893).
+static int
+closure_alloc_init(void *Py_UNUSED(arg))
+{
+    // See https://github.com/python/cpython/issues/128485
+    // This allocates some memory and then frees it to ensure that libffi's
+    // dlmalloc allocator initializes itself exactly once, avoiding data races
+    // between threads that don't share a GIL.
+    void *codeloc = NULL;
+    void *ptr = Py_ffi_closure_alloc(sizeof(ffi_closure), &codeloc);
+    if (ptr == NULL) {
+        return -1;
+    }
+    Py_ffi_closure_free(ptr);
+    return 0;
+}
+
 CThunkObject *_ctypes_alloc_callback(ctypes_state *st,
                                     PyObject *callable,
                                     PyObject *converters,
@@ -430,6 +454,12 @@ CThunkObject *_ctypes_alloc_callback(ctypes_state *st,
         return NULL;
 
     assert(CThunk_CheckExact(st, (PyObject *)p));
+
+    if (_PyOnceFlag_CallOnce(&closure_alloc_init_once,
+                             closure_alloc_init, NULL) < 0) {
+        PyErr_NoMemory();
+        goto error;
+    }
 
     p->pcl_write = Py_ffi_closure_alloc(sizeof(ffi_closure), &p->pcl_exec);
     if (p->pcl_write == NULL) {
@@ -544,6 +574,13 @@ CThunkObject *_ctypes_alloc_callback(ctypes_state *st,
                      "ffi_prep_closure failed with %d", result);
         goto error;
     }
+
+#if defined(MS_WIN32) && !defined(MS_WINDOWS_DESKTOP)
+    if (Py_ffi_closure_make_executable(p->pcl_write,
+                                       sizeof(ffi_closure)) < 0) {
+        goto error;
+    }
+#endif
 
     p->converters = Py_NewRef(converters);
     p->callable = Py_NewRef(callable);

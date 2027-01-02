@@ -56,7 +56,6 @@ extern "C" {
 #  if TARGET_OS_OSX
 #    include <libproc.h>
 #    include <sys/types.h>
-#    define MAX_NATIVE_THREADS 4096
 #  endif
 #endif
 
@@ -104,18 +103,9 @@ typedef struct {
 
 #ifdef MS_WINDOWS
 #define STATUS_SUCCESS                   ((NTSTATUS)0x00000000L)
+#define STATUS_INVALID_INFO_CLASS        ((NTSTATUS)0xC0000003L)
 #define STATUS_INFO_LENGTH_MISMATCH      ((NTSTATUS)0xC0000004L)
 #define STATUS_NO_MORE_ENTRIES           ((NTSTATUS)0x8000001AL)
-typedef enum _WIN32_THREADSTATE {
-    WIN32_THREADSTATE_INITIALIZED = 0,
-    WIN32_THREADSTATE_READY       = 1,
-    WIN32_THREADSTATE_RUNNING     = 2,
-    WIN32_THREADSTATE_STANDBY     = 3,
-    WIN32_THREADSTATE_TERMINATED  = 4,
-    WIN32_THREADSTATE_WAITING     = 5,
-    WIN32_THREADSTATE_TRANSITION  = 6,
-    WIN32_THREADSTATE_UNKNOWN     = 7
-} WIN32_THREADSTATE;
 #endif
 
 /* ============================================================================
@@ -133,7 +123,6 @@ typedef enum _WIN32_THREADSTATE {
 #define SIZEOF_GEN_OBJ sizeof(PyGenObject)
 #define SIZEOF_INTERP_FRAME sizeof(_PyInterpreterFrame)
 #define SIZEOF_LLIST_NODE sizeof(struct llist_node)
-#define SIZEOF_PAGE_CACHE_ENTRY sizeof(page_cache_entry_t)
 #define SIZEOF_PYOBJECT sizeof(PyObject)
 #define SIZEOF_SET_OBJ sizeof(PySetObject)
 #define SIZEOF_TASK_OBJ 4096
@@ -150,6 +139,7 @@ typedef enum _WIN32_THREADSTATE {
 #define MAX_SET_TABLE_SIZE (1 << 20)  /* 1 million entries max for set iteration */
 #define MAX_FRAME_CHAIN_DEPTH (1024 + 512)  /* Iteration bound for frame chain walks */
 #define MAX_TASK_WAITER_WALK_TASKS (1 << 14)  /* Total-task bound for waiter walks */
+#define MAX_INTERPRETERS 256  /* Iteration bound for interpreter list walks */
 
 #ifndef MAX
 #define MAX(a, b) ((a) > (b) ? (a) : (b))
@@ -218,6 +208,7 @@ typedef struct {
     PyObject *func_name;
     PyObject *file_name;
     int first_lineno;
+    PyObject *first_lineno_obj;  // Shared by frames for this code object
     PyObject *linetable;  // bytes
     PyObject *last_frame_info;
     ptrdiff_t last_addrq;
@@ -384,17 +375,15 @@ typedef struct {
     UnwinderStats stats;  // statistics for performance analysis
     InterpreterTstateCacheEntry cached_tstates[INTERPRETER_THREAD_CACHE_SIZE];
     InterpreterGenerationCacheEntry cached_generations[INTERPRETER_THREAD_CACHE_SIZE];
+#ifdef MS_WINDOWS
+    int win_use_process_snapshot;
+    ULONG win_process_buffer_size;
+    void *win_process_buffer;
+    SYSTEM_PROCESS_INFORMATION *win_process_info;  // Points into win_process_buffer
+#endif
 #ifdef Py_GIL_DISABLED
     uint32_t tlbc_generation;
     _Py_hashtable_t *tlbc_cache;
-#endif
-#ifdef __APPLE__
-    uint64_t thread_id_offset;
-    int thread_id_offset_initialized;
-#endif
-#ifdef MS_WINDOWS
-    PVOID win_process_buffer;
-    ULONG win_process_buffer_size;
 #endif
     // Thread stopping state (only on platforms that support it)
 #ifdef Py_REMOTE_DEBUG_SUPPORTS_BLOCKING
@@ -488,6 +477,12 @@ typedef int (*interpreter_processor_func)(
     void *context
 );
 
+typedef int (*unwinder_interpreter_func)(
+    RemoteUnwinderObject *unwinder,
+    uintptr_t interpreter_addr,
+    void *context
+);
+
 
 /* ============================================================================
  * STRUCTSEQ DESCRIPTORS (extern declarations)
@@ -556,7 +551,8 @@ extern PyObject *make_frame_info(
     PyObject *file,
     PyObject *location,  // LocationInfo structseq or None for synthetic frames
     PyObject *func,
-    PyObject *opcode
+    PyObject *opcode,
+    PyObject *firstlineno
 );
 
 /* Line table parsing */
@@ -595,7 +591,6 @@ extern int parse_frame_object(
     RemoteUnwinderObject *unwinder,
     PyObject** result,
     uintptr_t address,
-    uintptr_t* address_of_code_object,
     uintptr_t* previous_frame
 );
 
@@ -604,7 +599,6 @@ extern int parse_frame_from_chunks(
     PyObject **result,
     uintptr_t address,
     uintptr_t *previous_frame,
-    uintptr_t *stackpointer,
     StackChunkList *chunks
 );
 
@@ -663,6 +657,7 @@ extern int collect_frames_with_cache(
 
 extern int iterate_threads(
     RemoteUnwinderObject *unwinder,
+    uintptr_t interpreter_addr,
     thread_processor_func processor,
     void *context
 );
@@ -680,8 +675,6 @@ extern int find_running_frame(
     uintptr_t address_of_thread,
     uintptr_t *frame
 );
-
-extern int get_thread_status(RemoteUnwinderObject *unwinder, uint64_t tid, uint64_t pthread_id);
 
 extern PyObject* unwind_stack_for_thread(
     RemoteUnwinderObject *unwinder,

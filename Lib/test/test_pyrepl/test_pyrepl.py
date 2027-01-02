@@ -118,6 +118,9 @@ class ReplTestCase(TestCase):
         cmd = [sys.executable, "-i", "-u"]
         if env is None:
             cmd.append("-I")
+            # -I ignores PYTHON_HISTORY: redirect the default history file
+            # (~/.python_history) out of the user's home directory.
+            env = dict(os.environ, HOME=cwd, USERPROFILE=cwd)
         elif "PYTHON_HISTORY" not in env:
             env["PYTHON_HISTORY"] = os.path.join(cwd, ".regrtest_history")
         if cmdline_args is not None:
@@ -731,6 +734,16 @@ class TestPyReplOutput(ScreenEqualMixin, TestCase):
 
         self.assertEqual(wrapper.input(), "new input")
         self.assertEqual(reader.history, ["previous input"])
+
+    def test_input_is_not_syntax_highlighted(self):
+        reader = self.prepare_reader(code_to_events("def f(): pass\n"))
+        reader.can_colorize = True
+        reader.gen_colors = Mock(return_value=())
+        wrapper = _ReadlineWrapper(f_in=None, f_out=None, reader=reader)
+
+        self.assertEqual(wrapper.input(), "def f(): pass")
+        reader.gen_colors.assert_not_called()
+        self.assertTrue(reader.can_colorize)
 
     def test_input_error_does_not_modify_history(self):
         for text, exception in (

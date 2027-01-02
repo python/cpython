@@ -1,6 +1,29 @@
 #include "parts.h"
 #include "util.h"
 
+// Test Py_SET_TYPE() and Py_SET_SIZE().
+static PyObject*
+test_set_type_size(PyObject *self, PyObject *Py_UNUSED(ignored))
+{
+    PyObject *obj = PyList_New(0);
+    if (obj == NULL) {
+        return NULL;
+    }
+
+    // Ensure that following tests don't modify the object,
+    // to ensure that Py_DECREF() will not crash.
+    assert(Py_TYPE(obj) == &PyList_Type);
+    assert(Py_SIZE(obj) == 0);
+
+    // bpo-39573: Test Py_SET_TYPE() and Py_SET_SIZE() functions.
+    Py_SET_TYPE(obj, &PyList_Type);
+    Py_SET_SIZE(obj, 0);
+
+    Py_DECREF(obj);
+    Py_RETURN_NONE;
+}
+
+
 static PyObject *
 call_pyobject_print(PyObject *self, PyObject * args)
 {
@@ -151,6 +174,13 @@ pyobject_is_unique_temporary_new_object(PyObject *self, PyObject *unused)
     int result = PyUnstable_Object_IsUniqueReferencedTemporary(obj);
     Py_DECREF(obj);
     return PyLong_FromLong(result);
+}
+
+static PyObject *
+pyobject_clear_managed_dict(PyObject *self, PyObject *obj)
+{
+    PyObject_ClearManagedDict(obj);
+    Py_RETURN_NONE;
 }
 
 static int MyObject_dealloc_called = 0;
@@ -350,6 +380,7 @@ pysentinel_checkexact(PyObject *self, PyObject *obj)
 
 
 static PyMethodDef test_methods[] = {
+    {"test_set_type_size", test_set_type_size, METH_NOARGS},
     {"call_pyobject_print", call_pyobject_print, METH_VARARGS},
     {"pyobject_print_null", pyobject_print_null, METH_O},
     {"pyobject_print_noref_object", pyobject_print_noref_object, METH_O},
@@ -358,6 +389,7 @@ static PyMethodDef test_methods[] = {
     {"pyobject_enable_deferred_refcount", pyobject_enable_deferred_refcount, METH_O},
     {"pyobject_is_unique_temporary", pyobject_is_unique_temporary, METH_O},
     {"pyobject_is_unique_temporary_new_object", pyobject_is_unique_temporary_new_object, METH_NOARGS},
+    {"pyobject_clear_managed_dict", pyobject_clear_managed_dict, METH_O},
     {"test_py_try_inc_ref", test_py_try_inc_ref, METH_NOARGS},
     {"test_py_set_immortal", test_py_set_immortal, METH_NOARGS},
 #ifdef Py_REF_DEBUG

@@ -1,8 +1,8 @@
 .. _regex-howto:
 
-****************************
-  Regular expression HOWTO
-****************************
+************************
+Regular expression guide
+************************
 
 .. TODO:
    Document lookbehind assertions
@@ -72,7 +72,7 @@ of the RE by repeating them or changing their meaning.  Much of this document is
 devoted to discussing various metacharacters and what they do.
 
 Here's a complete list of the metacharacters; their meanings will be discussed
-in the rest of this HOWTO.
+in the rest of this guide.
 
 .. code-block:: none
 
@@ -382,7 +382,7 @@ it matched, and more.
 You can learn about this by interactively experimenting with the :mod:`re`
 module.
 
-This HOWTO uses the standard Python interpreter for its examples. First, run the
+This guide uses the standard Python interpreter for its examples. First, run the
 Python interpreter, import the :mod:`re` module, and compile a RE::
 
    >>> import re

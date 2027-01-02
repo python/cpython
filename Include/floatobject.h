@@ -11,7 +11,11 @@ PyFloatObject represents a (double precision) floating-point number.
 extern "C" {
 #endif
 
+#if !defined(Py_LIMITED_API) || Py_LIMITED_API+0 < _Py_PACK_VERSION(3, 16)
 PyAPI_DATA(PyTypeObject) PyFloat_Type;
+#else
+#define PyFloat_Type (*(PyTypeObject*)Py_GetConstantBorrowed(Py_CONSTANT_Float_Type))
+#endif
 
 #define PyFloat_Check(op) PyObject_TypeCheck(op, &PyFloat_Type)
 #define PyFloat_CheckExact(op) Py_IS_TYPE((op), &PyFloat_Type)

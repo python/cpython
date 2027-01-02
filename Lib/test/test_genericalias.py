@@ -406,6 +406,20 @@ class BaseTest(unittest.TestCase):
         self.assertNotEqual(list[int], tuple[int])
         self.assertNotEqual((*tuple[int],)[0], tuple[int])
 
+    def test_hash_reserved_value(self):
+        # gh-164370: the combined hash must not be the error sentinel.
+        args = (0,)
+
+        class OriginMeta(type):
+            def __hash__(cls):
+                return ~hash(args)
+
+        class Origin(metaclass=OriginMeta):
+            pass
+
+        self.assertEqual(hash(Origin) ^ hash(args), -1)
+        hash(GenericAlias(Origin, args))
+
     def test_isinstance(self):
         self.assertTrue(isinstance([], list))
         with self.assertRaises(TypeError):

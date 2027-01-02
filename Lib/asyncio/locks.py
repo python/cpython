@@ -84,7 +84,14 @@ class Lock(_ContextManagerMixin, mixins._LoopBoundMixin):
         return f'<{res[1:-1]} [{extra}]>'
 
     def locked(self):
-        """Return True if lock is acquired."""
+        """Return True if lock cannot be acquired immediately."""
+        # Due to state, or FIFO rules (must allow others to run first).
+        return self._locked or (
+            any(not w.cancelled() for w in (self._waiters or ())))
+
+    def _is_owned(self):
+        # Unlike locked(), this is false while the lock is free, even if
+        # other tasks are waiting to acquire it.
         return self._locked
 
     async def acquire(self):
@@ -232,12 +239,19 @@ class Condition(_ContextManagerMixin, mixins._LoopBoundMixin):
         self.locked = lock.locked
         self.acquire = lock.acquire
         self.release = lock.release
+        # Used to check that the lock is held, like in threading.Condition.
+        # Lock.locked() is not enough: it is also true when the lock is free
+        # but other tasks are waiting for it.
+        if hasattr(lock, '_is_owned'):
+            self._is_owned = lock._is_owned
+        else:
+            self._is_owned = lock.locked
 
         self._waiters = collections.deque()
 
     def __repr__(self):
         res = super().__repr__()
-        extra = 'locked' if self.locked() else 'unlocked'
+        extra = 'locked' if self._is_owned() else 'unlocked'
         if self._waiters:
             extra = f'{extra}, waiters:{len(self._waiters)}'
         return f'<{res[1:-1]} [{extra}]>'
@@ -257,7 +271,7 @@ class Condition(_ContextManagerMixin, mixins._LoopBoundMixin):
         which is why the caller should always
         re-check the state and be prepared to wait() again.
         """
-        if not self.locked():
+        if not self._is_owned():
             raise RuntimeError('cannot wait on un-acquired lock')
 
         fut = self._get_loop().create_future()
@@ -323,7 +337,7 @@ class Condition(_ContextManagerMixin, mixins._LoopBoundMixin):
         wait() call until it can reacquire the lock. Since notify() does
         not release the lock, its caller should.
         """
-        if not self.locked():
+        if not self._is_owned():
             raise RuntimeError('cannot notify on un-acquired lock')
         self._notify(n)
 

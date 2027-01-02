@@ -94,8 +94,7 @@ class Win32KillTests(unittest.TestCase):
         m[0] = 0
 
         # Run a script which has console control handling enabled.
-        script = os.path.join(os.path.dirname(__file__),
-                              "win_console_handler.py")
+        script = support.findfile("win_console_handler.py")
         cmd = [sys.executable, script, tagname]
         proc = subprocess.Popen(cmd,
                                 creationflags=subprocess.CREATE_NEW_PROCESS_GROUP)
@@ -103,8 +102,11 @@ class Win32KillTests(unittest.TestCase):
         with proc:
             # Let the interpreter startup before we send signals. See #3137.
             for _ in support.sleeping_retry(support.SHORT_TIMEOUT):
-                if proc.poll() is None:
+                if m[0] == 1:
                     break
+                if proc.poll() is not None:
+                    self.fail("Subprocess failed to initialize: "
+                              f"exit code {proc.returncode:#x}")
             else:
                 # Forcefully kill the process if we weren't able to signal it.
                 proc.kill()
@@ -120,26 +122,14 @@ class Win32KillTests(unittest.TestCase):
                 # Forcefully kill the process if we weren't able to signal it.
                 proc.kill()
                 self.fail("subprocess did not stop on {}".format(name))
+            # The default console control handler terminates the process
+            # with STATUS_CONTROL_C_EXIT.
+            self.assertEqual(proc.returncode, 0xC000013A)
 
-    @unittest.skip("subprocesses aren't inheriting Ctrl+C property")
     @support.requires_subprocess()
     def test_CTRL_C_EVENT(self):
-        from ctypes import wintypes
-        import ctypes
-
-        # Make a NULL value by creating a pointer with no argument.
-        NULL = ctypes.POINTER(ctypes.c_int)()
-
-        @ctypes.util.wrap_dll_function(ctypes.windll.kernel32)
-        def SetConsoleCtrlHandler(HandlerRoutine: ctypes.POINTER(ctypes.c_int),
-                                  Add: wintypes.BOOL) -> wintypes.BOOL:
-            pass
-
-        # Calling this with NULL and FALSE causes the calling process to
-        # handle Ctrl+C, rather than ignore it. This property is inherited
-        # by subprocesses.
-        SetConsoleCtrlHandler(NULL, 0)
-
+        # win_console_handler.py re-enables Ctrl+C, which is disabled
+        # in a process created with CREATE_NEW_PROCESS_GROUP.
         self._kill_with_event(signal.CTRL_C_EVENT, "CTRL_C_EVENT")
 
     @support.requires_subprocess()
@@ -420,6 +410,7 @@ class Win32SymlinkTests(unittest.TestCase):
             self.skipTest("test requires an app execution alias")
 
 
+@os_helper.skip_unless_junction
 class Win32JunctionTests(unittest.TestCase):
     junction = 'junctiontest'
     junction_target = os.path.dirname(os.path.abspath(__file__))
@@ -452,6 +443,67 @@ class Win32JunctionTests(unittest.TestCase):
 
         os.unlink(self.junction)
         self.assertFalse(os.path.exists(self.junction))
+
+
+class Win32ChmodTests(unittest.TestCase):
+    # gh-140774: os.chmod(follow_symlinks=True) and os.fchmod() go through
+    # SetFileInformationByHandle(), which interprets FileAttributes == 0 as
+    # "leave the attributes unchanged".  Clearing the read-only flag of a
+    # file with no other attribute set must substitute FILE_ATTRIBUTE_NORMAL
+    # for 0 to take effect.
+
+    def setUp(self):
+        self.fname = os.path.abspath(os_helper.TESTFN)
+        self.addCleanup(os_helper.unlink, self.fname)
+        self.addCleanup(self._make_writable)
+        create_file(self.fname)
+
+    def _make_writable(self):
+        try:
+            os.chmod(self.fname, stat.S_IWRITE | stat.S_IREAD,
+                     follow_symlinks=False)
+        except OSError:
+            pass
+
+    def _set_readonly_only_attribute(self):
+        # Make FILE_ATTRIBUTE_READONLY the only attribute of the file
+        # (in particular, clear FILE_ATTRIBUTE_ARCHIVE).
+        ctypes = import_helper.import_module('ctypes')
+        wintypes = import_helper.import_module('ctypes.wintypes')
+        kernel32 = ctypes.WinDLL('Kernel32.dll', use_last_error=True)
+        SetFileAttributesW = kernel32.SetFileAttributesW
+        SetFileAttributesW.argtypes = (wintypes.LPCWSTR, wintypes.DWORD)
+        SetFileAttributesW.restype = wintypes.BOOL
+
+        if not SetFileAttributesW(self.fname, stat.FILE_ATTRIBUTE_READONLY):
+            raise ctypes.WinError(ctypes.get_last_error())
+        attributes = os.stat(self.fname).st_file_attributes
+        if attributes != stat.FILE_ATTRIBUTE_READONLY:
+            self.skipTest('file system reports extra file attributes '
+                          f'{attributes:#x}')
+
+    def _assert_writable(self):
+        self.assertEqual(os.stat(self.fname).st_file_attributes
+                         & stat.FILE_ATTRIBUTE_READONLY, 0)
+
+    def test_chmod_clears_readonly_without_other_attributes(self):
+        self._set_readonly_only_attribute()
+        os.chmod(self.fname, stat.S_IWRITE | stat.S_IREAD,
+                 follow_symlinks=True)
+        self._assert_writable()
+
+    def test_fchmod_clears_readonly_without_other_attributes(self):
+        fd = os.open(self.fname, os.O_RDWR)
+        try:
+            self._set_readonly_only_attribute()
+            os.fchmod(fd, stat.S_IWRITE | stat.S_IREAD)
+            self._assert_writable()
+
+            self._set_readonly_only_attribute()
+            os.chmod(fd, stat.S_IWRITE | stat.S_IREAD)
+            self._assert_writable()
+        finally:
+            os.close(fd)
 
 
 class Win32NtTests(unittest.TestCase):

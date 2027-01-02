@@ -1055,6 +1055,105 @@ exit:
     return return_value;
 }
 
+PyDoc_STRVAR(_overlapped_Overlapped_AFDPoll__doc__,
+"AFDPoll($self, afd_handle, socket, events, /)\n"
+"--\n"
+"\n"
+"Start an overlapped poll for readiness events on a socket.\n"
+"\n"
+"afd_handle must be a handle returned by CreateAFDHandle(), and\n"
+"socket the base service provider handle returned by\n"
+"GetBaseSocket().  events is a combination of the AFD_POLL_*\n"
+"constants.  getresult() returns the subset of events that are\n"
+"pending.");
+
+#define _OVERLAPPED_OVERLAPPED_AFDPOLL_METHODDEF    \
+    {"AFDPoll", _PyCFunction_CAST(_overlapped_Overlapped_AFDPoll), METH_FASTCALL, _overlapped_Overlapped_AFDPoll__doc__},
+
+static PyObject *
+_overlapped_Overlapped_AFDPoll_impl(OverlappedObject *self, HANDLE AFDHandle,
+                                    HANDLE Socket, DWORD Events);
+
+static PyObject *
+_overlapped_Overlapped_AFDPoll(PyObject *self, PyObject *const *args, Py_ssize_t nargs)
+{
+    PyObject *return_value = NULL;
+    HANDLE AFDHandle;
+    HANDLE Socket;
+    DWORD Events;
+
+    if (!_PyArg_CheckPositional("AFDPoll", nargs, 3, 3)) {
+        goto exit;
+    }
+    AFDHandle = PyLong_AsVoidPtr(args[0]);
+    if (!AFDHandle && PyErr_Occurred()) {
+        goto exit;
+    }
+    Socket = PyLong_AsVoidPtr(args[1]);
+    if (!Socket && PyErr_Occurred()) {
+        goto exit;
+    }
+    if (!_PyLong_UnsignedLong_Converter(args[2], &Events)) {
+        goto exit;
+    }
+    return_value = _overlapped_Overlapped_AFDPoll_impl((OverlappedObject *)self, AFDHandle, Socket, Events);
+
+exit:
+    return return_value;
+}
+
+PyDoc_STRVAR(_overlapped_CreateAFDHandle__doc__,
+"CreateAFDHandle($module, /)\n"
+"--\n"
+"\n"
+"Open a handle to the AFD driver for use with Overlapped.AFDPoll().\n"
+"\n"
+"The handle is opened for overlapped I/O and should be associated with\n"
+"a completion port.");
+
+#define _OVERLAPPED_CREATEAFDHANDLE_METHODDEF    \
+    {"CreateAFDHandle", (PyCFunction)_overlapped_CreateAFDHandle, METH_NOARGS, _overlapped_CreateAFDHandle__doc__},
+
+static PyObject *
+_overlapped_CreateAFDHandle_impl(PyObject *module);
+
+static PyObject *
+_overlapped_CreateAFDHandle(PyObject *module, PyObject *Py_UNUSED(ignored))
+{
+    return _overlapped_CreateAFDHandle_impl(module);
+}
+
+PyDoc_STRVAR(_overlapped_GetBaseSocket__doc__,
+"GetBaseSocket($module, handle, /)\n"
+"--\n"
+"\n"
+"Return the base service provider handle of a socket.\n"
+"\n"
+"Layered service providers (LSPs) may wrap the socket handle used by\n"
+"applications; AFD only understands the handle of the base provider.");
+
+#define _OVERLAPPED_GETBASESOCKET_METHODDEF    \
+    {"GetBaseSocket", (PyCFunction)_overlapped_GetBaseSocket, METH_O, _overlapped_GetBaseSocket__doc__},
+
+static PyObject *
+_overlapped_GetBaseSocket_impl(PyObject *module, HANDLE Socket);
+
+static PyObject *
+_overlapped_GetBaseSocket(PyObject *module, PyObject *arg)
+{
+    PyObject *return_value = NULL;
+    HANDLE Socket;
+
+    Socket = PyLong_AsVoidPtr(arg);
+    if (!Socket && PyErr_Occurred()) {
+        goto exit;
+    }
+    return_value = _overlapped_GetBaseSocket_impl(module, Socket);
+
+exit:
+    return return_value;
+}
+
 PyDoc_STRVAR(_overlapped_WSAConnect__doc__,
 "WSAConnect($module, client_handle, address_as_bytes, /)\n"
 "--\n"
@@ -1243,4 +1342,4 @@ exit:
 
     return return_value;
 }
-/*[clinic end generated code: output=0ecaf45a09539599 input=a9049054013a1b77]*/
+/*[clinic end generated code: output=ad21a49bed277a82 input=a9049054013a1b77]*/

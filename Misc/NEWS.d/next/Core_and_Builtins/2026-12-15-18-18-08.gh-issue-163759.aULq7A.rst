@@ -1,0 +1,1 @@
+Fix a crash on deep recursion on NetBSD.

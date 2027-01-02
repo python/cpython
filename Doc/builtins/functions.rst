@@ -740,7 +740,7 @@ are always available.  They are listed here in alphabetical order.
    This function supports dynamic execution of Python code. *source* must be
    either a string or a code object.  If it is a string, the string is parsed as
    a suite of Python statements which is then executed (unless a syntax error
-   occurs). [#]_ If it is a code object, it is simply executed.  In all cases,
+   occurs). If it is a code object, it is simply executed.  In all cases,
    the code that's executed is expected to be valid as file input (see the
    section :ref:`file-input` in the Reference Manual). Be aware that the
    :keyword:`nonlocal`, :keyword:`yield`,  and :keyword:`return`
@@ -1180,6 +1180,11 @@ are always available.  They are listed here in alphabetical order.
    If *classinfo* is not a type or tuple of types and such tuples,
    a :exc:`TypeError` exception is raised. :exc:`TypeError` may not be
    raised for an invalid type if an earlier check succeeds.
+
+   If *object* has a ``__class__`` attribute that differs from
+   :func:`type(object) <type>` (for example a proxy, or a :mod:`unittest.mock`
+   object created with a *spec*), ``True`` is also returned when that class
+   is a subclass of *classinfo*.
 
    .. versionchanged:: 3.10
       *classinfo* can be a :ref:`types-union`.
@@ -1950,7 +1955,7 @@ are always available.  They are listed here in alphabetical order.
       >>> MISSING
       <MISSING>
 
-   Sentinel objects are truthy and compare equal only to themselves.  They are
+   Sentinel objects are true and compare equal only to themselves.  They are
    intended to be compared with the :keyword:`is` operator.
 
    ``sentinel`` does not support subclassing.
@@ -2411,14 +2416,17 @@ are always available.  They are listed here in alphabetical order.
       This is an advanced function that is not needed in everyday Python
       programming, unlike :func:`importlib.import_module`.
 
-   This function is invoked by the :keyword:`import` statement.  It can be
-   replaced (by importing the :mod:`builtins` module and assigning to
-   ``builtins.__import__``) in order to change semantics of the
-   :keyword:`!import` statement, but doing so is **strongly** discouraged as it
-   is usually simpler to use import hooks (see :pep:`302`) to attain the same
-   goals and does not cause issues with code which assumes the default import
-   implementation is in use.  Direct use of :func:`__import__` is also
-   discouraged in favor of :func:`importlib.import_module`.
+   Eager :keyword:`import` statements call this function.
+   For :ref:`lazy imports <lazy-imports>`, Python calls this function at
+   resolution.
+
+   You can replace :func:`__import__` through an assignment to
+   ``builtins.__import__``.  :ref:`Import hooks <import-hooks>` usually provide a
+   simpler way to customize imports. A replacement can cause problems for code
+   that expects the default import implementation.
+   Do not replace :func:`__import__` unless import hooks cannot supply the
+   required behavior.
+   To import a module by name, use :func:`importlib.import_module`.
 
    The function imports the module *name*, potentially using the given *globals*
    and *locals* to determine how to interpret the name in a package context.
@@ -2470,9 +2478,3 @@ are always available.  They are listed here in alphabetical order.
    .. versionchanged:: 3.9
       When the command line options :option:`-E` or :option:`-I` are being used,
       the environment variable :envvar:`PYTHONCASEOK` is now ignored.
-
-.. rubric:: Footnotes
-
-.. [#] Note that the parser only accepts the Unix-style end of line convention.
-   If you are reading the code from a file, make sure to use newline conversion
-   mode to convert Windows or Mac-style newlines.

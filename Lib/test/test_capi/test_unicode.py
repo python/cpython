@@ -4,7 +4,7 @@ import unittest
 from test import support
 from test.support import import_helper
 from test.support import threading_helper
-from test.support.script_helper import assert_python_failure
+from test.support.script_helper import assert_python_failure, assert_python_ok
 from threading import Thread
 
 try:
@@ -575,6 +575,7 @@ class CAPITest(unittest.TestCase):
         # truncated string
         check_format('abc',
                      b'%.3s', b'abcdef')
+        check_format('', b'%.0s', b'abcdef')
         check_format('abc[',
                      b'%.6s', 'abc[\u20ac]'.encode('utf8'))
         check_format('abc[\u20ac',
@@ -610,9 +611,17 @@ class CAPITest(unittest.TestCase):
                      b'%.3S', '\u20acABCDEF')
         check_format('\u20acAB',
                      b'%.3U', '\u20acABCDEF')
+        check_format('', b'%.0A', 'abc')
+        check_format('', b'%.0R', 'abc')
+        check_format('', b'%.0S', 'abc')
+        check_format('', b'%.0U', 'abc')
+        check_format('', b'%.0T', py_object('abc'))
+        check_format('', b'%.0N', py_object(str))
 
         check_format('\u20acAB',
                      b'%.3V', '\u20acABCDEF', None)
+        check_format('', b'%.0V', 'abc', None)
+        check_format('', b'%.0V', None, b'abc')
         check_format('abc[',
                      b'%.6V', None, 'abc[\u20ac]'.encode('utf8'))
         check_format('abc[\u20ac',
@@ -829,6 +838,7 @@ class CAPITest(unittest.TestCase):
                      b'%.1ls', c_wchar_p('\U0001f4bb+\U0001f40d'))
         check_format('\U0001f4bb+' if sizeof(c_wchar) > 2 else '\U0001f4bb',
                      b'%.2ls', c_wchar_p('\U0001f4bb+\U0001f40d'))
+        check_format('', b'%.0ls', c_wchar_p('abc'))
 
         # test %lV
         check_format('abc',
@@ -851,6 +861,7 @@ class CAPITest(unittest.TestCase):
                      b'%.1lV', None, c_wchar_p('\U0001f4bb+\U0001f40d'))
         check_format('\U0001f4bb+' if sizeof(c_wchar) > 2 else '\U0001f4bb',
                      b'%.2lV', None, c_wchar_p('\U0001f4bb+\U0001f40d'))
+        check_format('', b'%.0lV', None, c_wchar_p('abc'))
 
         # test %T
         check_format('type: str',
@@ -1883,7 +1894,9 @@ class CAPITest(unittest.TestCase):
 
         def fresh_string(text):
             # Create a new string object by decoding a bytes string.
-            return text.encode().decode()
+            # Add a suffix to make sure that it's not interned, even if
+            # the string is interned in the PYC file (Free Threading).
+            return (text + ' suffix').encode().decode()
 
         s = fresh_string('hello')
         self.assertEqual(check_interned(s), SSTATE_NOT_INTERNED)
@@ -1965,6 +1978,47 @@ class CAPITest(unittest.TestCase):
 
         # CRASHES unicode_equal("abc", NULL)
         # CRASHES unicode_equal(NULL, "abc")
+
+    def test_pyunicode_dump(self):
+        try:
+            ctypes.pythonapi._PyUnicode_Dump
+        except AttributeError:
+            self.skipTest("_PyUnicode_Dump not available")
+        proc = assert_python_ok('-c', """
+            import sys, ctypes
+            _PyUnicode_Dump = ctypes.pythonapi._PyUnicode_Dump
+            _PyUnicode_Dump.argtypes = [ctypes.py_object]
+            _PyUnicode_Dump.restype = None
+            PyUnicode_AsUTF8 = ctypes.pythonapi.PyUnicode_AsUTF8
+            PyUnicode_AsUTF8.argtypes = [ctypes.py_object]
+            PyUnicode_AsUTF8.restype = ctypes.c_char_p
+            for s in (
+                "ASCII parrot", "latin1 møøse",
+                "UCS2 half‐a‐bee", "UCS4 \N{RABBIT}"
+            ):
+                print(s, flush=True)
+                _PyUnicode_Dump(s)
+                PyUnicode_AsUTF8(s)
+                _PyUnicode_Dump(s)
+                sys.stdout.flush()
+        """.encode(), PYTHONIOENCODING='UTF-8')
+        stdout = proc.out.decode().replace('\r', '')
+        self.assertRegex(stdout, textwrap.dedent(r"""
+            \A
+            ASCII parrot\n
+            ascii: len=12, data=[^\n]*\n
+            ascii: len=12, data=[^\n]*\n
+            latin1 møøse\n
+            latin1: len=12, utf8=NULL \(0\), data=[^\n]*\n
+            latin1: len=12, utf8=[^\n]* \(14\), data=[^\n]*\n
+            UCS2 half‐a‐bee\n
+            UCS2: len=15, utf8=NULL \(0\), data=[^\n]*\n
+            UCS2: len=15, utf8=[^\n]* \(19\), data=[^\n]*\n
+            UCS4 \N{RABBIT}\n
+            UCS4: len=6, utf8=NULL \(0\), data=[^\n]*\n
+            UCS4: len=6, utf8=[^\n]* \(9\), data=[^\n]*\n
+            \Z
+            """).strip().replace('\n', ''))
 
 
 class PyUnicodeWriterTest(unittest.TestCase):

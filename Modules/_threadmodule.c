@@ -2165,11 +2165,9 @@ static PyObject *
 _thread_get_ident_impl(PyObject *module)
 /*[clinic end generated code: output=8c3f9d8aa938b332 input=08faef37d1fd9e67]*/
 {
+    /* pthread_self() has no error value: on NetBSD it returns
+       (pthread_t)-1 if libpthread was not loaded at program start. */
     PyThread_ident_t ident = PyThread_get_thread_ident_ex();
-    if (ident == PYTHREAD_INVALID_THREAD_ID) {
-        PyErr_SetString(ThreadError, "no current thread ident");
-        return NULL;
-    }
     return PyLong_FromUnsignedLongLong(ident);
 }
 

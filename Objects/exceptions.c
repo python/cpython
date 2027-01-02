@@ -24,8 +24,14 @@
 /*[clinic input]
 class BaseException "PyBaseExceptionObject *" "&PyExc_BaseException"
 class BaseExceptionGroup "PyBaseExceptionGroupObject *" "&PyExc_BaseExceptionGroup"
+class ImportError "PyImportErrorObject *" "&PyExc_ImportError"
+class NameError "PyNameErrorObject *" "&PyExc_NameError"
+class AttributeError "PyAttributeErrorObject *" "&PyExc_AttributeError"
+class UnicodeEncodeError "PyUnicodeErrorObject *" "&PyExc_UnicodeEncodeError"
+class UnicodeDecodeError "PyUnicodeErrorObject *" "&PyExc_UnicodeDecodeError"
+class UnicodeTranslateError "PyUnicodeErrorObject *" "&PyExc_UnicodeTranslateError"
 [clinic start generated code]*/
-/*[clinic end generated code: output=da39a3ee5e6b4b0d input=b7c45e78cff8edc3]*/
+/*[clinic end generated code: output=da39a3ee5e6b4b0d input=f6f7145b71a672a0]*/
 
 
 static struct _Py_exc_state*
@@ -1778,29 +1784,27 @@ PyImportErrorObject_CAST(PyObject *self)
     return (PyImportErrorObject *)self;
 }
 
+/*[clinic input]
+@vectorcall
+ImportError.__init__ as ImportError_init
+
+    *args: tuple
+    name: object = NULL
+    path: object = NULL
+    name_from: object = NULL
+
+[clinic start generated code]*/
+
 static int
-ImportError_init(PyObject *op, PyObject *args, PyObject *kwds)
+ImportError_init_impl(PyImportErrorObject *self, PyObject *args,
+                      PyObject *name, PyObject *path, PyObject *name_from)
+/*[clinic end generated code: output=4917add0f9473bd2 input=4e94a3b530f9be97]*/
 {
-    static char *kwlist[] = {"name", "path", "name_from", 0};
-    PyObject *empty_tuple;
     PyObject *msg = NULL;
-    PyObject *name = NULL;
-    PyObject *path = NULL;
-    PyObject *name_from = NULL;
 
-    if (BaseException_init(op, args, NULL) == -1)
-        return -1;
-
-    PyImportErrorObject *self = PyImportErrorObject_CAST(op);
-    empty_tuple = PyTuple_New(0);
-    if (!empty_tuple)
-        return -1;
-    if (!PyArg_ParseTupleAndKeywords(empty_tuple, kwds, "|$OOO:ImportError", kwlist,
-                                     &name, &path, &name_from)) {
-        Py_DECREF(empty_tuple);
+    if (BaseException_init((PyObject *)self, args, NULL) == -1) {
         return -1;
     }
-    Py_DECREF(empty_tuple);
 
     Py_XSETREF(self->name, Py_XNewRef(name));
     Py_XSETREF(self->path, Py_XNewRef(path));
@@ -1813,6 +1817,7 @@ ImportError_init(PyObject *op, PyObject *args, PyObject *kwds)
 
     return 0;
 }
+
 
 static int
 ImportError_clear(PyObject *op)
@@ -2579,32 +2584,28 @@ PyNameErrorObject_CAST(PyObject *self)
     return (PyNameErrorObject *)self;
 }
 
+/*[clinic input]
+@vectorcall
+NameError.__init__ as NameError_init
+
+    *args: tuple
+    name: object = NULL
+
+[clinic start generated code]*/
+
 static int
-NameError_init(PyObject *op, PyObject *args, PyObject *kwds)
+NameError_init_impl(PyNameErrorObject *self, PyObject *args, PyObject *name)
+/*[clinic end generated code: output=f15305075d9aa272 input=2e2b7e781ae146b1]*/
 {
-    static char *kwlist[] = {"name", NULL};
-    PyObject *name = NULL;
-
-    if (BaseException_init(op, args, NULL) == -1) {
+    if (BaseException_init((PyObject *)self, args, NULL) == -1) {
         return -1;
     }
 
-    PyObject *empty_tuple = PyTuple_New(0);
-    if (!empty_tuple) {
-        return -1;
-    }
-    if (!PyArg_ParseTupleAndKeywords(empty_tuple, kwds, "|$O:NameError", kwlist,
-                                     &name)) {
-        Py_DECREF(empty_tuple);
-        return -1;
-    }
-    Py_DECREF(empty_tuple);
-
-    PyNameErrorObject *self = PyNameErrorObject_CAST(op);
     Py_XSETREF(self->name, Py_XNewRef(name));
 
     return 0;
 }
+
 
 static int
 NameError_clear(PyObject *op)
@@ -2662,34 +2663,31 @@ PyAttributeErrorObject_CAST(PyObject *self)
     return (PyAttributeErrorObject *)self;
 }
 
+/*[clinic input]
+@vectorcall
+AttributeError.__init__ as AttributeError_init
+
+    *args: tuple
+    name: object = NULL
+    obj: object = NULL
+
+[clinic start generated code]*/
+
 static int
-AttributeError_init(PyObject *op, PyObject *args, PyObject *kwds)
+AttributeError_init_impl(PyAttributeErrorObject *self, PyObject *args,
+                         PyObject *name, PyObject *obj)
+/*[clinic end generated code: output=3d346f9a389f60fa input=bed43aafea47f1a0]*/
 {
-    static char *kwlist[] = {"name", "obj", NULL};
-    PyObject *name = NULL;
-    PyObject *obj = NULL;
-
-    if (BaseException_init(op, args, NULL) == -1) {
+    if (BaseException_init((PyObject *)self, args, NULL) == -1) {
         return -1;
     }
 
-    PyObject *empty_tuple = PyTuple_New(0);
-    if (!empty_tuple) {
-        return -1;
-    }
-    if (!PyArg_ParseTupleAndKeywords(empty_tuple, kwds, "|$OO:AttributeError", kwlist,
-                                     &name, &obj)) {
-        Py_DECREF(empty_tuple);
-        return -1;
-    }
-    Py_DECREF(empty_tuple);
-
-    PyAttributeErrorObject *self = PyAttributeErrorObject_CAST(op);
     Py_XSETREF(self->name, Py_XNewRef(name));
     Py_XSETREF(self->obj, Py_XNewRef(obj));
 
     return 0;
 }
+
 
 static int
 AttributeError_clear(PyObject *op)
@@ -3773,28 +3771,48 @@ static PyMemberDef UnicodeError_members[] = {
  *    UnicodeEncodeError extends UnicodeError
  */
 
+/*[clinic input]
+@vectorcall
+UnicodeEncodeError.__init__ as UnicodeEncodeError_init
+
+    self: self(type="PyUnicodeErrorObject *", always_reject_kwargs=True)
+    encoding: unicode
+    object: unicode
+    start: object
+    end: object
+    reason: unicode
+    /
+
+[clinic start generated code]*/
+
 static int
-UnicodeEncodeError_init(PyObject *self, PyObject *args, PyObject *kwds)
+UnicodeEncodeError_init_impl(PyUnicodeErrorObject *self, PyObject *encoding,
+                             PyObject *object, PyObject *start,
+                             PyObject *end, PyObject *reason)
+/*[clinic end generated code: output=8f616b5e51980e29 input=31d666e47c5c4b2b]*/
 {
-    if (BaseException_init(self, args, kwds) == -1) {
+    Py_ssize_t istart = PyNumber_AsSsize_t(start, PyExc_OverflowError);
+    if (istart == -1 && PyErr_Occurred()) {
+        return -1;
+    }
+    Py_ssize_t iend = PyNumber_AsSsize_t(end, PyExc_OverflowError);
+    if (iend == -1 && PyErr_Occurred()) {
         return -1;
     }
 
-    PyObject *encoding = NULL, *object = NULL, *reason = NULL;  // borrowed
-    Py_ssize_t start = -1, end = -1;
-
-    if (!PyArg_ParseTuple(args, "UUnnU",
-                          &encoding, &object, &start, &end, &reason))
-    {
+    // start and end are kept as given in args
+    PyObject *items[] = {encoding, object, start, end, reason};
+    PyObject *args = PyTuple_FromArray(items, Py_ARRAY_LENGTH(items));
+    if (args == NULL) {
         return -1;
     }
 
-    PyUnicodeErrorObject *exc = PyUnicodeErrorObject_CAST(self);
-    Py_XSETREF(exc->encoding, Py_NewRef(encoding));
-    Py_XSETREF(exc->object, Py_NewRef(object));
-    exc->start = start;
-    exc->end = end;
-    Py_XSETREF(exc->reason, Py_NewRef(reason));
+    Py_XSETREF(self->args, args);
+    Py_XSETREF(self->encoding, Py_NewRef(encoding));
+    Py_XSETREF(self->object, Py_NewRef(object));
+    self->start = istart;
+    self->end = iend;
+    Py_XSETREF(self->reason, Py_NewRef(reason));
     return 0;
 }
 
@@ -3880,19 +3898,35 @@ PyObject *PyExc_UnicodeEncodeError = (PyObject *)&_PyExc_UnicodeEncodeError;
  *    UnicodeDecodeError extends UnicodeError
  */
 
+/*[clinic input]
+@vectorcall
+UnicodeDecodeError.__init__ as UnicodeDecodeError_init
+
+    self: self(type="PyUnicodeErrorObject *", always_reject_kwargs=True)
+    encoding: unicode
+    object: object
+    start: object
+    end: object
+    reason: unicode
+    /
+
+[clinic start generated code]*/
+
 static int
-UnicodeDecodeError_init(PyObject *self, PyObject *args, PyObject *kwds)
+UnicodeDecodeError_init_impl(PyUnicodeErrorObject *self, PyObject *encoding,
+                             PyObject *object, PyObject *start,
+                             PyObject *end, PyObject *reason)
+/*[clinic end generated code: output=6df78e3c02bb5d55 input=170309eeb5f250f7]*/
 {
-    if (BaseException_init(self, args, kwds) == -1) {
+    // start and end are kept as given in args
+    PyObject *items[] = {encoding, object, start, end, reason};
+
+    Py_ssize_t istart = PyNumber_AsSsize_t(start, PyExc_OverflowError);
+    if (istart == -1 && PyErr_Occurred()) {
         return -1;
     }
-
-    PyObject *encoding = NULL, *object = NULL, *reason = NULL;  // borrowed
-    Py_ssize_t start = -1, end = -1;
-
-    if (!PyArg_ParseTuple(args, "UOnnU",
-                          &encoding, &object, &start, &end, &reason))
-    {
+    Py_ssize_t iend = PyNumber_AsSsize_t(end, PyExc_OverflowError);
+    if (iend == -1 && PyErr_Occurred()) {
         return -1;
     }
 
@@ -3912,12 +3946,18 @@ UnicodeDecodeError_init(PyObject *self, PyObject *args, PyObject *kwds)
         }
     }
 
-    PyUnicodeErrorObject *exc = PyUnicodeErrorObject_CAST(self);
-    Py_XSETREF(exc->encoding, Py_NewRef(encoding));
-    Py_XSETREF(exc->object, object /* already a strong reference */);
-    exc->start = start;
-    exc->end = end;
-    Py_XSETREF(exc->reason, Py_NewRef(reason));
+    PyObject *args = PyTuple_FromArray(items, Py_ARRAY_LENGTH(items));
+    if (args == NULL) {
+        Py_DECREF(object);
+        return -1;
+    }
+
+    Py_XSETREF(self->args, args);
+    Py_XSETREF(self->encoding, Py_NewRef(encoding));
+    Py_XSETREF(self->object, object /* already a strong reference */);
+    self->start = istart;
+    self->end = iend;
+    Py_XSETREF(self->reason, Py_NewRef(reason));
     return 0;
 }
 
@@ -4002,25 +4042,46 @@ PyUnicodeDecodeError_Create(
  *    UnicodeTranslateError extends UnicodeError
  */
 
+/*[clinic input]
+@vectorcall
+UnicodeTranslateError.__init__ as UnicodeTranslateError_init
+
+    self: self(type="PyUnicodeErrorObject *", always_reject_kwargs=True)
+    object: unicode
+    start: object
+    end: object
+    reason: unicode
+    /
+
+[clinic start generated code]*/
+
 static int
-UnicodeTranslateError_init(PyObject *self, PyObject *args, PyObject *kwds)
+UnicodeTranslateError_init_impl(PyUnicodeErrorObject *self, PyObject *object,
+                                PyObject *start, PyObject *end,
+                                PyObject *reason)
+/*[clinic end generated code: output=9ab6957d096bc556 input=d5f1f6e13d9e5a96]*/
 {
-    if (BaseException_init(self, args, kwds) == -1) {
+    Py_ssize_t istart = PyNumber_AsSsize_t(start, PyExc_OverflowError);
+    if (istart == -1 && PyErr_Occurred()) {
+        return -1;
+    }
+    Py_ssize_t iend = PyNumber_AsSsize_t(end, PyExc_OverflowError);
+    if (iend == -1 && PyErr_Occurred()) {
         return -1;
     }
 
-    PyObject *object = NULL, *reason = NULL;  // borrowed
-    Py_ssize_t start = -1, end = -1;
-
-    if (!PyArg_ParseTuple(args, "UnnU", &object, &start, &end, &reason)) {
+    // start and end are kept as given in args
+    PyObject *items[] = {object, start, end, reason};
+    PyObject *args = PyTuple_FromArray(items, Py_ARRAY_LENGTH(items));
+    if (args == NULL) {
         return -1;
     }
 
-    PyUnicodeErrorObject *exc = PyUnicodeErrorObject_CAST(self);
-    Py_XSETREF(exc->object, Py_NewRef(object));
-    exc->start = start;
-    exc->end = end;
-    Py_XSETREF(exc->reason, Py_NewRef(reason));
+    Py_XSETREF(self->args, args);
+    Py_XSETREF(self->object, Py_NewRef(object));
+    self->start = istart;
+    self->end = iend;
+    Py_XSETREF(self->reason, Py_NewRef(reason));
     return 0;
 }
 
@@ -4457,7 +4518,7 @@ struct static_exception {
     const char *name;
 };
 
-static struct static_exception static_exceptions[] = {
+static const struct static_exception static_exceptions[] = {
 #define ITEM(NAME) {&_PyExc_##NAME, #NAME}
     // Level 1
     ITEM(BaseException),
@@ -4564,6 +4625,24 @@ _PyExc_InitTypes(PyInterpreterState *interp)
             && exc->tp_init == BaseException_init)
         {
             exc->tp_vectorcall = BaseException_vectorcall;
+        }
+        else if (exc->tp_init == ImportError_init) {
+            exc->tp_vectorcall = ImportError_vectorcall;
+        }
+        else if (exc->tp_init == NameError_init) {
+            exc->tp_vectorcall = NameError_vectorcall;
+        }
+        else if (exc->tp_init == AttributeError_init) {
+            exc->tp_vectorcall = AttributeError_vectorcall;
+        }
+        else if (exc->tp_init == UnicodeEncodeError_init) {
+            exc->tp_vectorcall = UnicodeEncodeError_vectorcall;
+        }
+        else if (exc->tp_init == UnicodeDecodeError_init) {
+            exc->tp_vectorcall = UnicodeDecodeError_vectorcall;
+        }
+        else if (exc->tp_init == UnicodeTranslateError_init) {
+            exc->tp_vectorcall = UnicodeTranslateError_vectorcall;
         }
     }
     return 0;

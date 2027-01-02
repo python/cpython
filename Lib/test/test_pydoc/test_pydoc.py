@@ -1995,6 +1995,29 @@ foo
             html
         )
 
+    @requires_docstrings
+    def test_html_for_repl_examples(self):
+        def a_fn_with_repl_example():
+            """Do something.
+
+            Example:
+
+                >>> a_fn_with_repl_example()
+                ... # comment
+                result
+            Done.
+            """
+            pass
+
+        html = pydoc.HTMLDoc().document(a_fn_with_repl_example)
+        self.assertIn(
+            'Example:<pre class="repl">'
+            '<span class="prompt">&gt;&gt;&gt; </span>a_fn_with_repl_example()\n'
+            '<span class="prompt">... </span># comment\n'
+            'result</pre>Done.',
+            html
+        )
+
     def test_module_none(self):
         # Issue #128772
         from test.test_pydoc import module_none
@@ -2194,6 +2217,10 @@ class PydocFodderTest(unittest.TestCase):
 )
 class PydocServerTest(unittest.TestCase):
     """Tests for pydoc._start_server"""
+    def setUp(self):
+        # Connect to the local server directly, not through a proxy.
+        self.enterContext(os_helper.EnvironmentVarGuard())['no_proxy'] = '*'
+
     def tearDown(self):
         self.assertIs(sys.modules['pydoc'], pydoc)
 
@@ -2293,6 +2320,27 @@ class TestHelper(unittest.TestCase):
     def test_keywords(self):
         self.assertEqual(sorted(pydoc.Helper.keywords),
                          sorted(keyword.kwlist + ['case', 'match', 'lazy']))
+
+    def test_related_topics(self):
+        # Every related help topic and alias must be something help() can
+        # document.
+        for name, target in (*pydoc.Helper.topics.items(),
+                             *pydoc.Helper.keywords.items()):
+            if isinstance(target, str):
+                target = ('', target)
+            for xref in target[1].split():
+                with self.subTest(topic=name, xref=xref):
+                    buf = StringIO()
+                    pydoc.Helper(output=buf).help(xref)
+                    self.assertNotIn('No help entry found', buf.getvalue())
+
+    def test_symbols(self):
+        # gh-161414
+        for symbol in pydoc.Helper.symbols:
+            with self.subTest(symbol=symbol):
+                buf = StringIO()
+                pydoc.Helper(output=buf).showsymbol(symbol)
+                self.assertNotIn('no documentation found', buf.getvalue())
 
     def test_interact_empty_line_continues(self):
         # gh-138568: test pressing Enter without input should continue in help session

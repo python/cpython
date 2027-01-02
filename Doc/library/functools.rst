@@ -149,7 +149,8 @@ The :mod:`!functools` module defines the following functions:
                lru_cache(maxsize=128, typed=False)
 
    Decorator to wrap a function with a memoizing callable that saves up to the
-   *maxsize* most recent calls.  It can save time when an expensive or I/O bound
+   *maxsize* most recent calls.  It can save time when an
+   expensive or :term:`I/O-bound`
    function is periodically called with the same arguments.
 
    The cache is threadsafe so that the wrapped function can be used in
@@ -339,7 +340,7 @@ The :mod:`!functools` module defines the following functions:
 
    .. versionadded:: 3.14
 
-   .. versionchanged:: next
+   .. versionchanged:: 3.16
       ``Placeholder`` is now a :class:`sentinel`.
 
 .. function:: partial(func, /, *args, **keywords)

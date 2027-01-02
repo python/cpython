@@ -81,6 +81,7 @@ class RunTests:
     fail_fast: bool
     fail_env_changed: bool
     match_tests: TestFilter
+    match_labels: TestFilter
     match_tests_dict: FilterDict | None
     rerun: bool
     forever: bool
@@ -92,6 +93,8 @@ class RunTests:
     quiet: bool
     hunt_refleak: HuntRefleak | None
     test_dir: StrPath | None
+    # Directory specified by the --tempdir option
+    tmp_dir: StrPath | None
     use_junit: bool
     # Failed tests are not re-run after this run
     final_run: bool
@@ -105,6 +108,7 @@ class RunTests:
     parallel_threads: int | None
     single_process_per_case: bool
     case_groups: tuple[tuple[TestName, tuple[TestName, ...]], ...] | None
+    peak_memory_usage: bool
 
     def copy(self, **override) -> 'RunTests':
         state = dataclasses.asdict(self)

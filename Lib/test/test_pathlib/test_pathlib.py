@@ -1335,7 +1335,9 @@ class PathTest(PurePathTest):
         self.assertTrue(target.exists())
         self.assertEqual(source.read_text(), target.read_text())
         target_st = target.stat()
-        self.assertLessEqual(source_st.st_atime, target_st.st_atime)
+        if os.name != 'nt':
+            # On Windows the access time is not copied.
+            self.assertLessEqual(source_st.st_atime, target_st.st_atime)
         self.assertLessEqual(source_st.st_mtime, target_st.st_mtime)
         self.assertEqual(source_st.st_mode, target_st.st_mode)
         if hasattr(source_st, 'st_flags'):
@@ -1574,7 +1576,9 @@ class PathTest(PurePathTest):
         target_sts = [target.joinpath(subpath).stat() for subpath in subpaths]
 
         for source_st, target_st in zip(source_sts, target_sts):
-            self.assertLessEqual(source_st.st_atime, target_st.st_atime)
+            if os.name != 'nt':
+                # On Windows the access time is not copied.
+                self.assertLessEqual(source_st.st_atime, target_st.st_atime)
             self.assertLessEqual(source_st.st_mtime, target_st.st_mtime)
             self.assertEqual(source_st.st_mode, target_st.st_mode)
             if hasattr(source_st, 'st_flags'):
@@ -1697,8 +1701,8 @@ class PathTest(PurePathTest):
         self.assertEqual(target.joinpath('dirD', 'fileD').read_text(),
                          "this is file D\n")
         self.assertTrue(target.joinpath('fileC').is_file())
-        self.assertTrue(target.joinpath('fileC').read_text(),
-                        "this is file C\n")
+        self.assertEqual(target.joinpath('fileC').read_text(),
+                         "this is file C\n")
 
     @patch_replace
     def test_move_dir_other_fs(self):
@@ -2191,6 +2195,7 @@ class PathTest(PurePathTest):
             child_dir_path.chmod(old_child_dir_mode)
 
     @needs_windows
+    @os_helper.skip_unless_junction
     def test_delete_inner_junction(self):
         import _winapi
         tmp = self.cls(self.base, 'delete')
@@ -2215,6 +2220,7 @@ class PathTest(PurePathTest):
         self.assertTrue(file1.exists())
 
     @needs_windows
+    @os_helper.skip_unless_junction
     def test_delete_outer_junction(self):
         import _winapi
         tmp = self.cls(self.base, 'delete')
@@ -2332,6 +2338,9 @@ class PathTest(PurePathTest):
         self.assertFalse(p.exists())
         p.touch()
         self.assertTrue(p.exists())
+        # Take the baseline from utime(None) like touch() below; creation can
+        # use a different clock (Emscripten NODEFS).
+        os.utime(p, None)
         st = p.stat()
         old_mtime = st.st_mtime
         old_mtime_ns = st.st_mtime_ns
@@ -2871,6 +2880,7 @@ class PathTest(PurePathTest):
                     "AF_UNIX path too long" in str(e)):
                 self.skipTest("cannot bind Unix socket: " + str(e))
             raise
+        sock.close()
         self.assertTrue(P.is_socket())
         self.assertFalse(P.is_fifo())
         self.assertFalse(P.is_file())
@@ -3062,12 +3072,7 @@ class PathTest(PurePathTest):
         else:
             # ".." segments are normalized first on Windows, so this path is stat()able.
             self.assertEqual(set(p.glob("xyzzy/..")), { P(self.base, "xyzzy", "..") })
-        if sys.platform == "emscripten":
-            # Emscripten will return ELOOP if there are 49 or more ..'s.
-            # Can remove when https://github.com/emscripten-core/emscripten/pull/24591 is merged.
-            NDOTDOTS = 48
-        else:
-            NDOTDOTS = 50
+        NDOTDOTS = 50
         self.assertEqual(set(p.glob("/".join([".."] * NDOTDOTS))), { P(self.base, *[".."] * NDOTDOTS)})
 
     def test_glob_inaccessible(self):

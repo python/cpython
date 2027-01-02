@@ -6,6 +6,7 @@ import collections
 import contextlib
 import copy
 import decimal
+import errno
 import fractions
 import gc
 import io
@@ -328,6 +329,29 @@ class BuiltinTest(ComplexesAreIdenticalMixin, unittest.TestCase):
             with self.subTest(func=f.__name__):
                 with self.assertRaises(TypeError):
                     run_yielding_async_fn(f)
+
+    def test_frozenset_optimization_shared_set(self):
+        # gh-158490: frozenset({... for ...}) must not freeze a set that
+        # something else still references, here a trace function
+        kept = []
+        def tracer(frame, event, arg):
+            if event == 'return' and type(arg) is set:
+                kept.append(arg)
+            return tracer
+
+        class C:
+            x: frozenset({i for i in range(3)})
+
+        old_trace = sys.gettrace()
+        sys.settrace(tracer)
+        try:
+            fs = C.__annotations__['x']
+        finally:
+            sys.settrace(old_trace)
+        self.assertEqual(fs, frozenset({0, 1, 2}))
+        self.assertEqual(len(kept), 1)
+        self.assertIs(type(kept[0]), set)
+        self.assertIsNot(kept[0], fs)
 
     def test_ascii(self):
         self.assertEqual(ascii(''), '\'\'')
@@ -1052,10 +1076,16 @@ class BuiltinTest(ComplexesAreIdenticalMixin, unittest.TestCase):
                                eval, code, ns)
 
     def test_exec_builtins_mapping_import(self):
+        # Globally enabled lazy imports do use different import hooks:
+        if sys.get_lazy_imports() == "all":
+            hook = "__lazy_import__"
+        else:
+            hook = "__import__"
+
         code = compile("import foo.bar", "test", "exec")
         ns = {'__builtins__': types.MappingProxyType({})}
-        self.assertRaisesRegex(ImportError, "__import__ not found", exec, code, ns)
-        ns = {'__builtins__': types.MappingProxyType({'__import__': lambda *args: args})}
+        self.assertRaisesRegex(ImportError, f"{hook} not found", exec, code, ns)
+        ns = {'__builtins__': types.MappingProxyType({hook: lambda *args: args})}
         exec(code, ns)
         self.assertEqual(ns['foo'], ('foo.bar', ns, ns, None, 0))
 
@@ -1226,8 +1256,6 @@ class BuiltinTest(ComplexesAreIdenticalMixin, unittest.TestCase):
             f2 = filter(filter_char, "abcdeabcde")
             self.check_iter_pickle(f1, list(f2), proto)
 
-    @support.skip_wasi_stack_overflow()
-    @support.skip_emscripten_stack_overflow()
     @support.requires_resource('cpu')
     def test_filter_dealloc(self):
         # Tests recursive deallocation of nested filter objects using the
@@ -1589,11 +1617,10 @@ class BuiltinTest(ComplexesAreIdenticalMixin, unittest.TestCase):
         self.assertEqual(max(1, 2.0, 3), 3)
         self.assertEqual(max(1.0, 2, 3), 3)
 
-        with self.assertRaisesRegex(
-            TypeError,
-            'max expected at least 1 argument, got 0'
-        ):
-            max()
+        msg = r"max\(\) takes at least 1 positional argument \(0 given\)"
+        self.assertRaisesRegex(TypeError, msg, max)
+        self.assertRaisesRegex(TypeError, msg, max, key=int)
+        self.assertRaisesRegex(TypeError, msg, max, foo=1)
 
         self.assertRaises(TypeError, max, 42)
         with self.assertRaisesRegex(
@@ -1607,7 +1634,6 @@ class BuiltinTest(ComplexesAreIdenticalMixin, unittest.TestCase):
         self.assertRaises(ValueError, max, BadSeq())
 
         for stmt in (
-            "max(key=int)",                 # no args
             "max(default=None)",
             "max(1, 2, default=None)",      # require container for default
             "max(default=None, key=int)",
@@ -1652,11 +1678,10 @@ class BuiltinTest(ComplexesAreIdenticalMixin, unittest.TestCase):
         self.assertEqual(min(1, 2.0, 3), 1)
         self.assertEqual(min(1.0, 2, 3), 1.0)
 
-        with self.assertRaisesRegex(
-            TypeError,
-            'min expected at least 1 argument, got 0'
-        ):
-            min()
+        msg = r"min\(\) takes at least 1 positional argument \(0 given\)"
+        self.assertRaisesRegex(TypeError, msg, min)
+        self.assertRaisesRegex(TypeError, msg, min, key=int)
+        self.assertRaisesRegex(TypeError, msg, min, foo=1)
 
         self.assertRaises(TypeError, min, 42)
         with self.assertRaisesRegex(
@@ -1670,7 +1695,6 @@ class BuiltinTest(ComplexesAreIdenticalMixin, unittest.TestCase):
         self.assertRaises(ValueError, min, BadSeq())
 
         for stmt in (
-            "min(key=int)",                 # no args
             "min(default=None)",
             "min(1, 2, default=None)",      # require container for default
             "min(default=None, key=int)",
@@ -2836,7 +2860,13 @@ class PtyTests(unittest.TestCase):
 
         # Parent
         os.close(w)
-        os.write(fd, terminal_input)
+        try:
+            os.write(fd, terminal_input)
+        except OSError as exc:
+            # A prompt error can make the child exit without reading input.
+            # AIX raises EIO if the slave has already closed.
+            if exc.errno != errno.EIO:
+                raise
 
         # Get results from the pipe
         with open(r, encoding="utf-8") as rpipe:

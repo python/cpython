@@ -1,0 +1,3 @@
+Disallow assignment expressions (``:=``) inside comprehensions within
+annotations (raising a :exc:`SyntaxError`), matching class and type-parameter
+scopes and preventing leaked target variables in enclosing namespaces.
