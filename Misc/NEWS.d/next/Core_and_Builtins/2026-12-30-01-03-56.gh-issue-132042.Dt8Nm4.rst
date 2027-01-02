@@ -1,0 +1,3 @@
+Class statements create their namespace dictionary directly when the
+metaclass is exactly :class:`type`, instead of calling :meth:`~type.__prepare__`.
+Custom metaclasses still receive the :meth:`~type.__prepare__` call.
