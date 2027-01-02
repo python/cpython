@@ -1014,6 +1014,19 @@ class TestSelfStackTrace(RemoteInspectionTestBase):
 
 @requires_remote_subprocess_debugging()
 class TestGetStackTrace(RemoteInspectionTestBase):
+    @unittest.skipUnless(sys.platform == "darwin", "requires Mach aliases")
+    def test_exit_after_filtered_sample(self):
+        with self._target_process("sock.recv(1)") as (p, sock, _):
+            unwinder = RemoteUnwinder(p.pid, mode=PROFILING_MODE_EXCEPTION)
+            self.assertEqual(unwinder.get_stack_trace()[0].threads, [])
+
+            # Wait for the child to exit while its PID still exists.
+            sock.sendall(b"x")
+            os.waitid(os.P_PID, p.pid, os.WEXITED | os.WNOWAIT)
+            self.assertRaises(ProcessLookupError, unwinder.get_stack_trace)
+            self.assertEqual(p.wait(), 0)
+            self.assertRaises(ProcessLookupError, unwinder.get_stack_trace)
+
     def test_reinit_while_paused(self):
         with self._target_process("sock.recv(1)") as (p, _, make_unwinder):
             unwinder = make_unwinder()

@@ -377,7 +377,8 @@ _remote_debugging_RemoteUnwinder___init___impl(RemoteUnwinderObject *self,
 #endif
 
     if (self->handle.pid != 0) {
-        PyErr_SetString(PyExc_RuntimeError, "RemoteUnwinder is already initialized");
+        PyErr_SetString(PyExc_RuntimeError,
+                        "RemoteUnwinder is already initialized");
         return -1;
     }
     self->native = native;
@@ -770,6 +771,10 @@ _remote_debugging_RemoteUnwinder_get_stack_trace_impl(RemoteUnwinderObject *self
     self->win_process_info = NULL;
 #endif
 
+#if defined(__APPLE__) && TARGET_OS_OSX
+    int sampled_thread = 0;
+#endif
+
     // Iterate over all interpreters
     uintptr_t current_interpreter = self->interpreter_addr;
     while (current_interpreter != 0) {
@@ -899,6 +904,10 @@ _remote_debugging_RemoteUnwinder_get_stack_trace_impl(RemoteUnwinderObject *self
             }
             Py_DECREF(frame_info);
 
+#if defined(__APPLE__) && TARGET_OS_OSX
+            sampled_thread = 1;
+#endif
+
             // If targeting specific thread or only active thread, process just one
             if (self->tstate_addr || self->only_active_thread) {
                 break;
@@ -947,6 +956,22 @@ next_interpreter:
             break;
         }
     }
+
+#if defined(__APPLE__) && TARGET_OS_OSX
+    // An empty sample can come entirely from aliases that outlive the task.
+    if (!sampled_thread) {
+        int pid;
+
+        if (pid_for_task(self->handle.task, &pid) != KERN_SUCCESS
+            || pid != self->handle.pid)
+        {
+            PyErr_Format(PyExc_ProcessLookupError,
+                         "Process %d is no longer accessible",
+                         self->handle.pid);
+            Py_CLEAR(result);
+        }
+    }
+#endif
 
 exit:
     // Invalidate cache entries for threads not seen in this sample.
