@@ -1,0 +1,3 @@
+Preserve the sign and payload of NaNs on RISC-V when reading single-precision
+floats from :class:`array.array` and :class:`memoryview`, or single-precision
+complex numbers from :class:`array.array`.

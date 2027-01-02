@@ -1,0 +1,6 @@
+Avoid quadratic ``O(N^2)`` text/tail concatenation, character-by-character list
+expansion, and mid-parse ``Element.__copy__`` list aliasing in
+:mod:`xml.etree.ElementTree`'s C ``_elementtree`` implementation when comments
+or processing instructions appear inside text or tail. Also skip decoding
+discarded comments in ``expat_comment_handler`` when no comment events,
+insertion, or custom comment factory are configured.

@@ -1,0 +1,5 @@
+:class:`asyncio.ProactorEventLoop` now implements
+:meth:`~asyncio.loop.add_reader`, :meth:`~asyncio.loop.remove_reader`,
+:meth:`~asyncio.loop.add_writer` and :meth:`~asyncio.loop.remove_writer` for
+sockets, by polling readiness through the Winsock AFD driver on the loop's
+I/O completion port.  Patch by Thomas Grainger.

@@ -1,0 +1,99 @@
+name: Reusable Ubuntu SSL tests
+
+on:
+  workflow_call:
+    inputs:
+      os:
+        description: OS to run the job
+        required: true
+        type: string
+      ssllib-name:
+        description: SSL library to test against (openssl or aws-lc)
+        required: true
+        type: string
+      ssllib-version:
+        description: Version of the SSL library
+        required: true
+        type: string
+      fips:
+        description: Whether to run the tests with the OpenSSL FIPS provider
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  FORCE_COLOR: 1
+
+jobs:
+  build-ubuntu-ssltests-reusable:
+    name: >-
+      build and test
+      (${{ inputs.os }},
+      ${{ inputs.ssllib-name }},
+      ${{ inputs.ssllib-version }})
+    runs-on: ${{ inputs.os }}
+    timeout-minutes: 60
+    env:
+      SSLLIB_NAME: ${{ inputs.ssllib-name }}
+      SSLLIB_VER: ${{ inputs.ssllib-version }}
+      MULTISSL_DIR: ${{ github.workspace }}/multissl
+      SSLLIB_DIR: ${{ github.workspace }}/multissl/${{ inputs.ssllib-name }}/${{ inputs.ssllib-version }}
+      LD_LIBRARY_PATH: ${{ github.workspace }}/multissl/${{ inputs.ssllib-name }}/${{ inputs.ssllib-version }}/lib
+    steps:
+    - uses: actions/checkout@v7.0.1
+      with:
+        persist-credentials: false
+    - name: Runner image version
+      run: echo "IMAGE_OS_VERSION=${ImageOS}-${ImageVersion}" >> "$GITHUB_ENV"
+    - name: Register gcc problem matcher
+      run: echo "::add-matcher::.github/problem-matchers/gcc.json"
+    - name: Install dependencies
+      run: sudo ./.github/workflows/posix-deps-apt.sh
+    - name: 'Restore SSL library build'
+      id: cache-ssl-lib
+      uses: actions/cache@v6.1.0
+      with:
+        path: ./multissl/${{ inputs.ssllib-name }}/${{ inputs.ssllib-version }}
+        key: ${{ inputs.os }}-multissl-${{ inputs.ssllib-name }}-${{ inputs.ssllib-version }}
+    - name: Install SSL Library
+      if: steps.cache-ssl-lib.outputs.cache-hit != 'true'
+      run: |
+        python3 Tools/ssl/multissltests.py \
+          --steps=library \
+          --base-directory "$MULTISSL_DIR" \
+          "--$SSLLIB_NAME" "$SSLLIB_VER" \
+          --system Linux
+    - name: Configure CPython
+      run: |
+        ./configure CFLAGS="-fdiagnostics-format=json" \
+          --config-cache \
+          --enable-slower-safety \
+          --with-pydebug \
+          --with-openssl="$SSLLIB_DIR" \
+          --with-builtin-hashlib-hashes=blake2 \
+          --with-ssl-default-suites=openssl
+    - name: Build CPython
+      run: make -j4
+    - name: Enable FIPS mode for the tests
+      if: ${{ inputs.fips }}
+      run: |
+        python3 Tools/ssl/multissltests.py \
+          --steps=fips \
+          --base-directory "$MULTISSL_DIR" \
+          "--$SSLLIB_NAME" "$SSLLIB_VER" \
+          --system Linux \
+          >> "$GITHUB_ENV"
+    - name: Verify FIPS mode is enabled
+      if: ${{ inputs.fips }}
+      run: ./python -c 'import _hashlib; assert _hashlib.get_fips_mode()'
+    - name: Display build info
+      run: make pythoninfo
+    - name: Verify python is linked to the right lib
+      run: |
+        ./python -c 'import ssl; print(ssl.OPENSSL_VERSION)' \
+          | grep -iE "$SSLLIB_NAME.*$SSLLIB_VER"
+    - name: SSL tests
+      run: ./python Lib/test/ssltests.py

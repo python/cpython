@@ -1,0 +1,2 @@
+Improve the :exc:`TypeError` message for :func:`min` and :func:`max` to
+clarify that they require at least one positional argument.
