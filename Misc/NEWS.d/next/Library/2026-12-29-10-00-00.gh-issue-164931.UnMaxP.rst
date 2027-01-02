@@ -1,0 +1,3 @@
+An :const:`~socket.AF_UNIX` socket can now be bound or connected to a file
+system path of the maximal length supported by the platform (for example,
+108 bytes on Linux), not only to a path one byte shorter.

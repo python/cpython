@@ -1923,6 +1923,13 @@ getsockaddrarg(PySocketSockObject *s, PyObject *args,
         }
         else
 #endif /* linux */
+#ifndef __OpenBSD__
+        if ((size_t)path.len == sizeof addr->sun_path) {
+            /* The path fills the whole sun_path, without the tailing NUL */
+            *len_ret = path.len + offsetof(struct sockaddr_un, sun_path);
+        }
+        else
+#endif
         {
             /* regular NULL-terminated string */
             if ((size_t)path.len >= sizeof addr->sun_path) {
