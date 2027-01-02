@@ -670,6 +670,14 @@ class Pdb(bdb.Bdb, cmd.Cmd):
             # signal only works in the main thread.
             pass
 
+    def dispatch_call(self, frame, arg):
+        if (frame.f_code is Pdb.sigint_handler.__code__
+            and self.stop_here(frame)):
+            # Do not step into the SIGINT handler.
+            self.set_next(frame.f_back)
+            return None
+        return super().dispatch_call(frame, arg)
+
     def sigint_handler(self, signum, frame):
         if self.allow_kbdint:
             raise KeyboardInterrupt

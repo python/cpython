@@ -4314,11 +4314,14 @@ def bœr():
             next
             step
             continue
-            continue
             quit
         """
         stdout, stderr = self.run_pdb_script(script, commands)
         self.assertIn("Program interrupted. (Use 'cont' to resume).", stdout)
+        # It should stop in the user code, not in the SIGINT handler.
+        self.assertIn('-> signal.raise_signal(signal.SIGINT)',
+                      stdout.partition('Program interrupted.')[2])
+        self.assertNotIn('sigint_handler', stdout)
         self.assertIn('finished', stdout)
         self.assertNotIn('KeyboardInterrupt', stdout + stderr)
 
