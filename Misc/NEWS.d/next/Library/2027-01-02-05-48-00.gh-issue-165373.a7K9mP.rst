@@ -1,0 +1,4 @@
+Fix ``before_set()`` in :class:`configparser.BasicInterpolation` and
+:class:`configparser.ExtendedInterpolation` to report the true offset in the
+original value on invalid interpolation syntax and accept valid references to
+option names containing ``%%`` or ``$$``.
