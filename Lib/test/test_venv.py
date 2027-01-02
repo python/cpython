@@ -937,6 +937,18 @@ class BasicTest(BaseTest):
             builder.replace_variables('__VENV_PROMPT__', context),
             r"'x\\\'$(echo PWNED)\'\\\''")
 
+    def test_bat_quoting(self):
+        """
+        Test that the template strings are quoted properly (batch)
+        """
+        builder = venv.EnvBuilder()
+        context = builder.ensure_directories(self.env_dir)
+        context.script_path = 'activate.bat'
+        context.prompt = 'a"&echo PWNED&"b %PATH% c\nd'
+        self.assertEqual(
+            builder.replace_variables('__VENV_PROMPT__', context),
+            'a &echo PWNED& b %%PATH%% c d')
+
     # gh-124651: test quoted strings on Windows
     @unittest.skipUnless(os.name == 'nt', 'only relevant on Windows')
     def test_special_chars_windows(self):

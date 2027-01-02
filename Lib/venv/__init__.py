@@ -532,6 +532,14 @@ class EnvBuilder:
             return f"'{s}'"
 
         def quote_bat(s):
+            # The batch scripts substitute inside `set "NAME=..."`: cmd.exe
+            # expands %VAR% there, and a double quote, a Ctrl-Z or a line
+            # break ends the quoted string or the line and leaves the rest to
+            # run as commands. Only % has an escape; &, |, <, > and ^ are
+            # literal inside the quotes.
+            s = s.replace('%', '%%')
+            for ch in '"\r\n\x1a':
+                s = s.replace(ch, ' ')
             return s
 
         def quote_fish(s):
