@@ -3814,6 +3814,16 @@ class AbstractPickleTests:
             else:
                 self.assertTrue(num_appends >= 2)
 
+    def test_list_chunking_shared_items(self):
+        # Keep aliases and a reference to the destination across batches.
+        items = [[]] * 1000
+        items.extend([items, items[0]])
+        for proto in protocols:
+            result = self.loads(self.dumps(items, proto))
+            self.assertEqual(len(result), len(items))
+            self.assertIs(result[-2], result)
+            self.assertIs(result[-1], result[0])
+
     def test_dict_chunking(self):
         n = 10  # too small to chunk
         x = dict.fromkeys(range(n))

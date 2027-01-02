@@ -13,6 +13,7 @@
 #include "pycore_ceval.h"         // _Py_EnterRecursiveCall()
 #include "pycore_critical_section.h" // Py_BEGIN_CRITICAL_SECTION()
 #include "pycore_dict.h"          // _PyDict_SetItem_Take2()
+#include "pycore_list.h"          // _PyList_ExtendArrayStealOnSuccess()
 #include "pycore_long.h"          // _PyLong_AsByteArray()
 #include "pycore_moduleobject.h"  // _PyModule_GetState()
 #include "pycore_object.h"        // _PyNone_Type
@@ -3335,11 +3336,15 @@ batch_list_exact(PickleState *state, PicklerObject *self, PyObject *obj)
         if (_Pickler_Write(self, &mark_op, 1) < 0)
             return -1;
         while (total < PyList_GET_SIZE(obj)) {
+#ifndef Py_GIL_DISABLED
+            item = Py_NewRef(PyList_GET_ITEM(obj, total));
+#else
             item = PyList_GetItemRef(obj, total);
             if (item == NULL) {
                 _PyErr_FormatNote("when serializing %T item %zd", obj, total);
                 return -1;
             }
+#endif
             int err = save(state, self, item, 0);
             Py_DECREF(item);
             if (err < 0) {
@@ -6963,15 +6968,14 @@ do_append(PickleState *state, UnpicklerObject *self, Py_ssize_t x)
     list = self->stack->data[x - 1];
 
     if (PyList_CheckExact(list)) {
-        Py_ssize_t list_len;
         int ret;
-
-        slice = Pdata_poplist(self->stack, x);
-        if (!slice)
-            return -1;
-        list_len = PyList_GET_SIZE(list);
-        ret = PyList_SetSlice(list, list_len, list_len, slice);
-        Py_DECREF(slice);
+        Py_BEGIN_CRITICAL_SECTION(list);
+        ret = _PyList_ExtendArrayStealOnSuccess(
+            (PyListObject *)list, self->stack->data + x, len - x);
+        if (ret == 0) {
+            Py_SET_SIZE(self->stack, x);
+        }
+        Py_END_CRITICAL_SECTION();
         return ret;
     }
     else {

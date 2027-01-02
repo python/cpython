@@ -15,6 +15,12 @@ extern "C" {
 #define _Py_LIST_SMALL_ALLOCATED 32
 
 PyAPI_FUNC(PyObject*) _PyList_Extend(PyListObject *, PyObject *);
+
+// The caller must hold the list lock. The array must not alias the list's
+// storage. On success, the list takes ownership of all item references.
+PyAPI_FUNC(int) _PyList_ExtendArrayStealOnSuccess(
+    PyListObject *self, PyObject *const *items, Py_ssize_t n);
+
 PyAPI_FUNC(PyObject) *_PyList_SliceSubscript(PyObject*, PyObject*);
 PyAPI_FUNC(PyObject *) _PyList_BinarySlice(PyObject *, PyObject *, PyObject *);
 PyAPI_FUNC(PyObject *) _PyList_Concat(PyObject *, PyObject *);
