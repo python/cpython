@@ -492,14 +492,10 @@ Py_ssize_t NUM_BITS(Py_ssize_t bitsize) {
     return bitsize >> 16;
 }
 
-/* Bit fields are manipulated as uint64_t -- the widest type the accessors
-   below support -- and converted back to the field's own type at the end.
-   Doing the arithmetic in the field's type would be undefined behaviour
-   whenever that type is signed: shifting a negative value left, and shifting
-   a one into the sign bit, are both UB. */
+/* Bit fields are handled as uint64_t, because left shifts of signed values
+   can be undefined behaviour. */
 
-/* A mask with the low `num_bits` bits set.
-   Doesn't work if num_bits == 0, but that never happens here. */
+/* Doesn't work if num_bits == 0, but it never happens here. */
 static inline
 uint64_t LOW_BITS_MASK(Py_ssize_t num_bits) {
     assert(0 < num_bits);
@@ -507,20 +503,14 @@ uint64_t LOW_BITS_MASK(Py_ssize_t num_bits) {
     return (~(uint64_t)0) >> (64 - num_bits);
 }
 
-/* True if `type` is signed. Spelled so that neither comparison is the
-   `unsigned < 0` pattern that compilers warn about. */
-#define IS_SIGNED_TYPE(type) (!((type)0 < (type)-1))
-
 /* This macro CHANGES the `v` parameter IN PLACE. */
 #define GET_BITFIELD(type, v, size)                                           \
     do {                                                                      \
         if (NUM_BITS(size)) {                                                 \
             uint64_t bitfield_bits = ((uint64_t)(v) >> LOW_BIT(size))         \
                                      & LOW_BITS_MASK(NUM_BITS(size));         \
-            if (IS_SIGNED_TYPE(type)) {                                       \
-                /* Sign-extend: flipping the field's sign bit and then        \
-                   subtracting it leaves the low bits alone and fills the     \
-                   high bits with copies of that sign bit. */                 \
+            if (_Py_IS_TYPE_SIGNED(type)) {                                   \
+                /* Sign-extend. */                                            \
                 uint64_t sign_bit = (uint64_t)1 << (NUM_BITS(size) - 1);      \
                 bitfield_bits = (bitfield_bits ^ sign_bit) - sign_bit;        \
             }                                                                 \
