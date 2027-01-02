@@ -4330,7 +4330,7 @@ unicode_decode_call_errorhandler_wchar(
     Py_ssize_t *endinpos, PyObject **exceptionObject, const char **inptr,
     wchar_t **buf, Py_ssize_t *bufsize, Py_ssize_t *outpos)
 {
-    static const char *argparse = "Un;decoding error handler must return (str, int) tuple";
+    static const char argparse[] = "Un;decoding error handler must return (str, int) tuple";
 
     PyObject *restuple = NULL;
     PyObject *repunicode = NULL;
@@ -4434,7 +4434,7 @@ unicode_decode_call_errorhandler_writer(
     Py_ssize_t *endinpos, PyObject **exceptionObject, const char **inptr,
     _PyUnicodeWriter *writer /* PyObject **output, Py_ssize_t *outpos */)
 {
-    static const char *argparse = "Un;decoding error handler must return (str, int) tuple";
+    static const char argparse[] = "Un;decoding error handler must return (str, int) tuple";
 
     PyObject *restuple = NULL;
     PyObject *repunicode = NULL;
@@ -7176,7 +7176,7 @@ unicode_encode_call_errorhandler(const char *errors,
                                  Py_ssize_t startpos, Py_ssize_t endpos,
                                  Py_ssize_t *newpos)
 {
-    static const char *argparse = "On;encoding error handler must return (str/bytes, int) tuple";
+    static const char argparse[] = "On;encoding error handler must return (str/bytes, int) tuple";
     Py_ssize_t len;
     PyObject *restuple;
     PyObject *resunicode;
@@ -9595,7 +9595,7 @@ unicode_translate_call_errorhandler(const char *errors,
                                     Py_ssize_t startpos, Py_ssize_t endpos,
                                     Py_ssize_t *newpos)
 {
-    static const char *argparse = "Un;translating error handler must return (str, int) tuple";
+    static const char argparse[] = "Un;translating error handler must return (str, int) tuple";
 
     Py_ssize_t i_newpos;
     PyObject *restuple;
@@ -12783,7 +12783,7 @@ unicode_lower_impl(PyObject *self)
 #define BOTHSTRIP 2
 
 /* Arrays indexed by above */
-static const char *stripfuncnames[] = {"lstrip", "rstrip", "strip"};
+static const char * const stripfuncnames[] = {"lstrip", "rstrip", "strip"};
 
 #define STRIPNAME(i) (stripfuncnames[i])
 

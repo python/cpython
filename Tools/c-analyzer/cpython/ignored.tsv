@@ -316,8 +316,6 @@ Modules/timemodule.c	init_timezone	YEAR	-
 Modules/unicodedata.c	unicodedata_create_capi	capi	-
 Objects/bytearrayobject.c	-	_PyByteArray_empty_string	-
 Objects/complexobject.c	-	c_1	-
-Objects/genobject.c	-	ASYNC_GEN_IGNORED_EXIT_MSG	-
-Objects/genobject.c	-	NON_INIT_CORO_MSG	-
 Objects/genobject.c	gen_getstate	state_strings	-
 Objects/genobject.c	cr_getstate	state_strings	-
 Objects/genobject.c	ag_getstate	state_strings	-
@@ -339,25 +337,16 @@ Objects/typeobject.c	-	name_op	-
 Objects/typeobject.c	-	slotdefs	-
 # It initialized only once when main interpeter starts
 Objects/typeobject.c	-	slotdefs_dups	-
-Objects/unicodeobject.c	-	stripfuncnames	-
-Objects/unicodeobject.c	unicode_decode_call_errorhandler_wchar	argparse	-
-Objects/unicodeobject.c	unicode_decode_call_errorhandler_writer	argparse	-
-Objects/unicodeobject.c	unicode_encode_call_errorhandler	argparse	-
-Objects/unicodeobject.c	unicode_translate_call_errorhandler	argparse	-
 Parser/parser.c	-	reserved_keywords	-
 Parser/parser.c	-	soft_keywords	-
-Parser/lexer/lexer.c	-	type_comment_prefix	-
 Python/Python-ast.c	add_ast_annotations	builtin_types	const array of pointers to static builtin types
 Python/ceval.c	-	_PyEval_BinaryOps	-
 Python/ceval.c	-	_Py_INTERPRETER_TRAMPOLINE_INSTRUCTIONS	-
 Python/ceval.c	-	_Py_INTERPRETER_TRAMPOLINE_INSTRUCTIONS_PTR	-
 Python/codecs.c	-	Py_hexdigits	-
-Python/codecs.c	-	codecs_builtin_error_handlers	-
 Python/codecs.c	-	ucnhash_capi	-
 Python/codecs.c	_PyCodec_InitRegistry	methods	-
 Python/compile.c	-	NO_LOCATION	-
-Python/dynload_shlib.c	-	_PyImport_DynLoadFiletab	-
-Python/dynload_stub.c	-	_PyImport_DynLoadFiletab	-
 Python/frozen.c	-	aliases	-
 Python/frozen.c	-	bootstrap_modules	-
 Python/frozen.c	-	stdlib_modules	-
@@ -368,7 +357,6 @@ Python/frozen.c	-	_PyImport_FrozenStdlib	-
 Python/frozen.c	-	_PyImport_FrozenTest	-
 Python/getopt.c	-	longopts	-
 Python/import.c	-	_PyImport_Inittab	-
-Python/import.c	-	_PySys_ImplCacheTag	-
 Python/intrinsics.c	-	_PyIntrinsics_UnaryFunctions	-
 Python/intrinsics.c	-	_PyIntrinsics_BinaryFunctions	-
 Python/lock.c	-	TIME_TO_BE_FAIR_NS	-
@@ -379,7 +367,6 @@ Python/perf_trampoline.c	-	_Py_perfmap_callbacks	-
 Python/perf_jit_trampoline.c	-	_Py_perfmap_jit_callbacks	-
 Python/perf_jit_trampoline.c	-	perf_jit_map_state	-
 Python/pyhash.c	-	PyHash_Func	-
-Python/pylifecycle.c	-	_C_LOCALE_WARNING	-
 Python/pylifecycle.c	-	_PyOS_mystrnicmp_hack	-
 Python/pylifecycle.c	-	INTERPRETER_TRAMPOLINE_CODEDEF	-
 Python/pystate.c	-	initial	-
@@ -388,8 +375,6 @@ Python/specialize.c	-	cache_requirements	-
 Python/specialize.c	-	binaryop_extend_descrs	-
 Python/stdlib_module_names.h	-	_Py_stdlib_module_names	-
 Python/sysmodule.c	-	perf_map_state	-
-Python/sysmodule.c	-	_PySys_ImplCacheTag	-
-Python/sysmodule.c	-	_PySys_ImplName	-
 Python/sysmodule.c	-	whatstrings	-
 Python/optimizer.c	-	_PyUOpExecutor_Type	-
 Python/optimizer.c	-	_PyOptimizer_Default	-
@@ -656,7 +641,6 @@ Modules/_xxtestfuzz/fuzzer.c	LLVMFuzzerTestOneInput	ELEMENTTREE_PARSEWHOLE_INITI
 # XXX Fix the analyzer.
 
 ## forward/extern references
-Include/internal/pycore_importdl.h	-	_PyImport_DynLoadFiletab	-
 Include/py_curses.h	-	PyCurses_API	-
 Include/pydecimal.h	-	_decimal_api	-
 Modules/_io/fileio.c	-	_Py_open_cloexec_works	-

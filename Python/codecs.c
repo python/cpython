@@ -20,7 +20,7 @@ Copyright (c) Corporation for National Research Initiatives.
 #include "pycore_unicodeobject.h" // _PyUnicode_InternMortal()
 #include "pycore_pyatomic_ft_wrappers.h"
 
-static const char *codecs_builtin_error_handlers[] = {
+static const char * const codecs_builtin_error_handlers[] = {
     "strict", "ignore", "replace",
     "xmlcharrefreplace", "backslashreplace", "namereplace",
     "surrogatepass", "surrogateescape",
