@@ -2550,6 +2550,7 @@ _PyObject_FiniState(PyInterpreterState *interp)
 }
 
 
+extern PyTypeObject _PyBranchesIterator;
 extern PyTypeObject _PyLegacyEventHandler_Type;
 extern PyTypeObject _PyLineIterator;
 extern PyTypeObject _PyMemoryIter_Type;
@@ -2645,6 +2646,7 @@ static PyTypeObject * const static_types[_Py_NUM_MANAGED_PREINITIALIZED_TYPES] =
     &_PyAsyncGenASend_Type,
     &_PyAsyncGenAThrow_Type,
     &_PyAsyncGenWrappedValue_Type,
+    &_PyBranchesIterator,
     &_PyBufferWrapper_Type,
     &_PyContextTokenMissing_Type,
     &_PyCoroWrapper_Type,

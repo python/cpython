@@ -3199,9 +3199,9 @@ branchesiter_dealloc(PyObject *op)
     PyObject_Free(bi);
 }
 
-static PyTypeObject _PyBranchesIterator = {
+PyTypeObject _PyBranchesIterator = {
     PyVarObject_HEAD_INIT(&PyType_Type, 0)
-    "line_iterator",                    /* tp_name */
+    "branches_iterator",                /* tp_name */
     sizeof(branchesiterator),           /* tp_basicsize */
     0,                                  /* tp_itemsize */
     /* methods */
