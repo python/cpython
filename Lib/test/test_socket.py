@@ -7793,6 +7793,67 @@ class SendRecvFdsTests(unittest.TestCase):
             data = os.read(rfd, 100)
             self.assertEqual(data,  str(index).encode())
 
+    def test_send_recv_fds_address(self):
+        rfd, wfd = os.pipe()
+        self.addCleanup(os.close, rfd)
+        self.addCleanup(os.close, wfd)
+
+        addr1 = socket_helper.create_unix_domain_name()
+        self.addCleanup(os_helper.unlink, addr1)
+        addr2 = socket_helper.create_unix_domain_name()
+        self.addCleanup(os_helper.unlink, addr2)
+        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as sock1, \
+                socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as sock2:
+            sock1.bind(addr1)
+            sock2.bind(addr2)
+            socket.send_fds(sock1, [MSG], [rfd], address=addr2)
+            # FreeBSD truncates the control data if maxfds is 1.
+            msg, fds, flags, addr = socket.recv_fds(sock2, len(MSG), 2)
+            for fd in fds:
+                self.addCleanup(os.close, fd)
+
+        self.assertEqual(msg, MSG)
+        self.assertEqual(len(fds), 1)
+        self.assertEqual(flags, 0)
+        self.assertEqual(addr, addr1)
+        os.write(wfd, b'spam')
+        self.assertEqual(os.read(fds[0], 100), b'spam')
+
+    @requireAttrs(socket, "MSG_PEEK")
+    def test_recv_fds_flags(self):
+        sock1, sock2 = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM)
+        with sock1, sock2:
+            sock2.setblocking(False)
+            sock1.sendall(MSG)
+            msg, fds, flags, addr = socket.recv_fds(sock2, len(MSG), 1,
+                                                    socket.MSG_PEEK)
+            self.assertEqual(msg, MSG)
+            self.assertEqual(fds, [])
+            msg, fds, flags, addr = socket.recv_fds(sock2, len(MSG), 1)
+            self.assertEqual(msg, MSG)
+            self.assertEqual(fds, [])
+
+    @requireAttrs(socket, "MSG_DONTWAIT")
+    @unittest.skipUnless(sys.platform.startswith(("linux", "android",
+                                                  "freebsd", "openbsd",
+                                                  "dragonfly")),
+                         "MSG_DONTWAIT not known to work on this platform "
+                         "when sending")
+    def test_send_fds_flags(self):
+        rfd, wfd = os.pipe()
+        self.addCleanup(os.close, rfd)
+        self.addCleanup(os.close, wfd)
+
+        sock1, sock2 = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM)
+        with sock1, sock2:
+            sock1.setblocking(False)
+            with self.assertRaises(BlockingIOError):
+                while True:
+                    sock1.send(b'x' * 65536)
+            sock1.setblocking(True)
+            with self.assertRaises(BlockingIOError):
+                socket.send_fds(sock1, [MSG], [rfd], socket.MSG_DONTWAIT)
+
 
 class FreeThreadingTests(unittest.TestCase):
 

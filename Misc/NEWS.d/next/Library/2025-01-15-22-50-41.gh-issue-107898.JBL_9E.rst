@@ -1,0 +1,2 @@
+Fix :func:`socket.send_fds` ignoring the *flags* and *address* parameters
+and :func:`socket.recv_fds` ignoring the *flags* parameter.
