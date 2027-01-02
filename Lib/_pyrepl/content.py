@@ -1,6 +1,8 @@
 from dataclasses import dataclass
 
-from .utils import ColorSpan, StyleRef, THEME, iter_display_chars, unbracket, wlen
+from _colorize import Syntax
+
+from .utils import ColorSpan, StyleRef, iter_display_chars, unbracket, wlen
 
 
 @dataclass(frozen=True, slots=True)
@@ -108,27 +110,14 @@ def build_body_fragments(
     buffer: str,
     colors: list[ColorSpan] | None,
     start_index: int,
+    theme: Syntax,
 ) -> tuple[ContentFragment, ...]:
     """Convert a line's text into styled content fragments."""
-    # Two separate loops to avoid the THEME() call in the common uncolored path.
-    if colors is None:
-        return tuple(
-            ContentFragment(
-                styled_char.text,
-                styled_char.width,
-                StyleRef(),
-            )
-            for styled_char in iter_display_chars(buffer, colors, start_index)
-        )
-
-    theme = THEME()
-    return tuple(
-        ContentFragment(
-            styled_char.text,
-            styled_char.width,
-            StyleRef.from_tag(styled_char.tag, theme[styled_char.tag])
-            if styled_char.tag
-            else StyleRef(),
-        )
-        for styled_char in iter_display_chars(buffer, colors, start_index)
-    )
+    plain = StyleRef()
+    style = plain
+    fragments = []
+    for text, width, tag in iter_display_chars(buffer, colors, start_index):
+        if tag != style.tag:
+            style = StyleRef.from_tag(tag, theme[tag]) if tag else plain
+        fragments.append(ContentFragment(text, width, style))
+    return tuple(fragments)
