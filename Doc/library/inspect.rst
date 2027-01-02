@@ -393,9 +393,13 @@ attributes (see :ref:`import-mod-attrs` for module attributes):
 .. function:: getmembers_static(object[, predicate])
 
     Return all the members of an object in a list of ``(name, value)``
-    pairs sorted by name without triggering dynamic lookup via the descriptor
-    protocol, __getattr__ or __getattribute__. Optionally, only return members
-    that satisfy a given predicate.
+    pairs sorted by name. Optionally, only return members that satisfy a
+    given predicate.
+
+    To collect member names, this function calls :func:`dir`, which can
+    invoke user-defined methods such as :meth:`~object.__dir__` or
+    :meth:`~object.__getattribute__`. It uses :func:`getattr_static` to
+    look up member values without invoking the descriptor protocol.
 
     .. note::
 
