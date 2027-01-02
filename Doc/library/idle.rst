@@ -104,8 +104,13 @@ Print Window
 
 Close Window
    Close the current window (if an unsaved editor, ask to save; if an unsaved
-   Shell, ask to quit execution).  Calling ``exit()`` or ``close()`` in the Shell
-   window also closes Shell.  If this is the only window, also exit IDLE.
+   Shell, ask to quit execution).
+
+   You can call ``exit()`` or ``quit()`` to close the Shell.
+   Unless the :envvar:`PYTHON_BASIC_REPL` environment variable is
+   set to a non-empty string, you can also type ``exit`` or ``quit``
+   without parentheses.  If this is the only window, closing it will
+   also exit IDLE.
 
 Exit IDLE
    Close all windows and quit IDLE (ask to save unsaved edit windows).
