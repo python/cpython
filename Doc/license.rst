@@ -887,11 +887,11 @@ sources unless the build is configured ``--with-system-libffi``::
 zlib
 ----
 
-The :mod:`zlib` extension is built using an included copy of the zlib
-sources if the zlib version found on the system is too old to be
-used for the build::
+The Windows and macOS installers for Python include
+`zlib-ng <https://github.com/zlib-ng/zlib-ng>`__, a fork of zlib,
+which is distributed under the following license::
 
-  Copyright (C) 1995-2011 Jean-loup Gailly and Mark Adler
+  Copyright (C) 1995-2024 Jean-loup Gailly and Mark Adler
 
   This software is provided 'as-is', without any express or implied
   warranty.  In no event will the authors be held liable for any damages

@@ -79,11 +79,11 @@ download them.
         * SQLite
         * XZ
         * mpdecimal
+        * zlib-ng (in zlib compatibility mode)
 
     - uses system-supplied versions of third-party libraries
 
         * readline module links with Apple BSD editline (libedit)
-        * zlib
         * bz2
 
     - recommended build environment:

@@ -1215,6 +1215,15 @@ zlib
   :const:`~zlib.ZLIB_RUNTIME_VERSION`.
   (Contributed by Serhiy Storchaka in :gh:`117404`.)
 
+* The macOS installers from python.org now use
+  `zlib-ng <https://github.com/zlib-ng/zlib-ng>`__ for the :mod:`zlib` module
+  and :func:`binascii.crc32`. This should result in better performance at all
+  compression levels.
+
+  It is worth noting that at compression level 1 (:const:`zlib.Z_BEST_SPEED`),
+  compressed data may be significantly larger than with the system zlib library.
+  (Contributed by Stan Ulbrych in :gh:`165131`.)
+
 .. Add improved modules above alphabetically, not here at the end.
 
 Optimizations

@@ -387,6 +387,15 @@ def library_recipes():
                   "MACHINE=universal",
               ]
           ),
+          dict(
+              name="zlib-ng 2.3.3",
+              url="https://github.com/zlib-ng/zlib-ng/archive/refs/tags/2.3.3.tar.gz",
+              archive="zlib-ng-2.3.3.tar.gz",
+              checksum="f9c65aa9c852eb8255b636fd9f07ce1c406f061ec19a2e7d508b318ca0c907d1",
+              buildrecipe=build_universal_zlib_ng,
+              configure=None,
+              install=None,
+          ),
         ])
 
     if not PYTHON_3:
@@ -817,6 +826,22 @@ def verifyThirdPartyFile(url, checksum, fname):
                 % (algo, shellQuote(fname), checksum) ):
         fatal('%s checksum mismatch for file %s' % (algo, fname))
 
+def build_universal_zlib_ng(basedir, archList):
+    # zlib-ng selects optimized sources for one architecture at configure time.
+    prefix = os.path.join(basedir, "usr", "local")
+    archives = []
+    for arch in archList:
+        os.mkdir(arch)
+        runCommand(f"cd {arch} && CFLAGS='-arch {arch}' "
+                   "../configure --zlib-compat --static && make libz.a")
+        archives.append(os.path.join(arch, "libz.a"))
+
+    # Use a distinct library name to avoid falling back to the system libz.
+    output = os.path.join(prefix, "lib", "libz-ng-compat.a")
+    runCommand(f"lipo -create -output {shellQuote(output)} " + " ".join(archives))
+    for header in ("zlib.h", "zconf.h", "zlib_name_mangling.h"):
+        shutil.copy(os.path.join(archList[0], header), os.path.join(prefix, "include"))
+
 def build_universal_openssl(basedir, archList):
     """
     Special case build recipe for universal build of openssl.
@@ -965,7 +990,7 @@ def buildRecipe(recipe, basedir, archList):
     install = recipe.get('install', 'make && make install DESTDIR=%s'%(
         shellQuote(basedir)))
 
-    archiveName = os.path.split(url)[-1]
+    archiveName = recipe.get("archive", os.path.basename(url))
     sourceArchive = os.path.join(DEPSRC, archiveName)
 
     if not os.path.exists(DEPSRC):
@@ -1159,6 +1184,7 @@ def buildPython():
     print(" NOTE: --with-mimalloc=no pending resolution of weak linking issues")
     runCommand("%s -C --enable-framework --enable-universalsdk=/ "
                "--with-mimalloc=no "
+               "--with-zlib=zlib-ng ZLIB_LIBS=-lz-ng-compat "
                "--with-universal-archs=%s "
                "%s "
                "%s "
