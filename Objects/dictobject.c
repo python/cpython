@@ -2391,21 +2391,17 @@ _PyDict_NewPresized(Py_ssize_t minused)
 
 // DictItemArray is used in dict_from_items
 typedef struct {
-    // _PyDict_FromItems supplies an array of objct pointers
+    // _PyDict_FromItems supplies contiguous object pointers
     PyObject *const *objects;
-    // BUILD_MAP (via _Py_BuildMap_StackRefSteal) supplies stack references
+    // BUILD_MAP interleaves keys and values on the stack
     const _PyStackRef *stack;
-    // _PyDict_FromItems only has one caller which passes stride=1
-    // so we could get rid of stride if we were willing to change the internal API
-    Py_ssize_t stride;
 } DictItemArray;
 
 static inline Py_ALWAYS_INLINE PyObject *
 item_borrow(DictItemArray array, Py_ssize_t i)
 {
-    i *= array.stride;
     if (array.stack != NULL) {
-        return PyStackRef_AsPyObjectBorrow(array.stack[i]);
+        return PyStackRef_AsPyObjectBorrow(array.stack[2 * i]);
     }
     return array.objects[i];
 }
@@ -2437,12 +2433,11 @@ dict_from_items(DictItemArray keys, DictItemArray values, Py_ssize_t length)
 }
 
 PyObject *
-_PyDict_FromItems(PyObject *const *keys, Py_ssize_t keys_offset,
-                  PyObject *const *values, Py_ssize_t values_offset,
+_PyDict_FromItems(PyObject *const *keys, PyObject *const *values,
                   Py_ssize_t length)
 {
-    DictItemArray ks = {.objects = keys, .stride = keys_offset};
-    DictItemArray vs = {.objects = values, .stride = values_offset};
+    DictItemArray ks = {.objects = keys};
+    DictItemArray vs = {.objects = values};
     return dict_from_items(ks, vs, length);
 }
 
@@ -2452,8 +2447,8 @@ _Py_BuildMap_StackRefSteal(_PyStackRef *arguments, int half_args)
     if (half_args == 0) {
         return PyDict_New();
     }
-    DictItemArray keys = {.stack = arguments, .stride = 2};
-    DictItemArray values = {.stack = arguments + 1, .stride = 2};
+    DictItemArray keys = {.stack = arguments};
+    DictItemArray values = {.stack = arguments + 1};
     PyObject *res = dict_from_items(keys, values, half_args);
     assert((res != NULL) ^ (PyErr_Occurred() != NULL));
 

@@ -1031,8 +1031,7 @@ _PyStack_AsDict(PyObject *const *values, PyObject *kwnames)
 
     assert(kwnames != NULL);
     nkwargs = PyTuple_GET_SIZE(kwnames);
-    return _PyDict_FromItems(&PyTuple_GET_ITEM(kwnames, 0), 1,
-                             values, 1, nkwargs);
+    return _PyDict_FromItems(&PyTuple_GET_ITEM(kwnames, 0), values, nkwargs);
 }
 
 
