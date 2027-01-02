@@ -84,7 +84,14 @@ class Lock(_ContextManagerMixin, mixins._LoopBoundMixin):
         return f'<{res[1:-1]} [{extra}]>'
 
     def locked(self):
-        """Return True if lock is acquired."""
+        """Return True if lock cannot be acquired immediately."""
+        # Due to state, or FIFO rules (must allow others to run first).
+        return self._locked or (
+            any(not w.cancelled() for w in (self._waiters or ())))
+
+    def _is_owned(self):
+        # Unlike locked(), this is false while the lock is free, even if
+        # other tasks are waiting to acquire it.
         return self._locked
 
     async def acquire(self):
@@ -145,10 +152,7 @@ class Lock(_ContextManagerMixin, mixins._LoopBoundMixin):
         """Ensure that the first waiter will wake up."""
         if not self._waiters:
             return
-        try:
-            fut = next(iter(self._waiters))
-        except StopIteration:
-            return
+        fut = next(iter(self._waiters))
 
         # .done() means that the waiter is already set to wake up.
         if not fut.done():
@@ -158,10 +162,10 @@ class Lock(_ContextManagerMixin, mixins._LoopBoundMixin):
 class Event(mixins._LoopBoundMixin):
     """Asynchronous equivalent to threading.Event.
 
-    Class implementing event objects. An event manages a flag that can be set
-    to true with the set() method and reset to false with the clear() method.
-    The wait() method blocks until the flag is true. The flag is initially
-    false.
+    Class implementing event objects.  An event manages a flag that can be
+    set to true with the set() method and reset to false with the clear()
+    method.  The wait() method blocks until the flag is true.  The flag is
+    initially false.
     """
 
     def __init__(self):
@@ -235,12 +239,19 @@ class Condition(_ContextManagerMixin, mixins._LoopBoundMixin):
         self.locked = lock.locked
         self.acquire = lock.acquire
         self.release = lock.release
+        # Used to check that the lock is held, like in threading.Condition.
+        # Lock.locked() is not enough: it is also true when the lock is free
+        # but other tasks are waiting for it.
+        if hasattr(lock, '_is_owned'):
+            self._is_owned = lock._is_owned
+        else:
+            self._is_owned = lock.locked
 
         self._waiters = collections.deque()
 
     def __repr__(self):
         res = super().__repr__()
-        extra = 'locked' if self.locked() else 'unlocked'
+        extra = 'locked' if self._is_owned() else 'unlocked'
         if self._waiters:
             extra = f'{extra}, waiters:{len(self._waiters)}'
         return f'<{res[1:-1]} [{extra}]>'
@@ -260,7 +271,7 @@ class Condition(_ContextManagerMixin, mixins._LoopBoundMixin):
         which is why the caller should always
         re-check the state and be prepared to wait() again.
         """
-        if not self.locked():
+        if not self._is_owned():
             raise RuntimeError('cannot wait on un-acquired lock')
 
         fut = self._get_loop().create_future()
@@ -326,7 +337,7 @@ class Condition(_ContextManagerMixin, mixins._LoopBoundMixin):
         wait() call until it can reacquire the lock. Since notify() does
         not release the lock, its caller should.
         """
-        if not self.locked():
+        if not self._is_owned():
             raise RuntimeError('cannot notify on un-acquired lock')
         self._notify(n)
 
@@ -353,9 +364,9 @@ class Semaphore(_ContextManagerMixin, mixins._LoopBoundMixin):
     """A Semaphore implementation.
 
     A semaphore manages an internal counter which is decremented by each
-    acquire() call and incremented by each release() call. The counter
-    can never go below zero; when acquire() finds that it is zero, it blocks,
-    waiting until some other thread calls release().
+    acquire() call and incremented by each release() call.  The counter
+    can never go below zero; when acquire() finds that it is zero, it
+    blocks, waiting until some other thread calls release().
 
     Semaphores also support the context management protocol.
 
@@ -492,6 +503,8 @@ class Barrier(mixins._LoopBoundMixin):
         self._parties = parties
         self._state = _BarrierState.FILLING
         self._count = 0       # count tasks in Barrier
+        # index number returned when barrier drains
+        self._index = self._parties - 1
 
     def __repr__(self):
         res = super().__repr__()
@@ -511,20 +524,21 @@ class Barrier(mixins._LoopBoundMixin):
     async def wait(self):
         """Wait for the barrier.
 
-        When the specified number of tasks have started waiting, they are all
-        simultaneously awoken.
+        When the specified number of tasks have started waiting, they are
+        all simultaneously awoken.
         Returns an unique and individual index number from 0 to 'parties-1'.
         """
         async with self._cond:
             await self._block() # Block while the barrier drains or resets.
             try:
-                index = self._count
                 self._count += 1
-                if index + 1 == self._parties:
+                if self._count == self._parties:
                     # We release the barrier
                     await self._release()
                 else:
                     await self._wait()
+                index = self._index
+                self._index = (self._index + 1) % self._parties
                 return index
             finally:
                 self._count -= 1
@@ -572,6 +586,7 @@ class Barrier(mixins._LoopBoundMixin):
         if self._count == 0:
             if self._state in (_BarrierState.RESETTING, _BarrierState.DRAINING):
                 self._state = _BarrierState.FILLING
+                self._index = self._parties - 1
             self._cond.notify_all()
 
     async def reset(self):
@@ -587,6 +602,7 @@ class Barrier(mixins._LoopBoundMixin):
                     self._state = _BarrierState.RESETTING
             else:
                 self._state = _BarrierState.FILLING
+                self._index = self._parties - 1
             self._cond.notify_all()
 
     async def abort(self):

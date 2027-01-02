@@ -1,0 +1,2 @@
+Fix a local variable showing an internal cell object as its value when
+a comprehension with a closure is nested in another comprehension.

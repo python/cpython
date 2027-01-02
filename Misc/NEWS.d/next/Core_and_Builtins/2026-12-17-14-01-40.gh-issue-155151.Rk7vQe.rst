@@ -1,0 +1,3 @@
+Fix runaway recursion, which could crash the interpreter, when calling a
+Python function with ``*args`` or ``**kwargs`` unpacking, or a bound method
+with keyword arguments.

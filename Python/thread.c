@@ -6,11 +6,12 @@
    Stuff shared by all thread_*.h files is collected here. */
 
 #include "Python.h"
-#include "pycore_ceval.h"         // _PyEval_MakePendingCalls()
-#include "pycore_pystate.h"       // _PyInterpreterState_GET()
-#include "pycore_pythread.h"      // _POSIX_THREADS
-#include "pycore_runtime.h"       // _PyRuntime
-#include "pycore_structseq.h"     // _PyStructSequence_FiniBuiltin()
+#include "pycore_pyatomic_ft_wrappers.h" // FT_ATOMIC_LOAD_SIZE_ACQUIRE()
+#include "pycore_ceval.h"                // _PyEval_MakePendingCalls()
+#include "pycore_pystate.h"              // _PyInterpreterState_GET()
+#include "pycore_pythread.h"             // _POSIX_THREADS
+#include "pycore_runtime.h"              // _PyRuntime
+#include "pycore_structseq.h"            // _PyStructSequence_FiniBuiltin()
 
 #ifndef DONT_HAVE_STDIO_H
 #  include <stdio.h>
@@ -149,7 +150,8 @@ PyThread_acquire_lock(PyThread_type_lock lock, int waitflag)
 size_t
 PyThread_get_stacksize(void)
 {
-    return _PyInterpreterState_GET()->threads.stacksize;
+    PyInterpreterState *interp = _PyInterpreterState_GET();
+    return FT_ATOMIC_LOAD_SIZE_ACQUIRE(interp->threads.stacksize);
 }
 
 /* Only platforms defining a THREAD_SET_STACKSIZE() macro
@@ -334,14 +336,12 @@ PyThread_GetInfo(void)
 
 #ifdef HAVE_PTHREAD_STUBS
     value = Py_NewRef(Py_None);
-#elif defined(_POSIX_THREADS)
+#else
     value = PyUnicode_FromString("pymutex");
     if (value == NULL) {
         Py_DECREF(threadinfo);
         return NULL;
     }
-#else
-    value = Py_NewRef(Py_None);
 #endif
     PyStructSequence_SET_ITEM(threadinfo, pos++, value);
 

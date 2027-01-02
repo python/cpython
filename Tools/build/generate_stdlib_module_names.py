@@ -42,6 +42,7 @@ IGNORE = {
     'test',
     'xxlimited',
     'xxlimited_35',
+    'xxlimited_3_13',
     'xxsubtype',
 }
 
@@ -118,6 +119,14 @@ def list_modules() -> set[str]:
         package_name = name.split('.')[0]
         # package_name can be equal to name
         if package_name in IGNORE:
+            names.discard(name)
+
+    # Extension submodules (e.g. math.integer) are not listed individually,
+    # but their parent package must be present.
+    for name in list(names):
+        if "." in name:
+            if name.partition(".")[0] not in names:
+                raise Exception(f"submodule without a known parent: {name}")
             names.discard(name)
 
     # Sanity checks

@@ -2,6 +2,7 @@ import _ctypes
 import os
 import platform
 import sys
+import sysconfig
 import test.support
 import unittest
 from ctypes import CDLL, c_int
@@ -30,8 +31,9 @@ void *foo(void)
 """
 
 
-@unittest.skipUnless(sys.platform.startswith('linux'),
-                     'test requires GNU IFUNC support')
+@unittest.skipIf(not sys.platform.startswith('linux')
+                 or platform.machine().startswith('parisc'),
+                 'test requires GNU IFUNC support')
 @unittest.skipIf(test.support.linked_to_musl(), "Requires glibc")
 class TestNullDlsym(unittest.TestCase):
     """GH-126554: Ensure that we catch NULL dlsym return values
@@ -80,6 +82,14 @@ class TestNullDlsym(unittest.TestCase):
             with open(srcname, 'w') as f:
                 f.write(FOO_C.replace('$DESCRIPTOR', str(pipe_w)))
             args = ['gcc', '-fPIC', '-shared', '-o', dstname, srcname]
+            # If shadow stack (x86 CET or AArch64 GCS) is enabled, glibc only
+            # loads libraries built for it. Python must be built for it too,
+            # so use the same protection flags.
+            cflags = sysconfig.get_config_var('CFLAGS') or ''
+            args += [
+                flag for flag in cflags.split()
+                if flag.startswith(('-fcf-protection', '-mbranch-protection'))
+            ]
             p = subprocess.run(args, capture_output=True)
 
             if p.returncode != 0:

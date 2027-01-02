@@ -454,6 +454,61 @@ class TestSuper(unittest.TestCase):
 
         self.assertEqual(C().method(), mysuper)
 
+    def test_unbound_super_specialization(self):
+        _testinternalcapi = import_helper.import_module("_testinternalcapi")
+        repeats = _testinternalcapi.SPECIALIZATION_THRESHOLD + 2
+
+        class Base:
+            def method(self):
+                return "base"
+
+        class Derived(Base):
+            def implicit_attr(self):
+                return super().method
+
+            def implicit_call(self):
+                return super().method()
+
+            def implicit_self(self):
+                return super().__self__
+
+            def explicit_attr(self):
+                return super(Derived, self).method
+
+            def explicit_call(self):
+                return super(Derived, self).method()
+
+            def explicit_self(self):
+                return super(Derived, self).__self__
+
+        bound = Derived()
+        unrelated = object()
+        for load_attr, call_method, load_self in (
+            (Derived.implicit_attr, Derived.implicit_call, Derived.implicit_self),
+            (Derived.explicit_attr, Derived.explicit_call, Derived.explicit_self),
+        ):
+            for lookup in (load_attr, call_method):
+                with self.subTest(lookup=lookup.__name__, obj="unbound"):
+                    for _ in range(repeats):
+                        with self.assertRaises(AttributeError):
+                            lookup(None)
+
+            with self.subTest(lookup=load_self.__name__, obj="unbound"):
+                for _ in range(repeats):
+                    self.assertIsNone(load_self(None))
+
+            with self.subTest(lookup=load_attr.__name__, obj="bound"):
+                for _ in range(repeats):
+                    self.assertEqual(load_attr(bound)(), "base")
+                    self.assertEqual(call_method(bound), "base")
+                    self.assertIs(load_self(bound), bound)
+
+            for lookup in (load_attr, call_method, load_self):
+                with self.subTest(lookup=lookup.__name__, obj="unrelated"):
+                    for _ in range(repeats):
+                        with self.assertRaises(TypeError):
+                            lookup(unrelated)
+
     def test_unusual_getattro(self):
         class MyType(type):
             pass

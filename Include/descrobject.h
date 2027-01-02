@@ -16,6 +16,7 @@ struct PyGetSetDef {
     void *closure;
 };
 
+#if !defined(Py_LIMITED_API) || Py_LIMITED_API+0 < _Py_PACK_VERSION(3, 16)
 PyAPI_DATA(PyTypeObject) PyClassMethodDescr_Type;
 PyAPI_DATA(PyTypeObject) PyGetSetDescr_Type;
 PyAPI_DATA(PyTypeObject) PyMemberDescr_Type;
@@ -23,6 +24,15 @@ PyAPI_DATA(PyTypeObject) PyMethodDescr_Type;
 PyAPI_DATA(PyTypeObject) PyWrapperDescr_Type;
 PyAPI_DATA(PyTypeObject) PyDictProxy_Type;
 PyAPI_DATA(PyTypeObject) PyProperty_Type;
+#else
+#define PyClassMethodDescr_Type (*(PyTypeObject*)Py_GetConstantBorrowed(Py_CONSTANT_ClassMethodDescr_Type))
+#define PyGetSetDescr_Type (*(PyTypeObject*)Py_GetConstantBorrowed(Py_CONSTANT_GetSetDescr_Type))
+#define PyMemberDescr_Type (*(PyTypeObject*)Py_GetConstantBorrowed(Py_CONSTANT_MemberDescr_Type))
+#define PyMethodDescr_Type (*(PyTypeObject*)Py_GetConstantBorrowed(Py_CONSTANT_MethodDescr_Type))
+#define PyWrapperDescr_Type (*(PyTypeObject*)Py_GetConstantBorrowed(Py_CONSTANT_WrapperDescr_Type))
+#define PyDictProxy_Type (*(PyTypeObject*)Py_GetConstantBorrowed(Py_CONSTANT_DictProxy_Type))
+#define PyProperty_Type (*(PyTypeObject*)Py_GetConstantBorrowed(Py_CONSTANT_Property_Type))
+#endif
 
 PyAPI_FUNC(PyObject *) PyDescr_NewMethod(PyTypeObject *, PyMethodDef *);
 PyAPI_FUNC(PyObject *) PyDescr_NewClassMethod(PyTypeObject *, PyMethodDef *);
@@ -80,10 +90,14 @@ struct PyMemberDef {
 #define _Py_T_NONE     20 // Deprecated. Value is always None.
 
 /* Flags */
-#define Py_READONLY            1
-#define Py_AUDIT_READ          2 // Added in 3.10, harmless no-op before that
-#define _Py_WRITE_RESTRICTED   4 // Deprecated, no-op. Do not reuse the value.
-#define Py_RELATIVE_OFFSET     8
+#define Py_READONLY            (1 << 0)
+#define Py_AUDIT_READ          (1 << 1) // Added in 3.10, harmless no-op before that
+#define _Py_WRITE_RESTRICTED   (1 << 2) // Deprecated, no-op. Do not reuse the value.
+#define Py_RELATIVE_OFFSET     (1 << 3)
+
+#ifndef Py_LIMITED_API
+#  define _Py_AFTER_ITEMS      (1 << 4) // For internal use.
+#endif
 
 PyAPI_FUNC(PyObject *) PyMember_GetOne(const char *, PyMemberDef *);
 PyAPI_FUNC(int) PyMember_SetOne(char *, PyMemberDef *, PyObject *);

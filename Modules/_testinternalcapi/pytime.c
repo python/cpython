@@ -9,6 +9,7 @@
 #endif
 
 
+// Test _PyTime_FromSeconds()
 static PyObject *
 test_pytime_fromseconds(PyObject *self, PyObject *args)
 {
@@ -17,7 +18,7 @@ test_pytime_fromseconds(PyObject *self, PyObject *args)
         return NULL;
     }
     PyTime_t ts = _PyTime_FromSeconds(seconds);
-    return _PyTime_AsLong(ts);
+    return PyLong_FromInt64(ts);
 }
 
 static int
@@ -34,6 +35,7 @@ check_time_rounding(int round)
     return 0;
 }
 
+// Test _PyTime_FromSecondsObject()
 static PyObject *
 test_pytime_fromsecondsobject(PyObject *self, PyObject *args)
 {
@@ -49,9 +51,10 @@ test_pytime_fromsecondsobject(PyObject *self, PyObject *args)
     if (_PyTime_FromSecondsObject(&ts, obj, round) == -1) {
         return NULL;
     }
-    return _PyTime_AsLong(ts);
+    return PyLong_FromInt64(ts);
 }
 
+// Test _PyTime_AsTimeval()
 static PyObject *
 test_PyTime_AsTimeval(PyObject *self, PyObject *args)
 {
@@ -64,7 +67,7 @@ test_PyTime_AsTimeval(PyObject *self, PyObject *args)
         return NULL;
     }
     PyTime_t t;
-    if (_PyTime_FromLong(&t, obj) < 0) {
+    if (PyLong_AsInt64(obj, &t) < 0) {
         return NULL;
     }
     struct timeval tv;
@@ -79,6 +82,7 @@ test_PyTime_AsTimeval(PyObject *self, PyObject *args)
     return Py_BuildValue("Nl", seconds, (long)tv.tv_usec);
 }
 
+// Test _PyTime_AsTimeval_clamp()
 static PyObject *
 test_PyTime_AsTimeval_clamp(PyObject *self, PyObject *args)
 {
@@ -91,7 +95,7 @@ test_PyTime_AsTimeval_clamp(PyObject *self, PyObject *args)
         return NULL;
     }
     PyTime_t t;
-    if (_PyTime_FromLong(&t, obj) < 0) {
+    if (PyLong_AsInt64(obj, &t) < 0) {
         return NULL;
     }
     struct timeval tv;
@@ -105,6 +109,7 @@ test_PyTime_AsTimeval_clamp(PyObject *self, PyObject *args)
 }
 
 #ifdef HAVE_CLOCK_GETTIME
+// Test _PyTime_AsTimespec()
 static PyObject *
 test_PyTime_AsTimespec(PyObject *self, PyObject *args)
 {
@@ -113,7 +118,7 @@ test_PyTime_AsTimespec(PyObject *self, PyObject *args)
         return NULL;
     }
     PyTime_t t;
-    if (_PyTime_FromLong(&t, obj) < 0) {
+    if (PyLong_AsInt64(obj, &t) < 0) {
         return NULL;
     }
     struct timespec ts;
@@ -123,6 +128,7 @@ test_PyTime_AsTimespec(PyObject *self, PyObject *args)
     return Py_BuildValue("Nl", _PyLong_FromTime_t(ts.tv_sec), ts.tv_nsec);
 }
 
+// Test _PyTime_AsTimespec_clamp()
 static PyObject *
 test_PyTime_AsTimespec_clamp(PyObject *self, PyObject *args)
 {
@@ -131,7 +137,7 @@ test_PyTime_AsTimespec_clamp(PyObject *self, PyObject *args)
         return NULL;
     }
     PyTime_t t;
-    if (_PyTime_FromLong(&t, obj) < 0) {
+    if (PyLong_AsInt64(obj, &t) < 0) {
         return NULL;
     }
     struct timespec ts;
@@ -140,6 +146,7 @@ test_PyTime_AsTimespec_clamp(PyObject *self, PyObject *args)
 }
 #endif
 
+// Test _PyTime_AsMilliseconds()
 static PyObject *
 test_PyTime_AsMilliseconds(PyObject *self, PyObject *args)
 {
@@ -149,16 +156,17 @@ test_PyTime_AsMilliseconds(PyObject *self, PyObject *args)
         return NULL;
     }
     PyTime_t t;
-    if (_PyTime_FromLong(&t, obj) < 0) {
+    if (PyLong_AsInt64(obj, &t) < 0) {
         return NULL;
     }
     if (check_time_rounding(round) < 0) {
         return NULL;
     }
     PyTime_t ms = _PyTime_AsMilliseconds(t, round);
-    return _PyTime_AsLong(ms);
+    return PyLong_FromInt64(ms);
 }
 
+// Test _PyTime_AsMicroseconds()
 static PyObject *
 test_PyTime_AsMicroseconds(PyObject *self, PyObject *args)
 {
@@ -168,16 +176,17 @@ test_PyTime_AsMicroseconds(PyObject *self, PyObject *args)
         return NULL;
     }
     PyTime_t t;
-    if (_PyTime_FromLong(&t, obj) < 0) {
+    if (PyLong_AsInt64(obj, &t) < 0) {
         return NULL;
     }
     if (check_time_rounding(round) < 0) {
         return NULL;
     }
     PyTime_t us = _PyTime_AsMicroseconds(t, round);
-    return _PyTime_AsLong(us);
+    return PyLong_FromInt64(us);
 }
 
+// Test _PyTime_ObjectToTime_t()
 static PyObject *
 test_pytime_object_to_time_t(PyObject *self, PyObject *args)
 {
@@ -196,6 +205,7 @@ test_pytime_object_to_time_t(PyObject *self, PyObject *args)
     return _PyLong_FromTime_t(sec);
 }
 
+// Test _PyTime_ObjectToTimeval()
 static PyObject *
 test_pytime_object_to_timeval(PyObject *self, PyObject *args)
 {
@@ -215,6 +225,7 @@ test_pytime_object_to_timeval(PyObject *self, PyObject *args)
     return Py_BuildValue("Nl", _PyLong_FromTime_t(sec), usec);
 }
 
+// Test _PyTime_ObjectToTimespec()
 static PyObject *
 test_pytime_object_to_timespec(PyObject *self, PyObject *args)
 {

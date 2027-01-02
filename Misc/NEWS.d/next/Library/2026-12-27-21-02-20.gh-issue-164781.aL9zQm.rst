@@ -1,0 +1,2 @@
+Improve import time of :mod:`asyncio` by lazily importing some of its
+dependencies and submodules.

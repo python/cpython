@@ -8,6 +8,7 @@
  */
 
 #include "multiprocessing.h"
+#include "pycore_object.h"        // _PyObject_VisitType()
 
 #ifdef HAVE_SYS_TIME_H
 #  include <sys/time.h>           // gettimeofday()
@@ -147,10 +148,16 @@ _multiprocessing_SemLock_acquire_impl(SemLockObject *self, int blocking,
         sigint_event = NULL;
     }
 
+    if (sigint_event != NULL) {
+        ResetEvent(sigint_event);
+        /* Check for a signal which arrived before the event was reset. */
+        if (PyErr_CheckSignals()) {
+            return NULL;
+        }
+    }
+
     /* do the wait */
     Py_BEGIN_ALLOW_THREADS
-    if (sigint_event != NULL)
-        ResetEvent(sigint_event);
     res = WaitForMultipleObjectsEx(nhandles, handles, FALSE, full_msecs, FALSE);
     Py_END_ALLOW_THREADS
 

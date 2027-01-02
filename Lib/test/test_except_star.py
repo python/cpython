@@ -52,9 +52,13 @@ class TestBreakContinueReturnInExceptStarBlock(unittest.TestCase):
     MSG = (r"'break', 'continue' and 'return'"
            r" cannot appear in an except\* block")
 
-    def check_invalid(self, src):
-        with self.assertRaisesRegex(SyntaxError, self.MSG):
+    def check_invalid(self, src, expected_lineno=None, expected_offset=None):
+        with self.assertRaisesRegex(SyntaxError, self.MSG) as cm:
             compile(textwrap.dedent(src), "<string>", "exec")
+        if expected_lineno is not None:
+            self.assertEqual(cm.exception.lineno, expected_lineno)
+        if expected_offset is not None:
+            self.assertEqual(cm.exception.offset, expected_offset)
 
     def test_break_in_except_star(self):
         self.check_invalid(
@@ -142,6 +146,55 @@ class TestBreakContinueReturnInExceptStarBlock(unittest.TestCase):
                 finally:
                     finished = True
             """)
+
+    def test_location_after_unwinding_a_block(self):
+        # gh-163224: unwinding a with, async with or try/finally block
+        # before the error must not lose the location of the statement.
+        cases = [
+            ("""
+             for x in []:
+                 try:
+                     pass
+                 except* ValueError:
+                     with a:
+                         break
+             """, 7, 13),
+            ("""
+             async def f():
+                 for x in []:
+                     try:
+                         pass
+                     except* ValueError:
+                         async with a:
+                             continue
+             """, 8, 17),
+            ("""
+             def f():
+                 try:
+                     pass
+                 except* ValueError:
+                     try:
+                         return
+                     finally:
+                         pass
+             """, 7, 13),
+            ("""
+             def f():
+                 try:
+                     pass
+                 except* ValueError:
+                     try:
+                         pass
+                     except Exception:
+                         return x
+                     finally:
+                         pass
+             """, 9, 13),
+        ]
+        for src, lineno, offset in cases:
+            with self.subTest(src=src):
+                self.check_invalid(src, expected_lineno=lineno,
+                                   expected_offset=offset)
 
     def test_break_continue_in_except_star_block_valid(self):
         try:
@@ -692,6 +745,88 @@ class TestExceptStarRaise(ExceptStarTest):
 
         self.assertExceptionIsLike(
             exc, ExceptionGroup("", [SyntaxError(3), SyntaxError(4)]))
+
+        self.assertExceptionIsLike(
+            exc.exceptions[0].__context__,
+            ExceptionGroup("eg", [TypeError(1)]))
+
+        self.assertExceptionIsLike(
+            exc.exceptions[1].__context__,
+            ExceptionGroup("eg", [ValueError(2)]))
+
+        self.assertMetadataNotEqual(orig, exc)
+        self.assertMetadataEqual(orig, exc.exceptions[0].__context__)
+        self.assertMetadataEqual(orig, exc.exceptions[1].__context__)
+
+    def test_raise_base_exception(self):
+        class MyBaseException(BaseException):
+            pass
+
+        orig = ExceptionGroup("eg", [ValueError(1), OSError(2)])
+        try:
+            try:
+                raise orig
+            except* OSError:
+                raise MyBaseException(3)
+        except BaseException as e:
+            exc = e
+
+        self.assertIs(type(exc), BaseExceptionGroup)
+        self.assertEqual(exc.message, "")
+        self.assertEqual(len(exc.exceptions), 2)
+        self.assertExceptionIsLike(exc.exceptions[0], MyBaseException(3))
+        self.assertExceptionIsLike(
+            exc.exceptions[1], ExceptionGroup("eg", [ValueError(1)]))
+
+        self.assertExceptionIsLike(
+            exc.exceptions[0].__context__,
+            ExceptionGroup("eg", [OSError(2)]))
+
+        self.assertMetadataNotEqual(orig, exc)
+        self.assertMetadataEqual(orig, exc.exceptions[0].__context__)
+
+    def test_raise_handle_all_raise_one_base_exception(self):
+        class MyBaseException(BaseException):
+            pass
+
+        orig = ExceptionGroup("eg", [TypeError(1), ValueError(2)])
+        try:
+            try:
+                raise orig
+            except* (TypeError, ValueError):
+                raise MyBaseException(3)
+        except BaseException as e:
+            exc = e
+
+        self.assertExceptionIsLike(exc, MyBaseException(3))
+
+        self.assertExceptionIsLike(
+            exc.__context__,
+            ExceptionGroup("eg", [TypeError(1), ValueError(2)]))
+
+        self.assertMetadataNotEqual(orig, exc)
+        self.assertMetadataEqual(orig, exc.__context__)
+
+    def test_raise_handle_all_raise_base_exception_and_exception(self):
+        class MyBaseException(BaseException):
+            pass
+
+        orig = ExceptionGroup("eg", [TypeError(1), ValueError(2)])
+        try:
+            try:
+                raise orig
+            except* TypeError:
+                raise MyBaseException(3)
+            except* ValueError:
+                raise SyntaxError(4)
+        except BaseException as e:
+            exc = e
+
+        self.assertIs(type(exc), BaseExceptionGroup)
+        self.assertEqual(exc.message, "")
+        self.assertEqual(len(exc.exceptions), 2)
+        self.assertExceptionIsLike(exc.exceptions[0], MyBaseException(3))
+        self.assertExceptionIsLike(exc.exceptions[1], SyntaxError(4))
 
         self.assertExceptionIsLike(
             exc.exceptions[0].__context__,

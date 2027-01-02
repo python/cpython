@@ -664,21 +664,18 @@ class TraceTestCase(unittest.TestCase):
             (-2, 'line'),
             (-1, 'line'),
             (-1, 'return'),
-            (1, 'exception'),
             (2, 'line'),
             (1, 'line'),
             (-1, 'call'),
             (-2, 'line'),
             (-1, 'line'),
             (-1, 'return'),
-            (1, 'exception'),
             (2, 'line'),
             (1, 'line'),
             (-1, 'call'),
             (-2, 'line'),
             (-1, 'line'),
             (-1, 'return'),
-            (1, 'exception'),
             (2, 'line'),
             (1, 'line'),
             (-1, 'call'),
@@ -3047,6 +3044,53 @@ class TestEdgeCases(unittest.TestCase):
     def setUp(self):
         self.addCleanup(sys.settrace, sys.gettrace())
         sys.settrace(None)
+
+    def test_resumed_generator_without_local_trace(self):
+        # gh-66347: The local trace function set before the generator was
+        # suspended is not used if the global trace function returns None
+        # when the generator is resumed.
+        def gen():
+            yield 1
+            yield 2
+
+        events = []
+        def local_trace(frame, event, arg):
+            events.append(event)
+            return local_trace
+
+        g = gen()
+        sys.settrace(lambda frame, event, arg: local_trace)
+        next(g)
+        sys.settrace(None)
+        self.assertEqual(events, ['line', 'return'])
+        self.assertIs(g.gi_frame.f_trace, local_trace)
+
+        events.clear()
+        sys.settrace(lambda frame, event, arg: None)
+        next(g)
+        sys.settrace(None)
+        self.assertEqual(events, [])
+        self.assertIsNone(g.gi_frame.f_trace)
+
+    def test_trace_at_recursion_limit(self):
+        def recurse(n):
+            if n:
+                recurse(n - 1)
+
+        caught_in_trace = False
+
+        def trace(frame, event, arg):
+            nonlocal caught_in_trace
+            try:
+                recurse(0)
+            except RecursionError:
+                caught_in_trace = True
+            return trace
+
+        with support.infinite_recursion(25), self.assertRaises(RecursionError):
+            sys.settrace(trace)
+            recurse(40)
+        self.assertTrue(caught_in_trace)
 
     def test_reentrancy(self):
         def foo(*args):

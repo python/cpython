@@ -1,0 +1,3 @@
+Fix :func:`locale.currency` adding an extra space after the international
+currency symbol when the symbol precedes the value and is separated from it by
+a space.

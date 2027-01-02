@@ -1,0 +1,2 @@
+Fix a :exc:`SystemError` when passing an empty string to
+:meth:`array.array.fromunicode` on an empty array.

@@ -41,6 +41,8 @@ def get_frames(nframe, lineno_delta):
 def allocate_bytes(size):
     nframe = tracemalloc.get_traceback_limit()
     bytes_len = (size - EMPTY_STRING_SIZE)
+    if bytes_len < 0:
+        raise ValueError(f"{size} bytes is too small")
     frames = get_frames(nframe, 1)
     data = b'x' * bytes_len
     return data, tracemalloc.Traceback(frames, min(len(frames), nframe))
@@ -158,7 +160,7 @@ class TestTracemallocEnabled(unittest.TestCase):
         self.assertEqual(traceback, obj_traceback)
 
     def test_set_traceback_limit(self):
-        obj_size = 10
+        obj_size = 123
 
         tracemalloc.stop()
         self.assertRaises(ValueError, tracemalloc.start, -1)
@@ -1056,8 +1058,8 @@ class TestCAPI(unittest.TestCase):
         self.check_track(False)
 
     def test_track_without_gil(self):
-        # check that calling _PyTraceMalloc_Track() without holding the GIL
-        # works too
+        # check that calling PyTraceMalloc_Track() without the GIL
+        # (detached thread state) still captures the Python traceback
         self.check_track(True)
 
     def test_track_already_tracked(self):
@@ -1142,6 +1144,23 @@ class TestCAPI(unittest.TestCase):
             support.late_deletion(obj)
         """)
         assert_python_ok("-c", code)
+
+
+class TestThreads(unittest.TestCase):
+    @threading_helper.requires_working_threading()
+    @support.skip_if_sanitizer('gh-131566: race when setting allocator', thread=True)
+    def test_concurrent_start_stop(self):
+        # gh-126315: concurrent start() and stop() must not crash
+        import threading
+        self.addCleanup(tracemalloc.stop)
+        def toggle():
+            for _ in range(100):
+                tracemalloc.start()
+                tracemalloc.stop()
+        threads = [threading.Thread(target=toggle) for _ in range(4)]
+        with threading_helper.start_threads(threads):
+            pass
+        self.assertFalse(tracemalloc.is_tracing())
 
 
 if __name__ == "__main__":

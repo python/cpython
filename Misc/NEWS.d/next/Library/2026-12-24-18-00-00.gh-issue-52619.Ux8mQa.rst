@@ -1,0 +1,1 @@
+Fix reading past the end of an :data:`~socket.AF_UNIX` address without the terminating NUL byte, as returned by :meth:`~socket.socket.accept`, :meth:`~socket.socket.recvfrom` and similar methods.

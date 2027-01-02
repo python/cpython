@@ -3,6 +3,7 @@ import re
 import sys
 import tempfile
 
+from test import support
 from test.support import ALWAYS_EQ
 import unittest
 from test.test_unittest.testmock.support import is_instance
@@ -1073,6 +1074,10 @@ class MockTest(unittest.TestCase):
         mock.__iter__ = lambda s: iter([])
         self.assertIn('__iter__', dir(mock))
 
+        # spec from a tuple
+        mock_tuple_spec = Mock(spec=('something',))
+        self.assertIn('something', dir(mock_tuple_spec))
+
 
     def test_dir_from_spec(self):
         mock = Mock(spec=unittest.TestCase)
@@ -1743,6 +1748,13 @@ class MockTest(unittest.TestCase):
                 mock_method.assert_called_once_with()
                 self.assertRaises(TypeError, mock_method, 'extra_arg')
 
+    # gh-145754
+    def test_create_autospec_type_hints_typechecking(self):
+        def foo(x: Tuple[int, ...]) -> None:
+            pass
+
+        mock.create_autospec(foo)
+
     #Issue21238
     def test_mock_unsafe(self):
         m = Mock()
@@ -2088,6 +2100,31 @@ class MockTest(unittest.TestCase):
         second = mopen().readline()
         self.assertEqual('abc', first)
         self.assertEqual('abc', second)
+
+    @support.subTests(('data', 'steps'), (
+        ('abc\ndef\n',
+         [(2, 'ab'), (10, 'c\n'), (-1, 'def\n'), (0, ''), (5, '')]),
+        (b'abc\ndef\n',
+         [(2, b'ab'), (10, b'c\n'), (-1, b'def\n'), (0, b''), (5, b'')]),
+        ('abc\n', [(2, 'ab'), (-1, 'c\n')]),
+        (b'abc\n', [(2, b'ab'), (-1, b'c\n')]),
+    ))
+    def test_mock_open_readline_size(self, data, steps):
+        # readline(size) returns at most size characters, like a real file.
+        h = mock.mock_open(read_data=data)('bar')
+        for size, expected in steps:
+            self.assertEqual(h.readline(size), expected)
+        self.assertEqual(h.readline(), data[:0])
+
+    def test_mock_open_readline_negative_size(self):
+        mocker = mock.mock_open(read_data='abc\ndef\n')
+        h = mocker('bar')
+        self.assertEqual(h.readline(2), 'ab')
+        # Calling the mock again rewinds the data.
+        h = mocker('bar')
+        self.assertEqual(h.readline(-1), 'abc\n')
+        self.assertEqual(h.readline(-1), 'def\n')
+        self.assertEqual(h.readline(-1), '')
 
     def test_mock_open_after_eof(self):
         # read, readline and readlines should work after end of file.

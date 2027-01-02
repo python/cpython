@@ -1,0 +1,4 @@
+In-place operators of list, dict and set proxies of
+:mod:`multiprocessing.managers` now raise :exc:`TypeError` instead of
+silently doing nothing if the corresponding method of the referent
+returns :data:`NotImplemented`, for example for ``set_proxy |= list``.

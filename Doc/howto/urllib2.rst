@@ -1,11 +1,8 @@
 .. _urllib-howto:
 
-***********************************************************
-  HOWTO Fetch Internet Resources Using The urllib Package
-***********************************************************
-
-:Author: `Michael Foord <https://agileabstractions.com/>`_
-
+***************************************
+Fetching internet resources with urllib
+***************************************
 
 Introduction
 ============
@@ -15,7 +12,7 @@ Introduction
     You may also find useful the following article on fetching web resources
     with Python:
 
-    * `Basic Authentication <https://web.archive.org/web/20201215133350/http://www.voidspace.org.uk/python/articles/authentication.shtml>`_
+    * `Basic Authentication <https://web.archive.org/web/20201215133350/http://www.voidspace.org.uk/python/articles/authentication.shtml>`__
 
         A tutorial on *Basic Authentication*, with examples in Python.
 
@@ -35,7 +32,7 @@ For straightforward situations *urlopen* is very easy to use. But as soon as you
 encounter errors or non-trivial cases when opening HTTP URLs, you will need some
 understanding of the HyperText Transfer Protocol. The most comprehensive and
 authoritative reference to HTTP is :rfc:`2616`. This is a technical document and
-not intended to be easy to read. This HOWTO aims to illustrate using *urllib*,
+not intended to be easy to read. This guide aims to illustrate using *urllib*,
 with enough detail about HTTP to help you through. It is not intended to replace
 the :mod:`urllib.request` docs, but is supplementary to them.
 

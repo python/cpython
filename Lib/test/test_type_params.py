@@ -1,4 +1,5 @@
 import annotationlib
+import inspect
 import textwrap
 import types
 import unittest
@@ -151,6 +152,13 @@ class TypeParamsInvalidTest(unittest.TestCase):
     def test_incorrect_mro_explicit_object(self):
         with self.assertRaisesRegex(TypeError, r"\(MRO\) for bases object, Generic"):
             class My[X](object): ...
+
+    def test_compile_error_in_type_param_bound(self):
+        # This should not crash, see gh-145187
+        check_syntax_error(
+            self,
+            "if True:\n class h[l:{7for*()in 0}]:2"
+        )
 
 
 class TypeParamsNonlocalTest(unittest.TestCase):
@@ -1439,6 +1447,30 @@ class TestEvaluateFunctions(unittest.TestCase):
                 self.assertIs(annotationlib.call_evaluate_function(case, annotationlib.Format.FORWARDREF), int)
                 self.assertEqual(annotationlib.call_evaluate_function(case, annotationlib.Format.STRING), 'int')
 
+    def test_signature(self):
+        # gh-151665: the ".format" parameter of compiler-generated evaluators
+        # used to break inspect.signature(). It should show up as "format".
+        type Alias = int
+        def f[T: int = int, **P = int, *Ts = int](): pass
+        T, P, Ts = f.__type_params__
+        def g[U: (int, str)](): pass
+        U, = g.__type_params__
+        cases = [
+            Alias.evaluate_value,
+            T.evaluate_bound,
+            T.evaluate_default,
+            P.evaluate_default,
+            Ts.evaluate_default,
+            U.evaluate_constraints,
+        ]
+        for case in cases:
+            with self.subTest(case=case):
+                sig = inspect.signature(case)
+                self.assertEqual(str(sig), '(format=1, /)')
+                param, = sig.parameters.values()
+                self.assertEqual(param.name, 'format')
+                self.assertIs(param.kind, inspect.Parameter.POSITIONAL_ONLY)
+
     def test_constraints(self):
         def f[T: (int, str)](): pass
         T, = f.__type_params__
@@ -1460,3 +1492,217 @@ class TestEvaluateFunctions(unittest.TestCase):
             ConstEvaluator()  # This used to segfault.
         with self.assertRaisesRegex(TypeError, r"cannot set 'attribute' attribute of immutable type '_typing\._ConstEvaluator'"):
             ConstEvaluator.attribute = 1
+
+
+class TypeParamsMethodFlagTest(unittest.TestCase):
+    def assertHasMethodFlag(self, code):
+        self.assertTrue(
+            code.co_flags & inspect.CO_METHOD,
+            f"Expected CO_METHOD on {code.co_qualname!r} (flags={code.co_flags:#x})",
+        )
+
+    def assertNoMethodFlag(self, code):
+        self.assertFalse(
+            code.co_flags & inspect.CO_METHOD,
+            f"Did not expect CO_METHOD on {code.co_qualname!r} (flags={code.co_flags:#x})",
+        )
+
+    def test_generic_methods_set_co_method(self):
+        class C:
+            def m(self):
+                pass
+            async def am(self):
+                pass
+            def gm[T](self):
+                pass
+            async def gam[T](self):
+                pass
+            def ggen[T](self):
+                yield 1
+            async def gagen[T](self):
+                yield 1
+            if True:
+                def cond_gm[T](self):
+                    pass
+            @staticmethod
+            def sm():
+                pass
+            @staticmethod
+            def gsm[T]():
+                pass
+            @classmethod
+            def cm(cls):
+                pass
+            @classmethod
+            def gcm[T](cls):
+                pass
+            @property
+            def prop(self):
+                return 1
+            @property
+            def gprop[T](self):
+                return 1
+
+        class GenericClass[T]:
+            def m(self):
+                pass
+            async def am(self):
+                pass
+            def gm[U](self):
+                pass
+            async def gam[U](self):
+                pass
+
+        class Outer:
+            class Inner[T]:
+                def m(self):
+                    pass
+                def gm[U](self):
+                    pass
+                async def gam[U](self):
+                    pass
+
+        for fn in (
+            C.m,
+            C.am,
+            C.gm,
+            C.gam,
+            C.ggen,
+            C.gagen,
+            C.cond_gm,
+            C.__dict__["sm"].__func__,
+            C.__dict__["gsm"].__func__,
+            C.__dict__["cm"].__func__,
+            C.__dict__["gcm"].__func__,
+            C.prop.fget,
+            C.gprop.fget,
+            GenericClass.m,
+            GenericClass.am,
+            GenericClass.gm,
+            GenericClass.gam,
+            Outer.Inner.m,
+            Outer.Inner.gm,
+            Outer.Inner.gam,
+        ):
+            with self.subTest(qualname=fn.__qualname__):
+                self.assertHasMethodFlag(fn.__code__)
+
+        self.assertTrue(C.ggen.__code__.co_flags & inspect.CO_GENERATOR)
+        self.assertTrue(C.gagen.__code__.co_flags & inspect.CO_ASYNC_GENERATOR)
+        self.assertTrue(C.gam.__code__.co_flags & inspect.CO_COROUTINE)
+
+        import dis
+        self.assertIn("METHOD", dis.pretty_flags(C.gm.__code__.co_flags).split(", "))
+        self.assertIn("METHOD", dis.pretty_flags(C.gam.__code__.co_flags).split(", "))
+
+        # Also verify top-level (module-scope) classes via run_code.
+        mod_ns = run_code("""
+            class TopC:
+                def gm[T](self):
+                    pass
+                async def gam[T](self):
+                    pass
+
+            class TopGeneric[T]:
+                def m(self):
+                    pass
+                def gm[U](self):
+                    pass
+                async def gam[U](self):
+                    pass
+        """)
+        for fn in (
+            mod_ns["TopC"].gm,
+            mod_ns["TopC"].gam,
+            mod_ns["TopGeneric"].m,
+            mod_ns["TopGeneric"].gm,
+            mod_ns["TopGeneric"].gam,
+        ):
+            with self.subTest(qualname=fn.__qualname__):
+                self.assertHasMethodFlag(fn.__code__)
+
+    def test_non_methods_do_not_set_co_method(self):
+        ns = run_code("""
+            def top_generic[T]():
+                pass
+            async def top_async_generic[T]():
+                pass
+
+            class C:
+                x: [i for i in range(3)]
+                y: (i for i in range(3))
+                z: (lambda: 1)
+                type Alias[T] = list[T]
+
+                def method(self):
+                    def inner_sync[T]():
+                        pass
+                    async def inner_async[T]():
+                        pass
+                    return inner_sync, inner_async
+
+                def generic_method[T = (lambda: 1)](
+                    self, a: (lambda: 2)
+                ) -> int:
+                    def inner_sync[U]():
+                        pass
+                    async def inner_async[U]():
+                        pass
+                    return inner_sync, inner_async
+        """)
+        self.assertNoMethodFlag(ns["top_generic"].__code__)
+        self.assertNoMethodFlag(ns["top_async_generic"].__code__)
+
+        C = ns["C"]
+        for fn in C().method():
+            with self.subTest(qualname=fn.__qualname__):
+                self.assertNoMethodFlag(fn.__code__)
+        for fn in C().generic_method(1):
+            with self.subTest(qualname=fn.__qualname__):
+                self.assertNoMethodFlag(fn.__code__)
+
+        self.assertHasMethodFlag(C.generic_method.__code__)
+        self.assertNoMethodFlag(C.__annotate__.__code__)
+        self.assertNoMethodFlag(C.generic_method.__annotate__.__code__)
+        self.assertNoMethodFlag(C.Alias.evaluate_value.__code__)
+
+        # Check nested code objects inside class C and its generic wrapper:
+        # <generic parameters of ...> must NOT have CO_METHOD, nor should
+        # lambdas/comprehensions inside annotations or type parameter defaults.
+        code_src = textwrap.dedent("""
+            class W:
+                x: [i for i in range(2)]
+                y: (i for i in range(2))
+                z: (lambda: 1)
+                type Alias[T] = list[T]
+                def gm[T = (lambda: 2)](self, a: (lambda: 3)):
+                    def inner[U]():
+                        pass
+                async def gam[T](self):
+                    async def inner[U]():
+                        pass
+        """)
+        mod_code = compile(code_src, "<test>", "exec")
+        class_code = next(
+            c for c in mod_code.co_consts
+            if isinstance(c, types.CodeType) and c.co_name == "W"
+        )
+
+        def walk_codes(co):
+            yield co
+            for c in co.co_consts:
+                if isinstance(c, types.CodeType):
+                    yield from walk_codes(c)
+
+        found = {}
+        for c in walk_codes(class_code):
+            found.setdefault(c.co_qualname, []).append(c)
+
+        self.assertHasMethodFlag(found["W.gm"][0])
+        self.assertHasMethodFlag(found["W.gam"][0])
+        for qualname, codes in found.items():
+            if qualname in ("W.gm", "W.gam"):
+                continue
+            for c in codes:
+                with self.subTest(qualname=qualname, name=c.co_name):
+                    self.assertNoMethodFlag(c)

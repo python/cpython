@@ -1,4 +1,5 @@
 import enum
+import math
 
 from types import TracebackType
 
@@ -25,7 +26,8 @@ class _State(enum.Enum):
 class Timeout:
     """Asynchronous context manager for cancelling overdue coroutines.
 
-    Use `timeout()` or `timeout_at()` rather than instantiating this class directly.
+    Use `timeout()` or `timeout_at()` rather than instantiating this class
+    directly.
     """
 
     def __init__(self, when: float | None) -> None:
@@ -35,6 +37,8 @@ class Timeout:
         - If `when < loop.time()`, the timeout will trigger on the next
           iteration of the event loop.
         """
+        if when is not None and math.isnan(when):
+            raise ValueError("deadline cannot be NaN")
         self._state = _State.CREATED
 
         self._timeout_handler: events.TimerHandle | None = None
@@ -53,6 +57,8 @@ class Timeout:
             raise RuntimeError(
                 f"Cannot change state of {self._state.value} Timeout",
             )
+        if when is not None and math.isnan(when):
+            raise ValueError("deadline cannot be NaN")
 
         self._when = when
 
@@ -104,21 +110,25 @@ class Timeout:
             self._timeout_handler.cancel()
             self._timeout_handler = None
 
-        if self._state is _State.EXPIRING:
-            self._state = _State.EXPIRED
+        try:
+            if self._state is _State.EXPIRING:
+                self._state = _State.EXPIRED
 
-            if self._task.uncancel() <= self._cancelling and exc_type is not None:
-                # Since there are no new cancel requests, we're
-                # handling this.
-                if issubclass(exc_type, exceptions.CancelledError):
-                    raise TimeoutError from exc_val
-                elif exc_val is not None:
-                    self._insert_timeout_error(exc_val)
-                    if isinstance(exc_val, ExceptionGroup):
-                        for exc in exc_val.exceptions:
-                            self._insert_timeout_error(exc)
-        elif self._state is _State.ENTERED:
-            self._state = _State.EXITED
+                if self._task.uncancel() <= self._cancelling and exc_type is not None:
+                    # Since there are no new cancel requests, we're
+                    # handling this.
+                    if issubclass(exc_type, exceptions.CancelledError):
+                        raise TimeoutError from exc_val
+                    elif exc_val is not None:
+                        self._insert_timeout_error(exc_val)
+                        if isinstance(exc_val, BaseExceptionGroup):
+                            for exc in exc_val.exceptions:
+                                self._insert_timeout_error(exc)
+            elif self._state is _State.ENTERED:
+                self._state = _State.EXITED
+        finally:
+            # A cancelled task can retain this timeout through its traceback.
+            self._task = None
 
         return None
 

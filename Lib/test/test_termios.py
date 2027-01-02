@@ -1,3 +1,4 @@
+import contextlib
 import errno
 import os
 import sys
@@ -9,6 +10,19 @@ from test.support import threading_helper
 from test.support.import_helper import import_module
 
 termios = import_module('termios')
+
+
+# Skip the test on ENOTTY error
+@contextlib.contextmanager
+def skip_enotty_error(testcase, func, platforms):
+    try:
+        yield
+    except termios.error as exc:
+        if (exc.args[0] == errno.ENOTTY
+            and sys.platform.startswith(platforms)):
+            testcase.skipTest(f'termios.{func}() is not supported '
+                              f'with pseudo-terminals (?) on {sys.platform}')
+        raise
 
 
 @unittest.skipUnless(hasattr(os, 'openpty'), "need os.openpty()")
@@ -38,6 +52,7 @@ class TestFunctions(unittest.TestCase):
         self.assertEqual(len(attrs), 7)
         for i in range(6):
             self.assertIsInstance(attrs[i], int)
+            self.assertGreaterEqual(attrs[i], 0)
         iflag, oflag, cflag, lflag, ispeed, ospeed, cc = attrs
         self.assertIsInstance(cc, list)
         self.assertEqual(len(cc), termios.NCCS)
@@ -63,6 +78,33 @@ class TestFunctions(unittest.TestCase):
         termios.tcsetattr(self.fd, termios.TCSADRAIN, attrs)
         termios.tcsetattr(self.fd, termios.TCSAFLUSH, attrs)
         termios.tcsetattr(self.stream, termios.TCSANOW, attrs)
+
+    @unittest.skipUnless(hasattr(termios, 'CRTSCTS'), 'requires termios.CRTSCTS')
+    def test_tcsetattr_high_bit(self):
+        # gh-164513: flags with the high bit set
+        attrs = termios.tcgetattr(self.fd)
+        attrs[2] |= termios.CRTSCTS
+        termios.tcsetattr(self.fd, termios.TCSANOW, attrs)
+        if termios.CRTSCTS == 1 << 31:
+            # Negative values are accepted for compatibility.
+            attrs[2] -= 1 << 32
+            termios.tcsetattr(self.fd, termios.TCSANOW, attrs)
+
+    def test_tcsetattr_range(self):
+        # gh-164513
+        attrs = termios.tcgetattr(self.fd)
+        if sys.platform.startswith(('linux', 'freebsd', 'netbsd', 'openbsd',
+                                    'dragonfly', 'sunos')):
+            bits = 32  # tcflag_t and speed_t are unsigned int
+        else:
+            bits = 64
+        for i in range(6):
+            for value in (1 << bits, -(1 << (bits - 1)) - 1):
+                with self.subTest(i=i, value=value):
+                    attrs2 = attrs[:]
+                    attrs2[i] = value
+                    self.assertRaises(OverflowError, termios.tcsetattr,
+                                      self.fd, termios.TCSANOW, attrs2)
 
     def test_tcsetattr_errors(self):
         attrs = termios.tcgetattr(self.fd)
@@ -90,7 +132,8 @@ class TestFunctions(unittest.TestCase):
             self.assertRaises(TypeError, termios.tcsetattr, self.fd, termios.TCSANOW, attrs2)
         self.assertRaises(TypeError, termios.tcsetattr, self.fd, termios.TCSANOW, object())
         self.assertRaises(TypeError, termios.tcsetattr, self.fd, termios.TCSANOW)
-        self.assertRaisesTermiosError(errno.EINVAL, termios.tcsetattr, self.fd, -1, attrs)
+        if sys.platform != 'cygwin':
+            self.assertRaisesTermiosError(errno.EINVAL, termios.tcsetattr, self.fd, -1, attrs)
         self.assertRaises(OverflowError, termios.tcsetattr, self.fd, 2**1000, attrs)
         self.assertRaises(TypeError, termios.tcsetattr, self.fd, object(), attrs)
         self.assertRaisesTermiosError(errno.ENOTTY, termios.tcsetattr, self.bad_fd, termios.TCSANOW, attrs)
@@ -101,14 +144,10 @@ class TestFunctions(unittest.TestCase):
 
     @support.skip_android_selinux('tcsendbreak')
     def test_tcsendbreak(self):
-        try:
+        with skip_enotty_error(self, 'tcsendbreak',
+                               ('freebsd', 'netbsd', 'openbsd', 'dragonfly', 'cygwin')):
             termios.tcsendbreak(self.fd, 1)
-        except termios.error as exc:
-            if exc.args[0] == errno.ENOTTY and sys.platform.startswith(('freebsd', "netbsd")):
-                self.skipTest('termios.tcsendbreak() is not supported '
-                              'with pseudo-terminals (?) on this platform')
-            raise
-        termios.tcsendbreak(self.stream, 1)
+            termios.tcsendbreak(self.stream, 1)
 
     @support.skip_android_selinux('tcsendbreak')
     def test_tcsendbreak_errors(self):
@@ -123,8 +162,9 @@ class TestFunctions(unittest.TestCase):
 
     @support.skip_android_selinux('tcdrain')
     def test_tcdrain(self):
-        termios.tcdrain(self.fd)
-        termios.tcdrain(self.stream)
+        with skip_enotty_error(self, 'tcdrain', ('cygwin',)):
+            termios.tcdrain(self.fd)
+            termios.tcdrain(self.stream)
 
     @support.skip_android_selinux('tcdrain')
     def test_tcdrain_errors(self):
@@ -149,6 +189,7 @@ class TestFunctions(unittest.TestCase):
         self.assertRaises(TypeError, termios.tcflush, object(), termios.TCIFLUSH)
         self.assertRaises(TypeError, termios.tcflush, self.fd)
 
+    @unittest.skipIf(sys.platform == 'cygwin', 'test fails on Cygwin')
     def test_tcflush_clear_input_or_output(self):
         wfd = self.fd
         rfd = self.master_fd
@@ -176,14 +217,19 @@ class TestFunctions(unittest.TestCase):
 
     @support.skip_android_selinux('tcflow')
     def test_tcflow(self):
-        termios.tcflow(self.fd, termios.TCOOFF)
-        termios.tcflow(self.fd, termios.TCOON)
-        termios.tcflow(self.fd, termios.TCIOFF)
-        termios.tcflow(self.fd, termios.TCION)
+        with skip_enotty_error(self, 'tcflow', ('cygwin',)):
+            termios.tcflow(self.fd, termios.TCOOFF)
+            termios.tcflow(self.fd, termios.TCOON)
+            termios.tcflow(self.fd, termios.TCIOFF)
+            termios.tcflow(self.fd, termios.TCION)
+            # Discard the transmitted STOP and START characters,
+            # otherwise closing the pseudo-terminal can block.
+            termios.tcflush(self.fd, termios.TCOFLUSH)
 
     @support.skip_android_selinux('tcflow')
     def test_tcflow_errors(self):
-        self.assertRaisesTermiosError(errno.EINVAL, termios.tcflow, self.fd, -1)
+        if sys.platform != 'cygwin':
+            self.assertRaisesTermiosError(errno.EINVAL, termios.tcflow, self.fd, -1)
         self.assertRaises(OverflowError, termios.tcflow, self.fd, 2**1000)
         self.assertRaises(TypeError, termios.tcflow, self.fd, object())
         self.assertRaisesTermiosError(errno.ENOTTY, termios.tcflow, self.bad_fd, termios.TCOON)
@@ -281,13 +327,21 @@ class TestModule(unittest.TestCase):
         self.assertLess(termios.VMIN, termios.NCCS)
 
     def test_ioctl_constants(self):
-        # gh-119770: ioctl() constants must be positive
+        # gh-119770, gh-72402: ioctl() constants must be positive
         for name in dir(termios):
-            if not name.startswith('TIO'):
+            if not name.startswith(('TIO', 'FIO')):
                 continue
             value = getattr(termios, name)
             with self.subTest(name=name):
                 self.assertGreaterEqual(value, 0)
+
+    def test_constants_non_negative(self):
+        # gh-164513
+        for name in dir(termios):
+            value = getattr(termios, name)
+            if name.isupper() and isinstance(value, int):
+                with self.subTest(name=name):
+                    self.assertGreaterEqual(value, 0)
 
     def test_exception(self):
         self.assertIsSubclass(termios.error, Exception)

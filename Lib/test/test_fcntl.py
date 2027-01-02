@@ -73,7 +73,7 @@ class TestFcntl(unittest.TestCase):
                                    fcntl.F_WRLCK, 0)
         elif sys.platform.startswith('gnukfreebsd'):
             lockdata = struct.pack('qqihhi', 0, 0, 0, fcntl.F_WRLCK, 0, 0)
-        elif sys.platform in ['hp-uxB', 'unixware7']:
+        elif sys.platform == 'hp-uxB':
             lockdata = struct.pack('hhlllii', fcntl.F_WRLCK, 0, 0, 0, 0, 0, 0)
         else:
             lockdata = struct.pack('hh'+start_len+'hh', fcntl.F_WRLCK, 0, 0, 0, 0, 0)
@@ -131,6 +131,11 @@ class TestFcntl(unittest.TestCase):
         with self.assertRaises(OverflowError):
             fcntl.fcntl(BadFile(INT_MIN - 1), fcntl.F_SETFL, os.O_NONBLOCK)
 
+    @unittest.skipUnless(hasattr(fcntl, 'DN_MULTISHOT'), 'requires DN_MULTISHOT')
+    def test_dn_multishot(self):
+        # gh-72402: must not be negative if C long is 32-bit.
+        self.assertEqual(fcntl.DN_MULTISHOT, 0x80000000)
+
     @unittest.skipIf(
         (platform.machine().startswith("arm") and platform.system() == "Linux")
         or platform.system() == "Android",
@@ -151,6 +156,7 @@ class TestFcntl(unittest.TestCase):
             except OSError as exc:
                 if exc.errno == errno.EINVAL:
                     self.skipTest("F_NOTIFY not available by this environment")
+                raise
             fcntl.fcntl(fd, cmd, flags)
         finally:
             os.close(fd)

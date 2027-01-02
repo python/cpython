@@ -5,7 +5,11 @@ from typing import Any
 
 from .utils import (
     StrJSON, TestName, FilterTuple,
-    format_duration, normalize_test_name, print_warning)
+    format_duration, format_filesize, normalize_test_name, print_warning)
+
+
+# Arbitrary limit. At 2026-12-16, "python -c pass" uses around 27 MB on Linux.
+LOG_PEAK_MEMORY_MIN = 500 * 1024 * 1024  # bytes
 
 
 @dataclasses.dataclass(slots=True)
@@ -100,6 +104,12 @@ class TestResult:
     # partial coverage in a worker run; not used by sequential in-process runs
     covered_lines: list[Location] | None = None
 
+    # short descriptions of how the test altered the execution environment
+    env_changed_reasons: list[str] | None = None
+
+    # Peak memory usage (RSS) in bytes (or None if unknown/not supported)
+    peak_memory_usage: int | None = None
+
     def is_failed(self, fail_env_changed: bool) -> bool:
         if self.state == State.ENV_CHANGED:
             return fail_env_changed
@@ -139,45 +149,63 @@ class TestResult:
 
         match self.state:
             case State.PASSED:
-                return f"{green}{self.test_name} passed{reset}"
+                status = f"{green}{self.test_name} passed{reset}"
             case State.FAILED:
-                return f"{red}{self._format_failed()}{reset}"
+                status = f"{red}{self._format_failed()}{reset}"
             case State.SKIPPED:
-                return f"{yellow}{self.test_name} skipped{reset}"
+                status = f"{yellow}{self.test_name} skipped{reset}"
             case State.UNCAUGHT_EXC:
-                return (
+                status = (
                     f"{red}{self.test_name} failed (uncaught exception){reset}"
                 )
             case State.REFLEAK:
-                return f"{red}{self.test_name} failed (reference leak){reset}"
+                status = f"{red}{self.test_name} failed (reference leak){reset}"
             case State.ENV_CHANGED:
-                return f"{red}{self.test_name} failed (env changed){reset}"
+                status = f"{red}{self.test_name} failed (env changed){reset}"
             case State.RESOURCE_DENIED:
-                return f"{yellow}{self.test_name} skipped (resource denied){reset}"
+                status = f"{yellow}{self.test_name} skipped (resource denied){reset}"
             case State.INTERRUPTED:
-                return f"{yellow}{self.test_name} interrupted{reset}"
+                status = f"{yellow}{self.test_name} interrupted{reset}"
             case State.WORKER_FAILED:
-                return (
+                status = (
                     f"{red}{self.test_name} worker non-zero exit code{reset}"
                 )
             case State.WORKER_BUG:
-                return f"{red}{self.test_name} worker bug{reset}"
+                status = f"{red}{self.test_name} worker bug{reset}"
             case State.DID_NOT_RUN:
-                return f"{yellow}{self.test_name} ran no tests{reset}"
+                status = f"{yellow}{self.test_name} ran no tests{reset}"
             case State.TIMEOUT:
                 assert self.duration is not None, "self.duration is None"
-                return f"{self.test_name} timed out ({format_duration(self.duration)})"
+                status = f"{self.test_name} timed out ({format_duration(self.duration)})"
             case _:
                 raise ValueError(
                     f"{red}unknown result state: {{state!r}}{reset}"
                 )
 
+        peak_memory = self.peak_memory_usage
+        if peak_memory and peak_memory >= LOG_PEAK_MEMORY_MIN:
+            peak = f'peak memory: {yellow}{format_filesize(peak_memory)}{reset}'
+            status = f'{status} ({peak})'
+
+        return status
+
+
     def has_meaningful_duration(self):
         return State.has_meaningful_duration(self.state)
 
-    def set_env_changed(self):
+    @property
+    def failed_test_cases(self) -> list[tuple[str, str]]:
+        return (self.errors or []) + (self.failures or [])
+
+    def set_env_changed(self, *reasons):
         if self.state is None or self.state == State.PASSED:
             self.state = State.ENV_CHANGED
+        if reasons:
+            if self.env_changed_reasons is None:
+                self.env_changed_reasons = []
+            for reason in reasons:
+                if reason not in self.env_changed_reasons:
+                    self.env_changed_reasons.append(reason)
 
     def must_stop(self, fail_fast: bool, fail_env_changed: bool) -> bool:
         if State.must_stop(self.state):
@@ -213,6 +241,7 @@ class TestResult:
 
     def write_json_into(self, file) -> None:
         json.dump(self, file, cls=_EncodeTestResult)
+        file.flush()
 
     @staticmethod
     def from_json(worker_json: StrJSON) -> 'TestResult':

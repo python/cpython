@@ -1,5 +1,5 @@
 import os
-from pickle import dump
+from pickle import dump, load
 import sys
 from test.support import captured_stdout, requires_resource
 from test.support.os_helper import (TESTFN, rmtree, unlink)
@@ -555,6 +555,48 @@ class TestCommandLine(unittest.TestCase):
         self.assertIn('lines   cov%   module   (path)', stdout)
         self.assertIn(f'6   100.0%   {modulename}   ({filename})', stdout)
 
+    def test_count_no_report_accumulates_counts(self):
+        # --no-report must still save the --file counts so they accumulate.
+        filename = f'{TESTFN}.py'
+        countsfile = f'{TESTFN}.counts'
+        with open(filename, 'w', encoding='utf-8') as fd:
+            self.addCleanup(unlink, filename)
+            self.addCleanup(unlink, countsfile)
+            fd.write('for i in range(3):\n    pass\n')
+        argv = ('-m', 'trace', '--count', '--no-report',
+                '--file', countsfile, filename)
+        assert_python_ok(*argv, PYTHONIOENCODING='utf-8')
+        self.assertTrue(os.path.exists(countsfile))
+        with open(countsfile, 'rb') as fd:
+            counts = load(fd)[0]
+        self.assertTrue(counts)
+        # A second run accumulates into the same file.
+        assert_python_ok(*argv, PYTHONIOENCODING='utf-8')
+        with open(countsfile, 'rb') as fd:
+            accumulated = load(fd)[0]
+        self.assertEqual(accumulated,
+                         {key: 2 * value for key, value in counts.items()})
+
+    def test_trace_flag(self):
+        filename = TESTFN + '.py'
+        modulename = os.path.basename(TESTFN)
+        with open(filename, 'w', encoding='utf-8') as fd:
+            self.addCleanup(unlink, filename)
+            fd.write(textwrap.dedent("""\
+                def f(x):
+                    return x + 1
+                y = f(1)
+            """))
+        status, stdout, stderr = assert_python_ok('-m', 'trace', '-t', filename,
+                                                  PYTHONIOENCODING='utf-8')
+        stdout = stdout.decode()
+        base = os.path.basename(filename)
+        self.assertIn(f' --- modulename: {modulename}, funcname: <module>', stdout)
+        self.assertIn(f'{base}(1):  def f(x):', stdout)
+        self.assertIn(f'{base}(3):  y = f(1)', stdout)
+        self.assertIn(f' --- modulename: {modulename}, funcname: f', stdout)
+        self.assertIn(f'{base}(2):      return x + 1', stdout)
+
     def test_run_as_module(self):
         assert_python_ok('-m', 'trace', '-l', '--module', 'timeit', '-n', '1')
         assert_python_failure('-m', 'trace', '-l', '--module', 'not_a_module_zzz')
@@ -565,6 +607,40 @@ class TestTrace(unittest.TestCase):
         self.addCleanup(sys.settrace, sys.gettrace())
         self.tracer = Trace(count=0, trace=1)
         self.filemod = my_file_and_modname()
+
+    def test_traced_func_linear(self):
+        with captured_stdout() as out:
+            self.tracer.runfunc(traced_func_linear, 2, 3)
+
+        out = out.getvalue().splitlines()
+        firstlineno = get_firstlineno(traced_func_linear)
+        filename = os.path.basename(self.filemod[0])
+        self.assertEqual(out[0], f" --- modulename: {self.filemod[1]}, "
+                                 f"funcname: traced_func_linear")
+        self.assertEqual(out[1:], [
+            f"{filename}({firstlineno + 1}):      a = x",
+            f"{filename}({firstlineno + 2}):      b = y",
+            f"{filename}({firstlineno + 3}):      c = a + b",
+            f"{filename}({firstlineno + 4}):      return c",
+        ])
+
+    def test_traced_func_loop(self):
+        with captured_stdout() as out:
+            self.tracer.runfunc(traced_func_loop, 2, 3)
+
+        out = out.getvalue().splitlines()
+        firstlineno = get_firstlineno(traced_func_loop)
+        filename = os.path.basename(self.filemod[0])
+        loop = f"{filename}({firstlineno + 2}):      for i in range(5):"
+        body = f"{filename}({firstlineno + 3}):          c += y"
+        self.assertEqual(out[0], f" --- modulename: {self.filemod[1]}, "
+                                 f"funcname: traced_func_loop")
+        self.assertEqual(out[1:], [
+            f"{filename}({firstlineno + 1}):      c = x",
+            *[loop, body] * 5,
+            loop,
+            f"{filename}({firstlineno + 4}):      return c",
+        ])
 
     def test_no_source_file(self):
         filename = "<unknown>"

@@ -16,6 +16,8 @@ import pickle
 import re
 import sys
 
+lazy from _colorize import decolor, get_theme
+
 __all__ = ['dis', 'genops', 'optimize']
 
 bytes_types = pickle.bytes_types
@@ -348,7 +350,7 @@ def read_stringnl(f, decode=True, stripquotes=True, *, encoding='latin-1'):
         for q in (b'"', b"'"):
             if data.startswith(q):
                 if not data.endswith(q):
-                    raise ValueError("strinq quote %r not found at both "
+                    raise ValueError("string quote %r not found at both "
                                      "ends of %r" % (q, data))
                 data = data[1:-1]
                 break
@@ -2209,6 +2211,32 @@ for i, d in enumerate(opcodes):
     name2i[d.name] = i
     code2i[d.code] = i
 
+# Group opcode names into categories for colourised CLI output.
+_opcode_categories = frozendict(
+    op_call=frozenset({
+        "BUILD", "EXT1", "EXT2", "EXT4", "GLOBAL", "INST", "NEWOBJ",
+        "NEWOBJ_EX", "OBJ", "REDUCE", "STACK_GLOBAL",
+    }),
+    op_container=frozenset({
+        "ADDITEMS", "APPEND", "APPENDS", "DICT", "EMPTY_DICT", "EMPTY_LIST",
+        "EMPTY_SET", "EMPTY_TUPLE", "FROZENSET", "LIST", "SETITEM",
+        "SETITEMS", "TUPLE", "TUPLE1", "TUPLE2", "TUPLE3",
+    }),
+    op_memo=frozenset({
+        "BINGET", "BINPUT", "GET", "LONG_BINGET", "LONG_BINPUT", "MEMOIZE",
+        "PUT",
+    }),
+    op_meta=frozenset({"BINPERSID", "FRAME", "MARK", "PERSID", "PROTO"}),
+    op_stack=frozenset({"DUP", "POP", "POP_MARK", "STOP"}),
+)
+_opcode_color_attr = frozendict({
+    name: attr
+    for attr, names in _opcode_categories.items()
+    for name in names
+})
+assert _opcode_color_attr.keys() <= name2i.keys(), (
+    f"unknown opcodes: {_opcode_color_attr.keys() - name2i.keys()}"
+)
 del name2i, code2i, i, d
 
 ##############################################################################
@@ -2265,7 +2293,38 @@ del assure_pickle_consistency
 ##############################################################################
 # A pickle opcode generator.
 
-def _genops(data, yield_end_pos=False):
+class _FramedReader:
+    """Wrap a file object to enforce pickle frame boundaries (PEP 3154).
+
+    Reads are limited to the current frame, so an argument that would straddle
+    a frame boundary is reported as truncated data by the argument readers,
+    just like a genuinely truncated pickle.
+    """
+
+    def __init__(self, file):
+        self.file = file
+        self.frame_len = None   # bytes left in the current frame, or None
+
+    def read(self, n):
+        if self.frame_len is None:
+            return self.file.read(n)
+        data = self.file.read(min(n, self.frame_len))
+        self.frame_len -= len(data)
+        if self.frame_len == 0:
+            self.frame_len = None
+        return data
+
+    def readline(self):
+        if self.frame_len is None:
+            return self.file.readline()
+        data = self.file.readline(self.frame_len)
+        self.frame_len -= len(data)
+        if self.frame_len == 0:
+            self.frame_len = None
+        return data
+
+
+def _genops(data, yield_end_pos=False, check_frames=False):
     if isinstance(data, bytes_types):
         data = io.BytesIO(data)
 
@@ -2289,6 +2348,13 @@ def _genops(data, yield_end_pos=False):
             arg = None
         else:
             arg = opcode.arg.reader(data)
+        if check_frames and opcode.name == 'FRAME':
+            if not isinstance(data, _FramedReader):
+                data = _FramedReader(data)
+            elif data.frame_len is not None:
+                raise ValueError("beginning of a new frame before end of "
+                                 "current frame")
+            data.frame_len = arg or None
         if yield_end_pos:
             yield opcode, arg, pos, getpos()
         else:
@@ -2297,7 +2363,7 @@ def _genops(data, yield_end_pos=False):
             assert opcode.name == 'STOP'
             break
 
-def genops(pickle):
+def genops(pickle, *, check_frames=False):
     """Generate all the opcodes in a pickle.
 
     'pickle' is a file-like object, or string, containing the pickle.
@@ -2319,8 +2385,13 @@ def genops(pickle):
     it's wrapped in a BytesIO object, and the latter's tell() result is
     used.  Else (the pickle doesn't have a tell(), and it's not obvious how
     to query its current position) pos is None.
+
+    Framing (PEP 3154) is ignored by default, as an unpickler is free to do.
+    If 'check_frames' is true, an argument that straddles a frame boundary, or
+    a frame that begins before the previous one ends, raises a ValueError, as
+    it does in the standard unpickler.
     """
-    return _genops(pickle)
+    return _genops(pickle, check_frames=check_frames)
 
 ##############################################################################
 # A pickle optimizer.
@@ -2392,7 +2463,8 @@ def optimize(p):
 ##############################################################################
 # A symbolic pickle disassembler.
 
-def dis(pickle, out=None, memo=None, indentlevel=4, annotate=0):
+def dis(pickle, out=None, memo=None, indentlevel=4, annotate=0, *,
+        check_frames=False):
     """Produce a symbolic disassembly of a pickle.
 
     'pickle' is a file-like object, or string, containing a (at least one)
@@ -2429,6 +2501,9 @@ def dis(pickle, out=None, memo=None, indentlevel=4, annotate=0):
     + A memo entry isn't referenced before it's defined.
 
     + The markobject isn't stored in the memo.
+
+    Framing (PEP 3154) is ignored by default.  If 'check_frames' is true,
+    frame boundaries are enforced as in the standard unpickler; see genops().
     """
 
     # Most of the hair here is for sanity checks, but most of it is needed
@@ -2443,13 +2518,19 @@ def dis(pickle, out=None, memo=None, indentlevel=4, annotate=0):
     indentchunk = ' ' * indentlevel
     errormsg = None
     annocol = annotate  # column hint for annotations
-    for opcode, arg, pos in genops(pickle):
+    t = get_theme(tty_file=out).pickletools
+    for opcode, arg, pos in genops(pickle, check_frames=check_frames):
         if pos is not None:
-            print("%5d:" % pos, end=' ', file=out)
+            print(f"{t.position}{pos:5d}:{t.reset}", end=' ', file=out)
 
-        line = "%-4s %s%s" % (repr(opcode.code)[1:-1],
-                              indentchunk * len(markstack),
-                              opcode.name)
+        attr = _opcode_color_attr.get(opcode.name)
+        opcode_color = getattr(t, attr) if attr else ""
+        opcode_reset = t.reset if attr else ""
+        line = (
+            f"{t.opcode_code}{repr(opcode.code)[1:-1]:<4}{t.reset} "
+            f"{indentchunk * len(markstack)}"
+            f"{opcode_color}{opcode.name}{opcode_reset}"
+        )
 
         maxproto = max(maxproto, opcode.proto)
         before = opcode.stack_before    # don't mutate
@@ -2510,18 +2591,26 @@ def dis(pickle, out=None, memo=None, indentlevel=4, annotate=0):
             line += ' ' * (10 - len(opcode.name))
             if arg is not None:
                 if opcode.name in ("STRING", "BINSTRING", "SHORT_BINSTRING"):
-                    line += ' ' + ascii(arg)
+                    arg_text = ascii(arg)
                 else:
-                    line += ' ' + repr(arg)
+                    arg_text = repr(arg)
+                arg_color = (
+                    t.arg_number
+                    if isinstance(arg, (int, float))
+                    else t.arg_string
+                )
+                line += f" {arg_color}{arg_text}{t.reset}"
             if markmsg:
-                line += ' ' + markmsg
+                line += f" {t.mark}{markmsg}{t.reset}"
         if annotate:
-            line += ' ' * (annocol - len(line))
+            visible_len = len(decolor(line))
+            line += ' ' * (annocol - visible_len)
             # make a mild effort to align annotations
-            annocol = len(line)
+            annocol = max(visible_len, annocol)
             if annocol > 50:
                 annocol = annotate
-            line += ' ' + opcode.doc.split('\n', 1)[0]
+            doc = opcode.doc.split('\n', 1)[0]
+            line += f" {t.annotation}{doc}{t.reset}"
         print(line, file=out)
 
         if errormsg:
@@ -2541,7 +2630,11 @@ def dis(pickle, out=None, memo=None, indentlevel=4, annotate=0):
 
         stack.extend(after)
 
-    print("highest protocol among opcodes =", maxproto, file=out)
+    print(
+        "highest protocol among opcodes =",
+        f"{t.proto}{maxproto}{t.reset}",
+        file=out,
+    )
     if stack:
         raise ValueError("stack not empty after STOP: %r" % stack)
 
@@ -2839,12 +2932,9 @@ __test__ = {'disassembler_test': _dis_test,
            }
 
 
-if __name__ == "__main__":
+def _main(args=None):
     import argparse
-    parser = argparse.ArgumentParser(
-        description='disassemble one or more pickle files',
-        color=True,
-    )
+    parser = argparse.ArgumentParser(description='disassemble one or more pickle files')
     parser.add_argument(
         'pickle_file',
         nargs='+', help='the pickle file')
@@ -2856,7 +2946,7 @@ if __name__ == "__main__":
         help='preserve memo between disassemblies')
     parser.add_argument(
         '-l', '--indentlevel', default=4, type=int,
-        help='the number of blanks by which to indent a new MARK level')
+        help='the number of blanks by which to indent a new `MARK` level')
     parser.add_argument(
         '-a', '--annotate',  action='store_true',
         help='annotate each line with a short opcode description')
@@ -2864,7 +2954,7 @@ if __name__ == "__main__":
         '-p', '--preamble', default="==> {name} <==",
         help='if more than one pickle file is specified, print this before'
         ' each disassembly')
-    args = parser.parse_args()
+    args = parser.parse_args(args)
     annotate = 30 if args.annotate else 0
     memo = {} if args.memo else None
     if args.output is None:
@@ -2885,3 +2975,7 @@ if __name__ == "__main__":
     finally:
         if output is not sys.stdout:
             output.close()
+
+
+if __name__ == "__main__":
+    _main()

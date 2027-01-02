@@ -1,0 +1,3 @@
+Fix :mod:`asyncio` not emitting a :exc:`ResourceWarning` at interpreter exit
+for an unclosed event loop which was set as the current event loop with
+:func:`asyncio.set_event_loop`.

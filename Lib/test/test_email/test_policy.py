@@ -1,3 +1,4 @@
+import copy
 import io
 import types
 import textwrap
@@ -254,6 +255,16 @@ class PolicyAPITests(unittest.TestCase):
         h = policy2.header_factory('foo', 'test')
         self.assertIsInstance(h, self.Foo)
 
+    def test_copy_replace(self):
+        policy = email.policy.default
+        new = copy.replace(policy, max_line_length=100)
+        self.assertIsInstance(new, type(policy))
+        self.assertEqual(new.max_line_length, 100)
+        self.assertEqual(new.linesep, policy.linesep)
+        self.assertEqual(policy.max_line_length, 78)
+        with self.assertRaises(TypeError):
+            copy.replace(policy, no_such_attribute=1)
+
     def test_new_factory_overrides_default(self):
         mypolicy = email.policy.EmailPolicy()
         myfactory = mypolicy.header_factory
@@ -273,7 +284,7 @@ class PolicyAPITests(unittest.TestCase):
         actual = policy.fold('Subject', 'ą' * 12)
         self.assertEqual(
             actual,
-            'Subject: \n' +
+            'Subject:\n' +
             12 * ' =?utf-8?q?=C4=85?=\n')
 
     def test_short_maxlen_error(self):
@@ -296,7 +307,7 @@ class PolicyAPITests(unittest.TestCase):
                     policy.fold("Subject", subject)
 
     def test_verify_generated_headers(self):
-        """Turning protection off allows header injection"""
+        # Turning protection off allows header injection
         policy = email.policy.default.clone(verify_generated_headers=False)
         for text in (
             'Header: Value\r\nBad: Injection\r\n',
@@ -318,6 +329,10 @@ class PolicyAPITests(unittest.TestCase):
                 self.assertEqual(
                     message.as_string(),
                     f"{text}\nBody",
+                )
+                self.assertEqual(
+                    message.as_bytes(),
+                    f"{text}\nBody".encode(),
                 )
 
     # XXX: Need subclassing tests.
