@@ -1,3 +1,4 @@
-In the IDLE Shell, keep text typed while a command is running editable at
-the next prompt and out of the command history until submitted. Show a
-primary prompt for each empty input when pressing Enter repeatedly.
+In the IDLE Shell, preserve text typed while a statement is running.
+Process lines submitted with :kbd:`Return` in order and leave unsubmitted
+text editable at the next prompt. Fix missing and extra prompts when
+pressing :kbd:`Return` repeatedly.

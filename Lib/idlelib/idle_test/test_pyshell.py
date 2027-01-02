@@ -192,6 +192,172 @@ class PyShellTest(unittest.TestCase):
         shell.history.history_prev(None)
         self.assertEqual(text.get('iomark', 'end-1c'), 'pass')
 
+    def start_command(self):
+        """Simulate a busy subprocess with the real Shell compiler."""
+        shell = self.shell
+        self.addCleanup(setattr, shell, 'executing', False)
+        self.enterContext(mock.patch.dict('linecache.cache'))
+        self.enterContext(mock.patch.object(shell.interp, 'rpcclt'))
+        run = self.enterContext(mock.patch.object(shell.interp, 'runcode'))
+        run.side_effect = lambda code: shell.beginexecuting()
+        self.submit('1')
+        self.assertTrue(shell.executing)
+        return run
+
+    def submit(self, source):
+        self.shell.text.insert('insert', source, 'stdin')
+        self.assertEqual(self.shell.enter_callback(None), 'break')
+
+    def test_rapid_enter(self):
+        # gh-165394: The first command can finish on either side of the
+        # third Return.  Neither timing should combine two statements.
+        shell = self.shell
+        for finish_first in (True, False):
+            with self.subTest(finish_first=finish_first):
+                start = shell.text.index('iomark')
+                run = self.start_command()
+                self.submit('1')
+                if finish_first:
+                    shell.endexecuting()
+                self.submit('1')
+                self.assertEqual(run.call_count, 2 if finish_first else 1)
+                if not finish_first:
+                    shell.endexecuting()
+                self.assertEqual(run.call_count, 2)
+                shell.endexecuting()
+                self.assertEqual(run.call_count, 3)
+                shell.endexecuting()
+                self.assertEqual(shell.text.get(start, 'end-1c'), '1\n' * 3)
+                self.assertEqual(shell.text.get('iomark', 'end-1c'), '')
+
+    def test_typeahead_with_output(self):
+        shell = self.shell
+        text = shell.text
+        run = self.start_command()
+        self.submit('23')
+        self.submit('45')
+        text.insert('insert', '67', 'stdin')
+        shell.write('first', 'stdout')
+        shell.endexecuting()
+        self.assertEqual(text.get('iomark', 'end-1c'), '45\n67')
+        shell.write('23\n', 'stdout')
+        shell.endexecuting()
+        shell.write('45\n', 'stdout')
+        shell.endexecuting()
+        self.assertEqual(run.call_count, 3)
+        self.assertEqual(text.get('1.0', 'iomark'),
+                         '1\nfirst\n23\n23\n45\n45\n')
+        self.assertEqual(text.get('iomark', 'insert'), '67')
+
+    def test_typeahead_multiline(self):
+        shell = self.shell
+        run = self.start_command()
+        self.submit('if True:')
+        self.submit('    pass')
+        self.submit('')
+        self.submit('(')
+        shell.endexecuting()
+        self.assertEqual(run.call_count, 2)
+        shell.endexecuting()
+        self.assertFalse(shell.executing)
+        self.assertEqual(shell.text.get('iomark', 'end-1c'), '(\n')
+        self.submit('2)')
+        self.assertEqual(run.call_count, 3)
+        shell.endexecuting()
+
+    def test_typeahead_edit(self):
+        # A paste, Ctrl-J, or editing a previously submitted line must
+        # not cause new code to run without an explicit Return.
+        shell = self.shell
+        text = shell.text
+        run = self.start_command()
+        self.submit('123')
+        text.delete('iomark', 'iomark+1c')
+        text.insert('iomark', '4', 'stdin')
+        text.insert('insert', '5\n6\n', 'stdin')
+        shell.linefeed_callback(None)
+        shell.endexecuting()
+        run.assert_called_once()
+        self.assertEqual(text.get('iomark', 'end-1c'), '423\n5\n6\n\n')
+
+    def test_typeahead_undo_return(self):
+        # Undo and redo may restore text, but must not schedule execution.
+        shell = self.shell
+        run = self.start_command()
+        self.submit('123')
+        shell.undo.undo_event(None)
+        shell.undo.redo_event(None)
+        shell.endexecuting()
+        run.assert_called_once()
+        self.assertEqual(shell.text.get('iomark', 'end-1c'), '123\n')
+
+    def test_typeahead_blank_before_draft(self):
+        shell = self.shell
+        text = shell.text
+        run = self.start_command()
+        self.submit('')
+        text.insert('insert', '13', 'stdin')
+        text.mark_set('insert', 'insert-1c')
+        shell.endexecuting()
+        run.assert_called_once()
+        text.insert('insert', '2', 'stdin')
+        self.assertEqual(text.get('iomark', 'end-1c'), '123')
+
+    def test_typeahead_paste_before_return(self):
+        # Pasting before an earlier Return also cancels later submissions.
+        shell = self.shell
+        run = self.start_command()
+        self.submit('23')
+        self.submit('45')
+        shell.text.insert('iomark', '1', 'stdin')
+        shell.endexecuting()
+        run.assert_called_once()
+        self.assertEqual(shell.text.get('iomark', 'end-1c'), '123\n45\n')
+
+    def test_typeahead_run_module(self):
+        # Input typed while running a file is not a Shell submission.
+        shell = self.shell
+        shell.beginexecuting()
+        shell.text.insert('insert', '123', 'stdin')
+        action = shell.enter_callback(None)
+        shell.endexecuting()
+        self.assertIsNone(action)
+        self.assertEqual(shell.text.get('iomark', 'end-1c'), '123')
+
+    def test_typeahead_readline(self):
+        shell = self.shell
+        run = self.start_command()
+        self.submit('first')
+        self.submit('second')
+        shell.text.insert('insert', 'draft', 'stdin')
+        with mock.patch.object(shell.top, 'mainloop') as loop:
+            self.assertEqual(shell.readline(), 'first\n')
+            self.assertEqual(shell.readline(), 'second\n')
+            loop.assert_not_called()
+        shell.endexecuting()
+        run.assert_called_once()
+        self.assertEqual(shell.text.get('iomark', 'end-1c'), 'draft')
+
+    def test_typeahead_interrupt(self):
+        shell = self.shell
+        run = self.start_command()
+        self.submit('123')
+        with mock.patch.object(shell.interp, 'interrupt_subprocess'):
+            shell.cancel_callback()
+        shell.endexecuting()
+        run.assert_called_once()
+        self.assertEqual(shell.text.get('iomark', 'end-1c'), '123\n')
+
+    def test_typeahead_syntax_error(self):
+        shell = self.shell
+        run = self.start_command()
+        self.submit('1 +')
+        self.submit('123')
+        shell.endexecuting()
+        run.assert_called_once()
+        self.assertIn('SyntaxError', shell.text.get('1.0', 'iomark'))
+        self.assertEqual(shell.text.get('iomark', 'end-1c'), '123\n')
+
     def test_empty_lines_during_execution(self):
         shell = self.shell
         text = shell.text

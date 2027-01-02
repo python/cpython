@@ -478,6 +478,12 @@ with the cursor anywhere on the line.  If a line is extended with
 Backslash (<kbd class="kbd docutils literal notranslate">\</kbd>), the cursor must be on the last physical line.
 Submit a multi-line compound statement by entering a blank line after
 the statement.</p>
+<p>While a statement is running in the Shell, you can type ahead.
+Pressing <kbd class="kbd docutils literal notranslate">Return</kbd> at the end of the input queues the line.
+If the running code requests input, it reads queued lines first.
+Otherwise, the Shell processes them in order when the statement finishes.
+Text you have not submitted remains editable at the next prompt.
+Interrupting execution with <kbd class="kbd docutils literal notranslate">C</kbd>-<kbd class="kbd docutils literal notranslate">c</kbd> cancels pending submissions.</p>
 <p>When one pastes code into Shell, it is not compiled and possibly executed
 until one hits <kbd class="kbd docutils literal notranslate">Return</kbd>, as specified above.
 One may edit pasted code first.
