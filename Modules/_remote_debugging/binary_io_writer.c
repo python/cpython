@@ -40,8 +40,8 @@
 #define STACK_REUSE_MIN_FRAMES 3
 
 #define MAX_SAMPLE_SIZE \
-    (STREAM_ENTRY_SIZE + 5 * MAX_VARINT_SIZE + sizeof(uint8_t) + \
-     MAX_STACK_DEPTH * sizeof(uint32_t) + sizeof(Repeat))
+    (STREAM_ENTRY_SIZE + sizeof(uint16_t) + 4 * MAX_VARINT_SIZE + \
+     sizeof(uint8_t) + MAX_STACK_DEPTH * sizeof(uint32_t) + sizeof(Repeat))
 #define MAX_BITMAP_PADDING (CHAR_BIT - 1)
 #define BLOCK_FLUSH_SIZE \
     (MAX_BLOCK_SIZE - MAX_SAMPLE_SIZE - MAX_BITMAP_PADDING)
@@ -560,6 +560,43 @@ transform_statuses(SampleBlock *block, uint8_t bitmap_flags)
 }
 
 static ByteBuffer *
+transform_stream_ids(SampleBlock *block)
+{
+    const uint16_t *indices =
+        (const uint16_t *)block->columns[COLUMN_SAMPLE_STREAM_IDS].data;
+    unsigned width = stream_id_bit_width(block->stream_count);
+    if (width == 0) {
+        block->transformed.size = 0;
+        return &block->transformed;
+    }
+    size_t packed_size = stream_id_column_size(block->sample_count,
+                                               block->stream_count);
+    if (buffer_reserve(&block->transformed, packed_size) < 0) {
+        return NULL;
+    }
+
+    size_t output_offset = 0;
+    uint64_t pending = 0;
+    unsigned pending_bits = 0;
+    /* Pack each index into the next low bits of the output. */
+    for (uint32_t sample = 0; sample < block->sample_count; sample++) {
+        pending |= (uint64_t)indices[sample] << pending_bits;
+        pending_bits += width;
+        while (pending_bits >= CHAR_BIT) {
+            block->transformed.data[output_offset++] = (uint8_t)pending;
+            pending >>= CHAR_BIT;
+            pending_bits -= CHAR_BIT;
+        }
+    }
+    if (pending_bits != 0) {
+        block->transformed.data[output_offset++] = (uint8_t)pending;
+    }
+    assert(output_offset == packed_size);
+    block->transformed.size = packed_size;
+    return &block->transformed;
+}
+
+static ByteBuffer *
 transform_frame_ids(SampleBlock *block, unsigned width)
 {
     ByteBuffer *frames = &block->columns[COLUMN_FRAME_IDS];
@@ -708,6 +745,9 @@ block_flush(BinaryWriter *writer)
     for (unsigned column = 0; column < COLUMN_COUNT; column++) {
         ByteBuffer *decoded = &block->columns[column];
         switch (column) {
+        case COLUMN_SAMPLE_STREAM_IDS:
+            decoded = transform_stream_ids(block);
+            break;
         case COLUMN_STATUS_BITMAPS:
             decoded = transform_statuses(block, header.status_bitmap_flags);
             break;
@@ -956,9 +996,9 @@ binary_writer_buffered_size(BinaryWriter *writer)
         return 0;
     }
     size_t size = block->columns[COLUMN_STREAM_TABLE].size
-                  + block->columns[COLUMN_SAMPLE_STREAM_IDS].size
                   + block->columns[COLUMN_TIMESTAMP_RESIDUALS].size
                   + block->columns[COLUMN_STACK_INSTRUCTIONS].size;
+    size += stream_id_column_size(block->sample_count, block->stream_count);
     const Repeat *repeats = (const Repeat *)block->repeats.data;
     size_t repeat_count = block->repeats.size / sizeof(Repeat);
     uint8_t bytes[MAX_VARINT_SIZE];
@@ -1003,6 +1043,21 @@ block_add_stream(BinaryWriter *writer, ThreadEntry *entry)
 }
 
 static int
+block_add_stream_id(SampleBlock *block, uint32_t stream_id)
+{
+    ByteBuffer *stream_ids = &block->columns[COLUMN_SAMPLE_STREAM_IDS];
+    size_t size = stream_ids->size + sizeof(uint16_t);
+    /* This temporary u16 buffer may be larger than the packed column. */
+    if (buffer_reserve(stream_ids, size) < 0) {
+        return -1;
+    }
+    uint16_t value = (uint16_t)stream_id;
+    memcpy(stream_ids->data + stream_ids->size, &value, sizeof(value));
+    stream_ids->size = size;
+    return 0;
+}
+
+static int
 block_add_sample(BinaryWriter *writer, ThreadEntry *entry,
                  uint64_t timestamp, uint8_t status,
                  const uint32_t *stack, size_t depth)
@@ -1013,9 +1068,13 @@ block_add_sample(BinaryWriter *writer, ThreadEntry *entry,
 
     SampleBlock *block = writer->block;
     /* Start a new block if this sample might not fit */
-    if (block->size >= BLOCK_FLUSH_SIZE ||
-        (entry->block_stream_index == UINT32_MAX &&
-         block->stream_count == MAX_BLOCK_STREAMS)) {
+    int needs_stream = entry->block_stream_index == UINT32_MAX;
+    /* Adding a stream may widen every index already buffered. */
+    uint32_t next_stream_count = block->stream_count + needs_stream;
+    size_t decoded_size = block->size + stream_id_column_size(
+        block->sample_count, next_stream_count);
+    if ((needs_stream && block->stream_count == MAX_BLOCK_STREAMS) ||
+        decoded_size >= BLOCK_FLUSH_SIZE) {
         if (block_flush(writer) < 0) {
             return -1;
         }
@@ -1034,8 +1093,7 @@ block_add_sample(BinaryWriter *writer, ThreadEntry *entry,
     uint8_t residual_bytes[MAX_VARINT_SIZE];
     size_t residual_size =
         encode_varint_i64(residual_bytes, (int64_t)residual);
-    if (column_write_varint(block, COLUMN_SAMPLE_STREAM_IDS,
-                            entry->block_stream_index) < 0 ||
+    if (block_add_stream_id(block, entry->block_stream_index) < 0 ||
         column_write(block, COLUMN_TIMESTAMP_RESIDUALS,
                      residual_bytes, residual_size) < 0 ||
         column_write(block, COLUMN_STATUS_BITMAPS,
