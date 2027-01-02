@@ -1,0 +1,1 @@
+Sign ``PythonBA.dll`` in the Windows installer.
