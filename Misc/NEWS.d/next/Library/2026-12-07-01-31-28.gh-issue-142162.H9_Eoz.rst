@@ -1,0 +1,2 @@
+Fix navigation and deletion of grapheme clusters require two steps in the
+new :term:`REPL` (:mod:`!_pyrepl`).
