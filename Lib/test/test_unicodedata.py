@@ -614,6 +614,17 @@ class BaseUnicodeFunctionsTest:
         b = 'C\u0338' * 20  + '\xC7'
         self.assertEqual(self.db.normalize('NFC', a), b)
 
+    def test_latin1(self):
+        # Latin-1 strings are always in NFC, but not always in the other forms.
+        s = ''.join(map(chr, range(256)))
+        self.assertEqual(self.db.normalize('NFC', s), s)
+        self.assertTrue(self.db.is_normalized('NFC', s))
+        self.assertEqual(self.db.normalize('NFC', self.db.normalize('NFD', s)), s)
+        for form in 'NFD', 'NFKC', 'NFKD':
+            with self.subTest(form=form):
+                self.assertNotEqual(self.db.normalize(form, s), s)
+                self.assertFalse(self.db.is_normalized(form, s))
+
     def test_long_combining_mark_run(self):
         # gh-149079: avoid quadratic canonical ordering.
         payload = "a" + ("\u0300\u0327" * 32)

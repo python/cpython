@@ -930,47 +930,22 @@ nfc_nfkc(PyObject *self, PyObject *input, int k)
 // which constructs the quickcheck data.
 typedef enum {YES = 0, MAYBE = 1, NO = 2} QuickcheckResult;
 
-/* Run the Unicode normalization "quickcheck" algorithm.
- *
- * Return YES or NO if quickcheck determines the input is certainly
- * normalized or certainly not, and MAYBE if quickcheck is unable to
- * tell.
- *
- * If `yes_only` is true, then return MAYBE as soon as we determine
- * the answer is not YES.
- *
- * For background and details on the algorithm, see UAX #15:
- *   https://www.unicode.org/reports/tr15/#Detecting_Normalization_Forms
- */
-static QuickcheckResult
-is_normalized_quickcheck(PyObject *self, PyObject *input, bool nfc, bool k,
-                         bool yes_only)
+/* Inlined once per string kind, so that the loop does not test the kind of
+ * the string for each character. */
+static inline Py_ALWAYS_INLINE QuickcheckResult
+quickcheck_loop(int kind, const void *data, Py_ssize_t len,
+                int quickcheck_shift, bool yes_only, Py_UCS4 first_relevant)
 {
-    /* UCD 3.2.0 is requested, quickchecks must be disabled. */
-    if (UCD_Check(self)) {
-        return MAYBE;
-    }
-
-    if (PyUnicode_IS_ASCII(input)) {
-        return YES;
-    }
-
-    Py_ssize_t i, len;
-    int kind;
-    const void *data;
     unsigned char prev_combining = 0;
-
-    /* The two quickcheck bits at this shift have type QuickcheckResult. */
-    int quickcheck_shift = (nfc ? 4 : 0) + (k ? 2 : 0);
-
     QuickcheckResult result = YES; /* certainly normalized, unless we find something */
+    Py_ssize_t i = 0;
 
-    i = 0;
-    kind = PyUnicode_KIND(input);
-    data = PyUnicode_DATA(input);
-    len = PyUnicode_GET_LENGTH(input);
     while (i < len) {
         Py_UCS4 ch = PyUnicode_READ(kind, data, i++);
+        if (ch < first_relevant) {
+            prev_combining = 0;
+            continue;
+        }
         const _PyUnicode_DatabaseRecord *record = _getrecord_ex(ch);
 
         unsigned char combining = record->combining;
@@ -992,6 +967,62 @@ is_normalized_quickcheck(PyObject *self, PyObject *input, bool nfc, bool k,
         }
     }
     return result;
+}
+
+/* Run the Unicode normalization "quickcheck" algorithm.
+ *
+ * Return YES or NO if quickcheck determines the input is certainly
+ * normalized or certainly not, and MAYBE if quickcheck is unable to
+ * tell.
+ *
+ * If `yes_only` is true, then return MAYBE as soon as we determine
+ * the answer is not YES.
+ *
+ * For background and details on the algorithm, see UAX #15:
+ *   https://www.unicode.org/reports/tr15/#Detecting_Normalization_Forms
+ */
+static QuickcheckResult
+is_normalized_quickcheck(PyObject *self, PyObject *input, bool nfc, bool k,
+                         bool yes_only)
+{
+    /* UCD 3.2.0 is requested, quickchecks must be disabled. */
+    if (UCD_Check(self)) {
+        return MAYBE;
+    }
+
+    /* Every character below this code point has canonical combining class 0
+     * and quick-check value YES for the requested form: U+0300 is the first
+     * combining mark, U+00C0 the first character with a canonical
+     * decomposition and U+00A0 the first with a compatibility
+     * decomposition. */
+    Py_UCS4 first_relevant = k ? 0xA0 : (nfc ? 0x300 : 0xC0);
+
+    /* True for all ASCII strings, and for Latin-1 strings with NFC. */
+    if (PyUnicode_MAX_CHAR_VALUE(input) < first_relevant) {
+        return YES;
+    }
+
+    Py_ssize_t len;
+    int kind;
+    const void *data;
+
+    /* The two quickcheck bits at this shift have type QuickcheckResult. */
+    int quickcheck_shift = (nfc ? 4 : 0) + (k ? 2 : 0);
+
+    kind = PyUnicode_KIND(input);
+    data = PyUnicode_DATA(input);
+    len = PyUnicode_GET_LENGTH(input);
+    switch (kind) {
+    case PyUnicode_1BYTE_KIND:
+        return quickcheck_loop(PyUnicode_1BYTE_KIND, data, len,
+                               quickcheck_shift, yes_only, first_relevant);
+    case PyUnicode_2BYTE_KIND:
+        return quickcheck_loop(PyUnicode_2BYTE_KIND, data, len,
+                               quickcheck_shift, yes_only, first_relevant);
+    default:
+        return quickcheck_loop(PyUnicode_4BYTE_KIND, data, len,
+                               quickcheck_shift, yes_only, first_relevant);
+    }
 }
 
 /*[clinic input]

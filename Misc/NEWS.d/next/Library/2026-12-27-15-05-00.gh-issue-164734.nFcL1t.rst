@@ -1,0 +1,1 @@
+Speed up :func:`unicodedata.normalize` and :func:`unicodedata.is_normalized`.
