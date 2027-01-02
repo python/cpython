@@ -288,6 +288,11 @@ get_coro_like_address(
         return 0;
     }
 
+    static_assert(offsetof(PyAsyncGenASend, ags_gen) == sizeof(PyObject),
+                  "ags_gen must immediately follow PyObject_HEAD");
+    static_assert(offsetof(PyAsyncGenAThrow, agt_gen) == sizeof(PyObject),
+                  "agt_gen must immediately follow PyObject_HEAD");
+
     size_t state_offset;
     if (strcmp(name, "async_generator_asend") == 0) {
         state_offset = offsetof(PyAsyncGenASend, ags_state)
