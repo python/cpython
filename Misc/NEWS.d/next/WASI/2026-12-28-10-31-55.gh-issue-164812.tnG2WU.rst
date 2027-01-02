@@ -1,0 +1,6 @@
+The WASI build now builds the :mod:`ssl` and :mod:`hashlib` modules, using
+an OpenSSL built by the new :command:`Platforms/WASI make-openssl` command.
+TLS on WASI works through memory BIOs (:class:`ssl.SSLObject` with
+:class:`ssl.MemoryBIO`); wrapping a raw socket file descriptor raises
+:exc:`NotImplementedError`.
+Patch by PAzter1101.

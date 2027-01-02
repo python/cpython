@@ -1,16 +1,20 @@
 __lazy_modules__ = [
+    "json",
     "os",
     "pathlib",
     "shutil",
     "subprocess",
     "sys",
+    "tomllib",
 ]
 
+import json
 import os
 import pathlib
 import shutil
 import subprocess
 import sys
+import tomllib
 
 try:
     from os import process_cpu_count as cpu_count
@@ -21,6 +25,23 @@ import _shared
 
 WASMTIME_VAR_NAME = "WASMTIME"
 WASMTIME_HOST_RUNNER_VAR = f"{{{WASMTIME_VAR_NAME}}}"
+
+# OpenSSL's thread_posix.c calls pthread_exit(), which wasi-libc does not
+# declare yet (https://github.com/WebAssembly/wasi-libc/pull/944). The call
+# is never reached and is dropped by --gc-sections, so only the declaration
+# is needed to compile. Remove this once wasi-sdk ships the fix.
+OPENSSL_PTHREAD_EXIT_HEADER = "openssl-pthread-exit.h"
+
+# wasi-libc exposes these POSIX APIs only as opt-in emulations: the macro
+# declares them, the library implements them at link time.
+OPENSSL_WASI_EMULATED_MACROS = (
+    "_WASI_EMULATED_SIGNAL",
+    "_WASI_EMULATED_PROCESS_CLOCKS",
+    "_WASI_EMULATED_MMAN",
+    "_WASI_EMULATED_GETPID",
+    # pthread is in libc on WASI; only the declaration-guard macro is needed.
+    "_WASI_EMULATED_PTHREAD",
+)
 
 
 @_shared.subdir("build_python_path", clean_ok=True)
@@ -88,6 +109,122 @@ def wasi_sdk_env(context):
     return env
 
 
+def openssl_configure_args(prefix):
+    """Arguments for OpenSSL's `perl Configure`."""
+    cflags = [
+        "-fPIC",
+        "-DNO_SYSLOG",
+        *(f"-D{macro}" for macro in OPENSSL_WASI_EMULATED_MACROS),
+        f"-include {prefix / OPENSSL_PTHREAD_EXIT_HEADER}",
+    ]
+    return [
+        # Generic `gcc` target: the toolchain is specified in CC (openssl_env).
+        "gcc",
+        f"--prefix={prefix}",
+        f"--openssldir={prefix / 'ssl'}",
+        # AX_CHECK_OPENSSL looks in <prefix>/lib.
+        "--libdir=lib",
+        f"CFLAGS={' '.join(cflags)}",
+        # `_ssl.c` requires OPENSSL_THREADS; wasi-libc has no AF_UNIX.
+        "threads",
+        "no-sock",
+        # python.wasm is a single self-contained module; no dlopen() at runtime.
+        "no-shared",
+        "no-module",
+        "no-dso",
+        "no-engine",
+        # Not reachable or needed inside python.wasm.
+        "no-asm",
+        "no-async",
+        "no-tests",
+        "no-apps",
+        "no-comp",
+        "no-legacy",
+        "no-ui-console",
+        "no-zlib",
+        "no-zlib-dynamic",
+    ]
+
+
+def openssl_env(wasi_sdk_path, host_triple):
+    """Environment to compile OpenSSL with the WASI SDK for ``host_triple``."""
+    clang = wasi_sdk_path / "bin" / "clang"
+    sysroot = wasi_sdk_path / "share" / "wasi-sysroot"
+    return {
+        "CC": f"{clang} --target={host_triple} --sysroot={sysroot}",
+        "AR": os.fsdecode(wasi_sdk_path / "bin" / "llvm-ar"),
+        "RANLIB": os.fsdecode(wasi_sdk_path / "bin" / "llvm-ranlib"),
+    }
+
+
+def with_openssl_arg(context):
+    """`--with-openssl` for the built OpenSSL, or [] if it has not been built."""
+    prefix = context.openssl_prefix
+    libs = [prefix / "lib" / name for name in ("libssl.a", "libcrypto.a")]
+    if all(lib.is_file() for lib in libs):
+        return [f"--with-openssl={prefix}"]
+    return []
+
+
+def openssl_ldflags(context):
+    """Linker flags for the built OpenSSL, or [] if it has not been built."""
+    # configure.ac already links the signal, getpid and process-clocks
+    # emulations; libcrypto is the only consumer of the mmap emulation.
+    if with_openssl_arg(context):
+        return ["-lwasi-emulated-mman"]
+    return []
+
+
+@_shared.subdir("openssl_prefix", clean_ok=True)
+def make_openssl(context, working_dir):
+    """Download, verify and build OpenSSL for WASI (`make-openssl`)."""
+    with (context.here / "config.toml").open("rb") as file:
+        openssl = tomllib.load(file)["dependencies"]["openssl"]
+
+    version = openssl["version"]
+    url = openssl["url"].format(version=version)
+    source_dir = working_dir / f"openssl-{version}"
+    build_info = working_dir / "build.json"
+    configure_args = openssl_configure_args(working_dir)
+    expected_info = {"version": version, "configure_args": configure_args}
+
+    if build_info.is_file():
+        with build_info.open("rb") as file:
+            build_details = json.load(file)
+        if build_details == expected_info:
+            _shared.log("✅", f"OpenSSL {version} is already built")
+            return
+        _shared.log("♻️", "OpenSSL build options changed, rebuilding")
+        for stale in ("lib", "include"):
+            shutil.rmtree(working_dir / stale, ignore_errors=True)
+
+    if source_dir.is_dir():
+        shutil.rmtree(source_dir)
+    _shared.download_and_unpack(working_dir, url, openssl["shasum"])
+    shutil.copyfile(
+        context.here / OPENSSL_PTHREAD_EXIT_HEADER,
+        working_dir / OPENSSL_PTHREAD_EXIT_HEADER,
+    )
+
+    context.call(
+        ["perl", "Configure", *configure_args],
+        cwd=source_dir,
+        env=_shared.updated_env(
+            openssl_env(context.wasi_sdk_path, context.host_triple)
+        ),
+    )
+    context.call(
+        ["make", f"-j{cpu_count()}", "build_libs", "install_dev"],
+        cwd=source_dir,
+        env=_shared.updated_env(
+            openssl_env(context.wasi_sdk_path, context.host_triple)
+        ),
+    )
+
+    with build_info.open("w", encoding="utf-8") as file:
+        json.dump(expected_info, file)
+
+
 @_shared.subdir("wasi_build_path", clean_ok=True)
 def configure_wasi_python(context, working_dir):
     """Configure the WASI/host build."""
@@ -129,7 +266,14 @@ def configure_wasi_python(context, working_dir):
     ]
     if context.is_debug:
         configure.append("--with-pydebug")
+    configure.extend(with_openssl_arg(context))
     configure.extend(context.configure_args)
+    ldflags = openssl_ldflags(context)
+    if ldflags:
+        env_additions["LDFLAGS"] = " ".join([
+            os.environ.get("LDFLAGS", ""),
+            *ldflags,
+        ]).strip()
     context.call(
         configure,
         env=_shared.updated_env(env_additions | wasi_sdk_env(context)),

@@ -133,6 +133,19 @@ python3 Platforms/WASI build --quiet --logdir cross-build/logs
 ```
 
 
+### Optional modules and OpenSSL
+
+The WASI build includes the `_ssl` and `_hashlib` modules, which require
+OpenSSL. `build` and `release` build OpenSSL as part of their normal flow; to
+do it on its own, run `python3 Platforms/WASI make-openssl` before
+`configure-host`. `make-openssl` downloads OpenSSL (pinned in `config.toml`)
+and installs it into `cross-build/<host-triple>-openssl`; when it is present,
+`configure-host` passes `--with-openssl`.
+
+On WASI, `SSL_set_fd()` is unavailable (OpenSSL is built with `no-sock`), so
+`ssl.wrap_socket()` raises `NotImplementedError`; use `ssl.SSLObject` with
+`ssl.MemoryBIO` for TLS.
+
 ### Releasing
 
 The `package` command is used to gather all the files necessary to make a

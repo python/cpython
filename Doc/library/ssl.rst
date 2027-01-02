@@ -31,7 +31,11 @@ library.
    may lead to a false sense of security, as the default settings of the
    ssl module are not necessarily appropriate for your application.
 
-.. include:: ../includes/wasm-notavail.rst
+.. note::
+
+   This module is not available in the Emscripten build.  On :ref:`WASI
+   <wasm-availability>`, only :class:`SSLObject` with :class:`MemoryBIO` is
+   usable; see :class:`SSLSocket` for details.
 
 This section documents the objects and functions in the ``ssl`` module; for more
 general information about TLS, SSL, and certificates, the reader is referred to

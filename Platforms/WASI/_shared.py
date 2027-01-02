@@ -1,6 +1,7 @@
 __lazy_modules__ = [
     "contextlib",
     "functools",
+    "hashlib",
     "json",
     "os",
     "pathlib",
@@ -10,10 +11,12 @@ __lazy_modules__ = [
     "sysconfig",
     "tempfile",
     "tomllib",
+    "urllib.request",
 ]
 
 import contextlib
 import functools
+import hashlib
 import json
 import os
 import pathlib
@@ -23,6 +26,7 @@ import sys
 import sysconfig
 import tempfile
 import tomllib
+import urllib.request
 
 
 class Context:
@@ -99,6 +103,15 @@ class Context:
     @functools.cached_property
     def wasi_build_path(self):
         return self.cross_build_path / self.host_triple
+
+    @functools.cached_property
+    def openssl_prefix(self):
+        """Prefix of the OpenSSL built by `make-openssl`.
+
+        Sibling of (not inside) `wasi_build_path`: `--clean` of the host
+        build must not throw a built OpenSSL away.
+        """
+        return self.wasi_build_path.with_name(f"{self.host_triple}-openssl")
 
     @functools.cached_property
     def wasi_pybuilddir(self):
@@ -366,3 +379,23 @@ def subdir(context_attr, *, clean_ok=False):
         return wrapper
 
     return decorator
+
+
+def check_shasum(file, expected_shasum):
+    """Raise ``RuntimeError`` if the SHA-256 of ``file`` differs."""
+    with open(file, "rb") as f:
+        digest = hashlib.file_digest(f, "sha256")
+    if digest.hexdigest() != expected_shasum:
+        raise RuntimeError(f"Unexpected shasum for {file}")
+
+
+def download_and_unpack(working_dir, url, expected_shasum):
+    """Download a tarball from ``url``, verify it, and unpack it."""
+    with tempfile.NamedTemporaryFile(
+        suffix=".tar.gz", delete_on_close=False
+    ) as tmp_file:
+        with urllib.request.urlopen(url) as response:
+            shutil.copyfileobj(response, tmp_file)
+        tmp_file.close()
+        check_shasum(tmp_file.name, expected_shasum)
+        shutil.unpack_archive(tmp_file.name, working_dir)
