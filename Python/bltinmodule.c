@@ -14,9 +14,10 @@
 #include "pycore_long.h"          // _PyLong_CompactValue
 #include "pycore_modsupport.h"    // _PyArg_NoKwnames()
 #include "pycore_object.h"        // _Py_AddToAllObjects()
-#include "pycore_pyerrors.h"      // _PyErr_NoMemory()
+#include "pycore_pyerrors.h"      // _PyErr_Occurred()
 #include "pycore_pystate.h"       // _PyThreadState_GET()
 #include "pycore_pythonrun.h"     // _Py_SourceAsString()
+#include "pycore_scratch.h"       // _Py_SCRATCH_DECLARE()
 #include "pycore_tuple.h"         // _PyTuple_Recycle()
 
 #include "clinic/bltinmodule.c.h"
@@ -1508,21 +1509,13 @@ map_next(PyObject *self)
 {
     mapobject *lz = _mapobject_CAST(self);
     Py_ssize_t i;
-    PyObject *small_stack[_PY_FASTCALL_SMALL_STACK];
-    PyObject **stack;
+    _Py_SCRATCH_DECLARE(PyObject *, stack, _PY_FASTCALL_SMALL_STACK);
     PyObject *result = NULL;
     PyThreadState *tstate = _PyThreadState_GET();
 
     const Py_ssize_t niters = PyTuple_GET_SIZE(lz->iters);
-    if (niters <= (Py_ssize_t)Py_ARRAY_LENGTH(small_stack)) {
-        stack = small_stack;
-    }
-    else {
-        stack = PyMem_Malloc(niters * sizeof(stack[0]));
-        if (stack == NULL) {
-            _PyErr_NoMemory(tstate);
-            return NULL;
-        }
+    if (_Py_SCRATCH_ALLOC(stack, niters) == NULL) {
+        return NULL;
     }
 
     Py_ssize_t nargs = 0;
@@ -1588,9 +1581,7 @@ exit:
     for (i = 0; i < nargs; i++) {
         Py_DECREF(stack[i]);
     }
-    if (stack != small_stack) {
-        PyMem_Free(stack);
-    }
+    _Py_SCRATCH_FREE(stack);
     return result;
 }
 

@@ -7,6 +7,7 @@
 #include "pycore_object.h"        // _PyCFunctionWithKeywords_TrampolineCall()
 #include "pycore_pyerrors.h"      // _PyErr_Occurred()
 #include "pycore_pystate.h"       // _PyThreadState_GET()
+#include "pycore_scratch.h"       // _Py_SCRATCH_DECLARE()
 #include "pycore_tuple.h"         // _PyTuple_ITEMS()
 
 
@@ -488,19 +489,11 @@ _PyObject_Call_Prepend(PyThreadState *tstate, PyObject *callable,
 {
     assert(PyTuple_Check(args));
 
-    PyObject *small_stack[_PY_FASTCALL_SMALL_STACK];
-    PyObject **stack;
+    _Py_SCRATCH_DECLARE(PyObject *, stack, _PY_FASTCALL_SMALL_STACK);
 
     Py_ssize_t argcount = PyTuple_GET_SIZE(args);
-    if (argcount + 1 <= (Py_ssize_t)Py_ARRAY_LENGTH(small_stack)) {
-        stack = small_stack;
-    }
-    else {
-        stack = PyMem_Malloc((argcount + 1) * sizeof(PyObject *));
-        if (stack == NULL) {
-            PyErr_NoMemory();
-            return NULL;
-        }
+    if (_Py_SCRATCH_ALLOC(stack, argcount + 1) == NULL) {
+        return NULL;
     }
 
     /* use borrowed references */
@@ -512,9 +505,7 @@ _PyObject_Call_Prepend(PyThreadState *tstate, PyObject *callable,
     PyObject *result = _PyObject_VectorcallDictTstate(tstate, callable,
                                                       stack, argcount + 1,
                                                       kwargs);
-    if (stack != small_stack) {
-        PyMem_Free(stack);
-    }
+    _Py_SCRATCH_FREE(stack);
     return result;
 }
 
@@ -811,8 +802,7 @@ static PyObject *
 object_vacall(PyThreadState *tstate, PyObject *base,
               PyObject *callable, va_list vargs)
 {
-    PyObject *small_stack[_PY_FASTCALL_SMALL_STACK];
-    PyObject **stack;
+    _Py_SCRATCH_DECLARE(PyObject *, stack, _PY_FASTCALL_SMALL_STACK);
     Py_ssize_t nargs;
     PyObject *result;
     Py_ssize_t i;
@@ -835,15 +825,8 @@ object_vacall(PyThreadState *tstate, PyObject *base,
     va_end(countva);
 
     /* Copy arguments */
-    if (nargs <= (Py_ssize_t)Py_ARRAY_LENGTH(small_stack)) {
-        stack = small_stack;
-    }
-    else {
-        stack = PyMem_Malloc(nargs * sizeof(stack[0]));
-        if (stack == NULL) {
-            PyErr_NoMemory();
-            return NULL;
-        }
+    if (_Py_SCRATCH_ALLOC(stack, nargs) == NULL) {
+        return NULL;
     }
 
     i = 0;
@@ -863,9 +846,7 @@ object_vacall(PyThreadState *tstate, PyObject *base,
     /* Call the function */
     result = _PyObject_VectorcallTstate(tstate, callable, stack, nargs, NULL);
 
-    if (stack != small_stack) {
-        PyMem_Free(stack);
-    }
+    _Py_SCRATCH_FREE(stack);
     return result;
 }
 
@@ -896,17 +877,9 @@ _PyObject_VectorcallPrepend(PyThreadState *tstate, PyObject *callable,
             return _PyObject_VectorcallTstate(tstate, callable, &arg, 1, NULL);
         }
 
-        PyObject *newargs_stack[_PY_FASTCALL_SMALL_STACK];
-        PyObject **newargs;
-        if (totalargs <= (Py_ssize_t)Py_ARRAY_LENGTH(newargs_stack) - 1) {
-            newargs = newargs_stack;
-        }
-        else {
-            newargs = PyMem_Malloc((totalargs+1) * sizeof(PyObject *));
-            if (newargs == NULL) {
-                _PyErr_NoMemory(tstate);
-                return NULL;
-            }
+        _Py_SCRATCH_DECLARE(PyObject *, newargs, _PY_FASTCALL_SMALL_STACK);
+        if (_Py_SCRATCH_ALLOC(newargs, totalargs + 1) == NULL) {
+            return NULL;
         }
         /* use borrowed references */
         newargs[0] = arg;
@@ -917,9 +890,7 @@ _PyObject_VectorcallPrepend(PyThreadState *tstate, PyObject *callable,
         memcpy(newargs + 1, args, totalargs * sizeof(PyObject *));
         result = _PyObject_VectorcallTstate(tstate, callable,
                                             newargs, nargs+1, kwnames);
-        if (newargs != newargs_stack) {
-            PyMem_Free(newargs);
-        }
+        _Py_SCRATCH_FREE(newargs);
     }
     return result;
 }
