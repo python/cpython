@@ -243,6 +243,12 @@ or any other SQLite browser, including the SQLite CLI.
    the :meth:`!setdefault` method requires two arguments.
    It also supports a "closing" context manager via the :keyword:`with` keyword.
 
+   Open, use, and close each database object in the same thread.
+   The backend uses :func:`sqlite3.connect` with its default
+   *check_same_thread* setting, so even a read from another thread fails
+   when no other operation is in progress.
+   This also applies to a :mod:`shelve` shelf backed by :mod:`!dbm.sqlite3`.
+
    The following methods are also provided:
 
    .. method:: sqlite3.close()
