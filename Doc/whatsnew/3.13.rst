@@ -1032,6 +1032,13 @@ multiprocessing
   :func:`os.process_cpu_count` instead of :func:`os.cpu_count`.
   (Contributed by Victor Stinner in :gh:`109649`.)
 
+* Add the *track* parameter to
+  :class:`multiprocessing.shared_memory.SharedMemory`.
+  Setting it to ``False`` disables registering the shared memory block
+  with the resource tracker,
+  so that it is not deleted when the process exits.
+  (Contributed by pan324 in :gh:`82300`.)
+
 
 os
 --

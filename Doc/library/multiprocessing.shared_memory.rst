@@ -46,7 +46,9 @@ copying of data.
    memory block using that same name.
 
    As a resource for sharing data across processes, shared memory blocks
-   may outlive the original process that created them.  When one process
+   may outlive the original process that created them,
+   unless they are deleted by the resource tracker (see *track*).
+   When one process
    no longer needs access to a shared memory block that might still be
    needed by other processes, the :meth:`close` method should be called.
    When a shared memory block is no longer needed by any process, the
