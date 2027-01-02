@@ -2107,6 +2107,27 @@ class TestSpecializer(TestBase):
         self.assert_specialized(binary_subscr_str_int_non_compact, "BINARY_OP_SUBSCR_USTR_INT")
         self.assert_no_opcode(binary_subscr_str_int_non_compact, "BINARY_OP_SUBSCR_STR_INT")
 
+        @reset_code
+        def read(i):
+            return "a\x80\xff"[i]
+
+        def counter():
+            [op] = [i for i in dis.get_instructions(read, adaptive=True)
+                    if i.baseopname == "BINARY_OP"]
+            self.assertEqual(op.opname, "BINARY_OP_SUBSCR_USTR_INT")
+            return next(data for name, _, data in op.cache_info
+                        if name == "counter")
+
+        for _ in range(_testinternalcapi.SPECIALIZATION_THRESHOLD):
+            read(0)
+
+        # Latin-1 characters are interned too, so reading them must not miss.
+        # A miss would advance the adaptive counter.
+        before = counter()
+        self.assertEqual(read(1), "\x80")
+        self.assertEqual(read(2), "\xff")
+        self.assertEqual(counter(), before)
+
         def binary_subscr_getitems():
             class C:
                 def __init__(self, val):

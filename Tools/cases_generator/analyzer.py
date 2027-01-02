@@ -637,6 +637,7 @@ NON_ESCAPING_FUNCTIONS = (
     "_Py_ID",
     "_Py_IsImmortal",
     "_Py_IsOwnedByCurrentThread",
+    "_Py_LATIN1_CHR",
     "_Py_LeaveRecursiveCallPy",
     "_Py_LeaveRecursiveCallTstate",
     "_Py_NewRef",

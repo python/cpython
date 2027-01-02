@@ -1,0 +1,2 @@
+Speed up subscripting a non-ASCII string with an integer when the character
+read is Latin-1.
