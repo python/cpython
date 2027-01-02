@@ -984,6 +984,48 @@ class ErrorHandlingTests(LazyImportTestCase):
         """)
         assert_python_ok("-c", code)
 
+    def test_base_exception_in_spec_probe_not_swallowed(self):
+        # gh-164106: a BaseException (e.g. KeyboardInterrupt) escaping a module
+        # __spec__ probe while resolving a lazy submodule must propagate. The
+        # probe helper clears only regular exceptions, so resolution can stop
+        # with the BaseException still pending; a further attribute lookup in
+        # that state must not replace and clear it.
+        code = textwrap.dedent("""
+            import sys
+            import types
+
+            class BadSpec:
+                called = 0
+                @property
+                def _initializing(self):
+                    self.called += 1
+                    if self.called == 1:
+                        raise KeyboardInterrupt("must not be swallowed")
+                    return False
+
+            class ExcSpec:
+                _initializing = property(len)
+
+            pkg = types.ModuleType("fakepkg_test")
+            pkg.__path__ = []
+            pkg.__spec__ = BadSpec()
+
+            sub = types.ModuleType("fakepkg_test.sub")
+            sub.__spec__ = ExcSpec()
+
+            sys.modules["fakepkg_test"] = pkg
+            sys.modules["fakepkg_test.sub"] = sub
+
+            ns = {}
+            try:
+                exec("lazy import fakepkg_test.sub\\nres = fakepkg_test", ns)
+            except KeyboardInterrupt as exc:
+                assert str(exc) == "must not be swallowed", exc
+            else:
+                raise AssertionError("KeyboardInterrupt was silently swallowed")
+        """)
+        assert_python_ok("-c", code)
+
     def test_lazy_submodule_traceback_hides_importlib_frames(self):
         code = textwrap.dedent("""
             import traceback
