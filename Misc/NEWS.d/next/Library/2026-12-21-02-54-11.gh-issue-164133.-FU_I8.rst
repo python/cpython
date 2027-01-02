@@ -1,0 +1,4 @@
+Fix :meth:`mimetypes.MimeTypes.add_type` to remove a replaced extension from
+the previous type's list of extensions, so
+:meth:`mimetypes.MimeTypes.guess_extension` no longer returns an extension
+that maps to another type.
