@@ -579,7 +579,7 @@ def _flush_std_streams():
 
 def spawnv_passfds(path, args, passfds):
     import _posixsubprocess
-    passfds = tuple(sorted(map(int, passfds)))
+    passfds = tuple(sorted(set(map(int, passfds))))
     errpipe_read, errpipe_write = os.pipe()
     try:
         return _posixsubprocess.fork_exec(

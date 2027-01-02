@@ -1,0 +1,3 @@
+Fix :mod:`multiprocessing` failing to start a child process with the
+*spawn* start method when the same file descriptor was passed to the child
+more than once with :class:`!multiprocessing.reduction.DupFd`.
