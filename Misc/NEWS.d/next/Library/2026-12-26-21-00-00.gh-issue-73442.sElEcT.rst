@@ -1,0 +1,2 @@
+On Windows, :func:`select.select` no longer fails if all lists are empty.
+It now waits for the timeout as on other platforms.
