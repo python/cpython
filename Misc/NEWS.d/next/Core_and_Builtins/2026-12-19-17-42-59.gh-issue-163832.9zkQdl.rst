@@ -1,0 +1,3 @@
+Fix a race in the :term:`free-threaded build` where reading a :class:`dict`
+could return the value of a different key if another thread called
+:meth:`dict.popitem` and then an item was inserted.
