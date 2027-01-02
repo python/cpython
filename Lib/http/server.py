@@ -462,6 +462,10 @@ class BaseHTTPRequestHandler(socketserver.StreamRequestHandler):
             method()
             self.wfile.flush() #actually send the response if not already done.
         except TimeoutError as e:
+            if self.timeout is None:
+                # No timeout was set for the request socket, so the error
+                # most likely comes from the do_*() method.
+                raise
             #a read or a write timed out.  Discard this connection
             self.log_error("Request timed out: %r", e)
             self.close_connection = True

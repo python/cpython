@@ -1331,6 +1331,27 @@ class BaseHTTPRequestHandlerTestCase(unittest.TestCase):
         self.assertEqual(self.handler.date_time_string(timestamp=now), expected)
 
 
+class HandlerTimeoutErrorTestCase(unittest.TestCase):
+    def test_timeout_error_in_method(self):
+        # A TimeoutError raised by a do_*() method is only treated as
+        # a timeout of the request socket if the handler sets a timeout.
+        class Handler(NoLogRequestHandler, BaseHTTPRequestHandler):
+            def do_GET(self):
+                raise TimeoutError
+
+        for timeout in None, support.SHORT_TIMEOUT:
+            with (self.subTest(timeout=timeout),
+                  mock.patch.object(Handler, 'timeout', timeout),
+                  LocalHTTPServer(('localhost', 0), Handler) as httpd,
+                  mock.patch.object(httpd, 'handle_error') as handle_error):
+                httpd.timeout = support.SHORT_TIMEOUT
+                with socket.create_connection(httpd.server_address[:2]) as conn:
+                    conn.sendall(b'GET / HTTP/1.1\r\n\r\n')
+                    httpd.handle_request()
+                    self.assertEqual(conn.recv(1024), b'')
+                self.assertEqual(handle_error.call_count, timeout is None)
+
+
 class SimpleHTTPRequestHandlerTestCase(unittest.TestCase):
     """ Test url parsing """
     def setUp(self):
