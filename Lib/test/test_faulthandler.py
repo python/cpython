@@ -794,8 +794,9 @@ class FaultHandlerTests(unittest.TestCase):
         self.assertIn("\n...\n", output)
         self.assertNotEqual(exitcode, 0)
 
-    @unittest.skipIf(not hasattr(faulthandler, "register"),
-                     "need faulthandler.register")
+    @unittest.skipIf(not hasattr(faulthandler, "register")
+                     or not hasattr(signal, "SIGUSR1"),
+                     "need faulthandler.register and SIGUSR1")
     def check_register(self, filename=False, all_threads=False,
                        unregister=False, chain=False, fd=None):
         """
@@ -900,8 +901,9 @@ class FaultHandlerTests(unittest.TestCase):
     def test_register_chain(self):
         self.check_register(chain=True)
 
-    @unittest.skipIf(not hasattr(faulthandler, "register"),
-                     "need faulthandler.register")
+    @unittest.skipIf(not hasattr(faulthandler, "register")
+                     or not hasattr(signal, "SIGUSR1"),
+                     "need faulthandler.register and SIGUSR1")
     def test_register_max_threads(self):
         # register(max_threads=N) caps the thread dump produced when
         # the registered signal fires.
@@ -960,9 +962,80 @@ class FaultHandlerTests(unittest.TestCase):
             faulthandler.dump_traceback()
         with self.check_stderr_none():
             faulthandler.dump_traceback_later(1e-3)
-        if hasattr(faulthandler, "register"):
+        if hasattr(faulthandler, "register") and hasattr(signal, "SIGUSR1"):
             with self.check_stderr_none():
                 faulthandler.register(signal.SIGUSR1)
+
+    @unittest.skipUnless(MS_WINDOWS, 'specific to Windows')
+    def test_register_windows_signum(self):
+        for signum in signal.SIGTERM, signal.SIGSEGV, 0, 1000:
+            with self.assertRaises(ValueError):
+                faulthandler.register(signum)
+            with self.assertRaises(ValueError):
+                faulthandler.unregister(signum)
+        self.assertIs(faulthandler.unregister(signal.SIGBREAK), False)
+
+    def check_register_windows(self, *, chain=False, all_threads=True):
+        # The console control handler is executed in a new thread.
+        # Ctrl+Break is enabled in a new process group, unlike Ctrl+C.
+        code = dedent(f"""
+            import faulthandler
+            import signal
+            import sys
+
+            def wait_for_parent():
+                sys.stdin.read()
+
+            faulthandler.register(signal.SIGBREAK, chain={chain},
+                                  all_threads={all_threads})
+            print('ready', flush=True)
+            wait_for_parent()
+        """)
+        with subprocess.Popen([sys.executable, '-c', code],
+                              stdin=subprocess.PIPE,
+                              stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE,
+                              creationflags=subprocess.CREATE_NEW_PROCESS_GROUP
+                              ) as proc:
+            self.assertEqual(proc.stdout.readline().strip(), b'ready')
+            os.kill(proc.pid, signal.CTRL_BREAK_EVENT)
+            if not chain:
+                # The handler does not terminate the process.  Read the
+                # first line of the traceback before closing stdin.
+                header = proc.stderr.readline()
+            else:
+                header = b''
+            try:
+                _, stderr = proc.communicate(timeout=support.SHORT_TIMEOUT)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                raise
+        stderr = (header + stderr).decode('ascii', 'backslashreplace')
+        if all_threads:
+            self.assertIn('Thread 0x', stderr)
+        else:
+            self.assertIn('Stack (most recent call first):', stderr)
+        self.assertRegex(stderr, r'line 7 in wait_for_parent\n')
+        if chain:
+            # The default handler terminates the process.
+            self.assertEqual(proc.returncode, 0xC000013A)
+        else:
+            self.assertEqual(proc.returncode, 0)
+
+    @unittest.skipUnless(MS_WINDOWS, 'specific to Windows')
+    @support.requires_subprocess()
+    def test_register_windows(self):
+        self.check_register_windows()
+
+    @unittest.skipUnless(MS_WINDOWS, 'specific to Windows')
+    @support.requires_subprocess()
+    def test_register_windows_main_thread(self):
+        self.check_register_windows(all_threads=False)
+
+    @unittest.skipUnless(MS_WINDOWS, 'specific to Windows')
+    @support.requires_subprocess()
+    def test_register_windows_chain(self):
+        self.check_register_windows(chain=True)
 
     @unittest.skipUnless(MS_WINDOWS, 'specific to Windows')
     def test_raise_exception(self):

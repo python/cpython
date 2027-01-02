@@ -62,7 +62,11 @@ typedef struct {
 #ifdef FAULTHANDLER_USER
 #define user_signals _PyRuntime.faulthandler.user_signals
 typedef struct faulthandler_user_signal user_signal_t;
+#ifdef MS_WINDOWS
+static BOOL WINAPI faulthandler_console_handler(DWORD ctrl_type);
+#else
 static void faulthandler_user(int signum);
+#endif
 #endif /* FAULTHANDLER_USER */
 
 
@@ -910,6 +914,76 @@ faulthandler_cancel_dump_traceback_later_py_impl(PyObject *module)
 
 
 #ifdef FAULTHANDLER_USER
+#ifdef MS_WINDOWS
+/* On Windows, Ctrl+C and Ctrl+Break are not signals, but console control
+   events.  The console control handler is called in a new thread created
+   by the system, so it is not restricted to async-signal-safe functions. */
+
+static int
+user_signals_enabled(void)
+{
+    return (user_signals != NULL
+            && (user_signals[SIGINT].enabled
+                || user_signals[SIGBREAK].enabled));
+}
+
+static int
+faulthandler_register(int signum, int chain, _Py_sighandler_t *previous_p)
+{
+    /* The handler is installed once for both signals.  It is called before
+       the handlers installed earlier, including the C runtime handler which
+       implements signal.signal() for SIGINT and SIGBREAK. */
+    if (!user_signals_enabled()) {
+        if (!SetConsoleCtrlHandler(faulthandler_console_handler, TRUE)) {
+            errno = EINVAL;
+            return -1;
+        }
+    }
+    if (previous_p != NULL) {
+        *previous_p = NULL;
+    }
+    return 0;
+}
+
+static BOOL WINAPI
+faulthandler_console_handler(DWORD ctrl_type)
+{
+    int signum;
+    switch (ctrl_type) {
+    case CTRL_C_EVENT:
+        signum = SIGINT;
+        break;
+    case CTRL_BREAK_EVENT:
+        signum = SIGBREAK;
+        break;
+    default:
+        return FALSE;
+    }
+
+    user_signal_t *user = &user_signals[signum];
+    if (!user->enabled) {
+        return FALSE;
+    }
+
+    /* The handler is executed in a new thread which has no Python thread
+       state: dump the main thread if all_threads is false. */
+    PyInterpreterState *interp = user->interp;
+    if (user->all_threads) {
+        (void)PyUnstable_DumpTracebackThreads(user->fd, interp, NULL,
+                                              user->max_threads);
+    }
+    else {
+        PyThreadState *tstate = _Py_atomic_load_ptr_relaxed(
+            &interp->threads.main);
+        if (tstate != NULL) {
+            PyUnstable_DumpTraceback(user->fd, tstate);
+        }
+    }
+
+    /* Return FALSE to call the next handler (the previous one). */
+    return user->chain ? FALSE : TRUE;
+}
+#else
 static int
 faulthandler_register(int signum, int chain, _Py_sighandler_t *previous_p)
 {
@@ -983,10 +1057,20 @@ faulthandler_user(int signum)
     }
 #endif
 }
+#endif  /* MS_WINDOWS */
 
 static int
 check_signum(int signum)
 {
+#ifdef MS_WINDOWS
+    if (signum != SIGINT && signum != SIGBREAK) {
+        PyErr_SetString(PyExc_ValueError,
+                        "only SIGINT and SIGBREAK can be registered "
+                        "on Windows");
+        return 0;
+    }
+    return 1;
+#endif
     for (size_t i=0; i < faulthandler_nsignals; i++) {
         if (faulthandler_handlers[i].signum == signum) {
             PyErr_Format(PyExc_RuntimeError,
@@ -1088,7 +1172,11 @@ faulthandler_unregister(user_signal_t *user, int signum)
     if (!user->enabled)
         return 0;
     user->enabled = 0;
-#ifdef HAVE_SIGACTION
+#ifdef MS_WINDOWS
+    if (!user_signals_enabled()) {
+        (void)SetConsoleCtrlHandler(faulthandler_console_handler, FALSE);
+    }
+#elif defined(HAVE_SIGACTION)
     (void)sigaction(signum, &user->previous, NULL);
 #else
     (void)signal(signum, user->previous);
@@ -1517,7 +1605,7 @@ void _PyFaulthandler_Fini(void)
 #ifdef FAULTHANDLER_USER
     /* user */
     if (user_signals != NULL) {
-        for (size_t signum=0; signum < Py_NSIG; signum++) {
+        for (int signum=0; signum < Py_NSIG; signum++) {
             faulthandler_unregister(&user_signals[signum], signum);
         }
         PyMem_Free(user_signals);
