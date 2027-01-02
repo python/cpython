@@ -1,0 +1,1 @@
+Speed up :func:`re.compile` of patterns with character ranges.
