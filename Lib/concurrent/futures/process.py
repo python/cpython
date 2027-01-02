@@ -983,6 +983,13 @@ class ProcessPoolExecutor(_base.Executor):
                 self._executor_manager_thread_wakeup.wakeup()
 
         if self._executor_manager_thread is not None and wait:
+            # shutdown(wait=True) may be called from a Future done callback,
+            # which runs on the executor manager thread itself (gh-131598).
+            # Do not join the current thread, and do not tear down queues here
+            # so the manager can finish any remaining work and clean up after
+            # the callback returns.
+            if threading.current_thread() is self._executor_manager_thread:
+                return
             self._executor_manager_thread.join()
         # To reduce the risk of opening too many files, remove references to
         # objects that use file descriptors.
