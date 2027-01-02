@@ -1902,38 +1902,41 @@ v_isub(digit *x, Py_ssize_t m, digit *y, Py_ssize_t n)
 /* Shift digit vector a[0:m] d bits left, with 0 <= d < PyLong_SHIFT.  Put
  * result in z[0:m], and return the d bits shifted out of the top.
  */
-static digit
+static inline Py_ALWAYS_INLINE digit
 v_lshift(digit *z, digit *a, Py_ssize_t m, int d)
 {
     Py_ssize_t i;
-    twodigits carry = 0;
+    int e = PyLong_SHIFT - d;
 
     assert(0 <= d && d < PyLong_SHIFT);
-    for (i=0; i < m; i++) {
-        twodigits acc = (twodigits)a[i] << d | carry;
-        z[i] = (digit)acc & PyLong_MASK;
-        carry = acc >> PyLong_SHIFT;
+    assert(m > 0);
+    /* Build each digit from two digits of a, rather than passing a carry
+       from one iteration to the next, so that the loop can be vectorized. */
+    z[0] = (a[0] << d) & PyLong_MASK;
+    for (i=1; i < m; i++) {
+        z[i] = ((a[i] << d) | (a[i-1] >> e)) & PyLong_MASK;
     }
-    return (digit)carry;
+    return a[m-1] >> e;
 }
 
 /* Shift digit vector a[0:m] d bits right, with 0 <= d < PyLong_SHIFT.  Put
  * result in z[0:m], and return the d bits shifted out of the bottom.
  */
-static digit
+static inline Py_ALWAYS_INLINE digit
 v_rshift(digit *z, digit *a, Py_ssize_t m, int d)
 {
     Py_ssize_t i;
-    twodigits carry = 0;
-    twodigits mask = ((twodigits)1 << d) - 1U;
+    int e = PyLong_SHIFT - d;
+    digit mask = ((digit)1 << d) - 1U;
 
     assert(0 <= d && d < PyLong_SHIFT);
-    for (i=m; i-- > 0;) {
-        twodigits acc = carry << PyLong_SHIFT | a[i];
-        carry = acc & mask;
-        z[i] = (digit)(acc >> d);
+    assert(m > 0);
+    /* As in v_lshift(), no carry is passed between iterations. */
+    for (i=0; i < m-1; i++) {
+        z[i] = (a[i] >> d) | ((a[i+1] << e) & PyLong_MASK);
     }
-    return (digit)carry;
+    z[m-1] = a[m-1] >> d;
+    return a[0] & mask;
 }
 
 /* Divide long pin, w/ size digits, by non-zero digit n, storing quotient
@@ -5643,29 +5646,34 @@ long_rshift1(PyLongObject *a, Py_ssize_t wordshift, digit remshift)
     if (z == NULL) {
         return NULL;
     }
+    if (!a_negative) {
+        /* A plain shift; only negative values need the rounding below. */
+        v_rshift(z->long_value.ob_digit, a->long_value.ob_digit + wordshift,
+                 newsize, remshift);
+        return (PyObject *)maybe_small_long(long_normalize(z));
+    }
+    assert(a_negative);
     hishift = PyLong_SHIFT - remshift;
 
     accum = a->long_value.ob_digit[wordshift];
-    if (a_negative) {
-        /*
-            For a positive integer a and nonnegative shift, we have:
+    /*
+        For a positive integer a and nonnegative shift, we have:
 
-                (-a) >> shift == -((a + 2**shift - 1) >> shift).
+            (-a) >> shift == -((a + 2**shift - 1) >> shift).
 
-            In the addition `a + (2**shift - 1)`, the low `wordshift` digits of
-            `2**shift - 1` all have value `PyLong_MASK`, so we get a carry out
-            from the bottom `wordshift` digits when at least one of the least
-            significant `wordshift` digits of `a` is nonzero. Digit `wordshift`
-            of `2**shift - 1` has value `PyLong_MASK >> hishift`.
-        */
-        _PyLong_SetSignAndDigitCount(z, -1, newsize);
+        In the addition `a + (2**shift - 1)`, the low `wordshift` digits of
+        `2**shift - 1` all have value `PyLong_MASK`, so we get a carry out
+        from the bottom `wordshift` digits when at least one of the least
+        significant `wordshift` digits of `a` is nonzero. Digit `wordshift`
+        of `2**shift - 1` has value `PyLong_MASK >> hishift`.
+    */
+    _PyLong_SetSignAndDigitCount(z, -1, newsize);
 
-        digit sticky = 0;
-        for (Py_ssize_t j = 0; j < wordshift; j++) {
-            sticky |= a->long_value.ob_digit[j];
-        }
-        accum += (PyLong_MASK >> hishift) + (digit)(sticky != 0);
+    digit sticky = 0;
+    for (Py_ssize_t j = 0; j < wordshift; j++) {
+        sticky |= a->long_value.ob_digit[j];
     }
+    accum += (PyLong_MASK >> hishift) + (digit)(sticky != 0);
 
     accum >>= remshift;
     for (Py_ssize_t i = 0, j = wordshift + 1; j < size_a; i++, j++) {
@@ -5731,8 +5739,12 @@ _PyLong_Rshift(PyObject *a, int64_t shiftby)
         }
     }
 #endif
-    wordshift = (Py_ssize_t)(shiftby / PyLong_SHIFT);
-    remshift = (digit)(shiftby % PyLong_SHIFT);
+    wordshift = 0;
+    remshift = (digit)shiftby;
+    if (shiftby >= PyLong_SHIFT) {
+        wordshift = (Py_ssize_t)(shiftby / PyLong_SHIFT);
+        remshift = (digit)(shiftby % PyLong_SHIFT);
+    }
     return long_rshift1((PyLongObject *)a, wordshift, remshift);
 }
 
@@ -5740,8 +5752,8 @@ static PyObject *
 long_lshift1(PyLongObject *a, Py_ssize_t wordshift, digit remshift)
 {
     PyLongObject *z = NULL;
-    Py_ssize_t oldsize, newsize, i, j;
-    twodigits accum;
+    Py_ssize_t oldsize, newsize, i;
+    digit carry;
 
     if (wordshift == 0 && _PyLong_IsCompact(a)) {
         stwodigits m = medium_value(a);
@@ -5763,16 +5775,12 @@ long_lshift1(PyLongObject *a, Py_ssize_t wordshift, digit remshift)
     }
     for (i = 0; i < wordshift; i++)
         z->long_value.ob_digit[i] = 0;
-    accum = 0;
-    for (j = 0; j < oldsize; i++, j++) {
-        accum |= (twodigits)a->long_value.ob_digit[j] << remshift;
-        z->long_value.ob_digit[i] = (digit)(accum & PyLong_MASK);
-        accum >>= PyLong_SHIFT;
-    }
+    carry = v_lshift(z->long_value.ob_digit + wordshift,
+                     a->long_value.ob_digit, oldsize, remshift);
     if (remshift)
-        z->long_value.ob_digit[newsize-1] = (digit)accum;
+        z->long_value.ob_digit[newsize-1] = carry;
     else
-        assert(!accum);
+        assert(!carry);
     z = long_normalize(z);
     return (PyObject *) maybe_small_long(z);
 }
@@ -5822,8 +5830,12 @@ long_lshift_int64(PyLongObject *a, int64_t shiftby)
         return NULL;
     }
 #endif
-    Py_ssize_t wordshift = (Py_ssize_t)(shiftby / PyLong_SHIFT);
-    digit remshift = (digit)(shiftby % PyLong_SHIFT);
+    Py_ssize_t wordshift = 0;
+    digit remshift = (digit)shiftby;
+    if (shiftby >= PyLong_SHIFT) {
+        wordshift = (Py_ssize_t)(shiftby / PyLong_SHIFT);
+        remshift = (digit)(shiftby % PyLong_SHIFT);
+    }
     return long_lshift1(a, wordshift, remshift);
 }
 
