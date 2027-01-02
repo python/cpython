@@ -105,9 +105,10 @@ Close Window
    Shell, ask to quit execution).
 
    You can call ``exit()`` or ``quit()`` to close the Shell.
-   If the :ref:`new interactive interpreter <tut-interac>` is enabled,
-   IDLE also supports using ``exit`` or ``quit`` without the need to call them
-   as functions. If this is the only window, closing it will also exit IDLE.
+   Unless the :envvar:`PYTHON_BASIC_REPL` environment variable is
+   set to a non-empty string, you can also type ``exit`` or ``quit``
+   without parentheses.  If this is the only window, closing it will
+   also exit IDLE.
 
 Exit IDLE
    Close all windows and quit IDLE (ask to save unsaved edit windows).
