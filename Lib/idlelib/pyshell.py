@@ -614,7 +614,7 @@ class ModifiedInterpreter(InteractiveInterpreter):
             response = None
             self.restart_subprocess()
         if response:
-            self.tkconsole.resetoutput()
+            # Leave text typed during execution after iomark (gh-165394).
             self.active_seq = None
             how, what = response
             console = self.tkconsole.console
@@ -705,6 +705,11 @@ class ModifiedInterpreter(InteractiveInterpreter):
         "Extend base class method: Stuff the source in the line cache first"
         # Remove the highlighting of a previous syntax error (gh-93966).
         self.tkconsole.text.tag_remove("ERROR", "1.0", "end")
+        if not source:
+            # Waiting for the subprocess to run an empty statement would
+            # turn subsequent Enter presses into newlines without prompts.
+            self.tkconsole.showprompt()
+            return False
         filename = self.stuffsource(source)
         # at the moment, InteractiveInterpreter expects str
         assert isinstance(source, str)
@@ -1136,7 +1141,7 @@ class PyShell(OutputWindow):
         "Helper for ModifiedInterpreter"
         self.executing = False
         self.canceled = False
-        self.showprompt()
+        self.showprompt(preserve_input=True)
 
     def close(self):
         "Extend EditorWindow.close()"
@@ -1353,7 +1358,8 @@ class PyShell(OutputWindow):
             return "break"
         # We're in the last line; append a newline and submit it
         self.text.mark_set("insert", "end-1c")
-        if self.reading:
+        # Autoindent would move an all-whitespace input to another line.
+        if self.reading or not self.text.get("iomark", "insert").strip(" \t"):
             self.text.insert("insert", "\n")
             self.text.see("insert")
         else:
@@ -1428,19 +1434,37 @@ class PyShell(OutputWindow):
         "Callback for Run/Restart Shell Cntl-F6"
         self.interp.restart_subprocess(with_cwd=True)
 
-    def showprompt(self):
-        self.resetoutput()
+    def showprompt(self, *, preserve_input=False):
+        text = self.text
+        if preserve_input:
+            # Finish the output line before any text typed during execution.
+            if text.get("iomark-1c") != "\n":
+                text.insert("iomark", "\n", "console")
+                text.mark_set("iomark", "iomark+1c")
+                self.io.reset_undo()
+            # Repeated Returns alone are empty inputs, not a continuation.
+            pending = text.get("iomark", "end-1c")
+            if pending and not pending.strip("\n"):
+                text.tag_add("console", "iomark-1c", "end-1c")
+                text.tag_remove("stdin", "iomark", "end-1c")
+                self.resetoutput()
+        else:
+            self.resetoutput()
 
         prompt = self.prompt
         if self.sys_ps1 and prompt.endswith(self.sys_ps1):
             prompt = prompt[:-len(self.sys_ps1)]
-        self.text.tag_add("console", "iomark-1c")
-        self.console.write(prompt)
+        text.tag_add("console", "iomark-1c")
+        # An empty write would reenter the event loop and process queued
+        # keystrokes before the prompt is ready.
+        if prompt:
+            self.console.write(prompt)
 
+        if not preserve_input or text.compare("insert", "<", "iomark"):
+            text.mark_set("insert", "end-1c")
+        text.see("insert")
         self.shell_sidebar.update_sidebar()
-        self.text.mark_set("insert", "end-1c")
         self.set_line_and_column()
-        self.io.reset_undo()
 
     def show_warning(self, msg):
         width = self.interp.tkconsole.width
@@ -1457,6 +1481,8 @@ class PyShell(OutputWindow):
         if self.text.get("end-2c") != "\n":
             self.text.insert("end-1c", "\n")
         self.text.mark_set("iomark", "end-1c")
+        # Undo must not move iomark back into the submitted input.
+        self.io.reset_undo()
         self.set_line_and_column()
         self.ctip.remove_calltip_window()
 

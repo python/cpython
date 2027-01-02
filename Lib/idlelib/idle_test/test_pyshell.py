@@ -112,6 +112,131 @@ class PyShellTest(unittest.TestCase):
         text.mark_set('iomark', '1.0')  # As after begin().
         text.mark_gravity('iomark', 'left')
         self.shell.undo.reset_undo()
+        self.shell.history.history.clear()
+
+    def test_empty_prompts(self):
+        # gh-165394: Empty input should not wait for the subprocess.
+        shell = self.shell
+        text = shell.text
+        shell.write('header\n', 'stdout')
+        shell.showprompt()
+        with mock.patch.object(shell.interp, 'runcode') as runcode:
+            for _ in range(3):
+                shell.enter_callback(None)
+            runcode.assert_not_called()
+        self.assertEqual(text.index('iomark'), '5.0')
+        self.assertEqual(shell.shell_sidebar.line_prompts,
+                         {2: '>>>', 3: '>>>', 4: '>>>', 5: '>>>'})
+
+    def test_whitespace_prompt(self):
+        shell = self.shell
+        text = shell.text
+        shell.write('header\n', 'stdout')
+        shell.showprompt()
+        text.insert('insert', ' \t ', 'stdin')
+        shell.enter_callback(None)
+        self.assertEqual(text.index('iomark'), '3.0')
+        self.assertEqual(shell.shell_sidebar.line_prompts,
+                         {2: '>>>', 3: '>>>'})
+
+    def test_blank_line_ends_statement(self):
+        # A blank line after a compound statement still submits the code.
+        shell = self.shell
+        shell.text.insert('insert', 'if True:\n    pass', 'stdin')
+        with (
+            mock.patch.dict('linecache.cache'),
+            mock.patch.object(shell.interp, 'runcode') as runcode,
+        ):
+            shell.enter_callback(None)
+            runcode.assert_not_called()
+            self.assertEqual(shell.shell_sidebar.line_prompts[3], '...')
+            shell.enter_callback(None)
+            runcode.assert_called_once()
+
+    def test_typeahead(self):
+        # gh-165394: Type 2 before the subprocess finishes evaluating 1.
+        shell = self.shell
+        text = shell.text
+        shell.write('header\n', 'stdout')
+        shell.showprompt()
+        with (
+            mock.patch.dict('linecache.cache'),
+            mock.patch.object(pyshell, 'use_subprocess', True),
+            mock.patch.object(shell.interp, 'rpcclt') as rpc,
+            mock.patch.object(shell.interp, '_afterid', None),
+        ):
+            text.insert('insert', '1', 'stdin')
+            shell.enter_callback(None)
+            text.insert('insert', '2', 'stdin')
+            shell.write('1\n', 'stdout')
+            rpc.pollresponse.return_value = ('OK', None)
+            shell.interp.poll_subprocess()
+            text.after_cancel(shell.interp._afterid)
+        self.assertEqual(text.get('2.0', 'end-1c'), '1\n1\n2')
+        self.assertEqual(text.get('iomark', 'insert'), '2')
+        self.assertEqual(shell.shell_sidebar.line_prompts,
+                         {2: '>>>', 4: '>>>'})
+        text.delete('insert-1c')
+        self.assertEqual(text.get('2.0', 'end-1c'), '1\n1\n')
+
+    def test_typeahead_history(self):
+        # A command with no output must not put unsubmitted text in history.
+        shell = self.shell
+        text = shell.text
+        text.insert('insert', 'pass\n', 'stdin')
+        shell.beginexecuting()
+        text.insert('insert', '12345', 'stdin')
+        shell.endexecuting()
+        self.assertEqual(text.get('iomark', 'insert'), '12345')
+        text.delete('iomark', 'end-1c')
+        shell.history.history_prev(None)
+        self.assertEqual(text.get('iomark', 'end-1c'), 'pass')
+
+    def test_empty_lines_during_execution(self):
+        shell = self.shell
+        text = shell.text
+        text.insert('insert', 'pass\n')
+        shell.beginexecuting()
+        # Tk inserts newlines for Return while the shell is busy.
+        text.insert('insert', '\n\n', 'stdin')
+        shell.endexecuting()
+        self.assertEqual(text.index('iomark'), '4.0')
+        self.assertEqual(shell.shell_sidebar.line_prompts,
+                         {2: '>>>', 3: '>>>', 4: '>>>'})
+
+    def test_typeahead_undo(self):
+        # Undo may edit the draft but not the command already running.
+        shell = self.shell
+        text = shell.text
+        text.insert('insert', 'pass\n', 'stdin')
+        shell.beginexecuting()
+        text.insert('insert', 'abc', 'stdin')
+        shell.undo.undo_event(None)
+        shell.undo.undo_event(None)
+        shell.endexecuting()
+        self.assertEqual(text.get('1.0', 'iomark'), 'pass\n')
+        self.assertEqual(text.get('iomark', 'end-1c'), '')
+        shell.undo.redo_event(None)
+        self.assertEqual(text.get('iomark', 'end-1c'), 'abc')
+
+    def test_typeahead_after_output(self):
+        # Unterminated output needs a newline before the pending input.
+        shell = self.shell
+        text = shell.text
+        shell.beginexecuting()
+        shell.write('out', 'stdout')
+        text.insert('insert', 'abc', 'stdin')
+        text.mark_set('insert', 'iomark+1c')
+        # A queued keystroke must wait until the prompt is in place.
+        queued = mock.Mock()
+        self.addCleanup(text.after_cancel, text.after(0, queued))
+        shell.endexecuting()
+        queued.assert_not_called()
+        self.assertNotIn('abc', shell.history.history)
+        self.assertEqual(text.get('1.0', 'iomark'), 'out\n')
+        self.assertEqual(text.get('iomark', 'end-1c'), 'abc')
+        text.insert('insert', 'X', 'stdin')
+        self.assertEqual(text.get('iomark', 'end-1c'), 'aXbc')
 
     def test_output_at_prompt(self):
         # gh-75512: output from a thread while a prompt is shown goes

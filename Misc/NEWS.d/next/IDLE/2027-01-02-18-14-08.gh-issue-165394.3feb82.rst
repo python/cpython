@@ -1,0 +1,3 @@
+In the IDLE Shell, keep text typed while a command is running editable at
+the next prompt and out of the command history until submitted. Show a
+primary prompt for each empty input when pressing Enter repeatedly.
