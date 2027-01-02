@@ -596,7 +596,9 @@ partial_call(PyObject *self, PyObject *args, PyObject *kwargs)
         }
     }
 
-    PyObject *res = PyObject_Call(pto->fn, tot_args, tot_kw);
+    /* tot_kw is a new dict or the kwargs passed to this tp_call. */
+    PyThreadState *tstate = _PyThreadState_GET();
+    PyObject *res = _PyObject_CallOwnedKwargs(tstate, pto->fn, tot_args, tot_kw);
     Py_DECREF(tot_args);
     Py_XDECREF(tot_kw);
     return res;
