@@ -459,13 +459,17 @@ class BasicInterpolation(Interpolation):
         return ''.join(L)
 
     def before_set(self, parser, section, option, value):
-        tmp_value = value.replace('%%', '')  # escaped percent signs
-        tmp_value = self._KEYCRE.sub('', tmp_value)  # valid syntax
-        if '%' in tmp_value:
-            raise ValueError(
-                f"invalid interpolation syntax in {value!r} "
-                f"at position {tmp_value.find('%'):d}"
-            )
+        i = 0
+        while (i := value.find('%', i)) != -1:
+            if value[i + 1 : i + 2] == '%':
+                i += 2
+            elif (m := self._KEYCRE.match(value, i)) is not None:
+                i = m.end()
+            else:
+                raise ValueError(
+                    f"invalid interpolation syntax in {value!r} "
+                    f"at position {i:d}"
+                )
         return value
 
     def _interpolate_some(self, parser, option, accum, rest, section, map, depth):
@@ -527,13 +531,17 @@ class ExtendedInterpolation(Interpolation):
         return ''.join(L)
 
     def before_set(self, parser, section, option, value):
-        tmp_value = value.replace('$$', '')  # escaped dollar signs
-        tmp_value = self._KEYCRE.sub('', tmp_value)  # valid syntax
-        if '$' in tmp_value:
-            raise ValueError(
-                f"invalid interpolation syntax in {value!r} "
-                f"at position {tmp_value.find('$'):d}"
-            )
+        i = 0
+        while (i := value.find('$', i)) != -1:
+            if value[i + 1 : i + 2] == '$':
+                i += 2
+            elif (m := self._KEYCRE.match(value, i)) is not None:
+                i = m.end()
+            else:
+                raise ValueError(
+                    f"invalid interpolation syntax in {value!r} "
+                    f"at position {i:d}"
+                )
         return value
 
     def _interpolate_some(

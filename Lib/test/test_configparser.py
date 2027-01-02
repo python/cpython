@@ -1120,6 +1120,15 @@ class ConfigParserTestCase(BasicTestCase, unittest.TestCase):
         cf.set("sect", "option2", "foo%%bar")
         self.assertEqual(cf.get("sect", "option2"), "foo%bar")
 
+        # gh-165373: report original position and accept keys containing %%
+        with self.assertRaisesRegex(ValueError, "at position 5$"):
+            cf.set("sect", "option1", "%(a)s%foo")
+        with self.assertRaisesRegex(ValueError, "at position 2$"):
+            cf.set("sect", "option1", "%%%foo")
+        cf.set("sect", "%%", "ok")
+        cf.set("sect", "ref", "%(%%)s")
+        self.assertEqual(cf.get("sect", "ref"), "ok")
+
     def test_set_nonstring_types(self):
         cf = self.fromstring(f"[sect]\noption1{self.delimiters[0]}foo\n")
         # Check that we get a TypeError when setting non-string values
@@ -1493,6 +1502,13 @@ class ConfigParserTestCaseExtendedInterpolation(BasicTestCase, unittest.TestCase
             cf['interpolation fail']['case5']
         with self.assertRaises(ValueError):
             cf['interpolation fail']['case6'] = "BLACK $ABBATH"
+        with self.assertRaisesRegex(ValueError, "at position 4$"):
+            cf['interpolation fail']['case6'] = "${a}$foo"
+        with self.assertRaisesRegex(ValueError, "at position 2$"):
+            cf['interpolation fail']['case6'] = "$$$foo"
+        cf.set('interpolation fail', '$$', 'ok')
+        cf.set('interpolation fail', 'ref', '${$$}')
+        self.assertEqual(cf.get('interpolation fail', 'ref'), 'ok')
 
 
 class ConfigParserTestCaseNoValue(ConfigParserTestCase):
