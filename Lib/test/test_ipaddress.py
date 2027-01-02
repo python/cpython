@@ -2811,6 +2811,16 @@ class IpaddrUnitTest(unittest.TestCase):
                          ipaddress.IPv6Network('fe80::%eth0/64').exploded)
         self.assertEqual('fe80:0000:0000:0000:0000:0000:0000:0000%1/64',
                          ipaddress.IPv6Network('fe80::%1/64').exploded)
+        # IPv4-mapped addresses keep the scope ID and the prefix length
+        mapped = '0000:0000:0000:0000:0000:ffff:1.2.3.4'
+        self.assertEqual(mapped,
+                         ipaddress.IPv6Address('::ffff:1.2.3.4').exploded)
+        self.assertEqual(mapped + '%eth0',
+                         ipaddress.IPv6Address('::ffff:1.2.3.4%eth0').exploded)
+        self.assertEqual(mapped + '/96',
+                         ipaddress.IPv6Interface('::ffff:1.2.3.4/96').exploded)
+        self.assertEqual(mapped + '%eth0/96',
+                         ipaddress.IPv6Interface('::ffff:1.2.3.4%eth0/96').exploded)
         # issue 77
         self.assertEqual('2001:0000:5ef5:79fd:0000:059d:a0e5:0ba1',
                          addr2.exploded)
