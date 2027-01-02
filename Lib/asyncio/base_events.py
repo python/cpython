@@ -1357,26 +1357,22 @@ class BaseEventLoop(events.AbstractEventLoop):
                 f"count must be a positive integer (got {count!r})")
         if hasattr(file, 'seek'):
             file.seek(offset)
-        blocksize = (
-            min(count, constants.SENDFILE_FALLBACK_READBUFFER_SIZE)
-            if count else constants.SENDFILE_FALLBACK_READBUFFER_SIZE
-        )
+        blocksize = constants.SENDFILE_FALLBACK_READBUFFER_SIZE
         total_sent = 0
         proto = _SendfileFallbackProtocol(transp)
         try:
-            while True:
+            while not count or total_sent < count:
                 if count:
                     blocksize = min(count - total_sent, blocksize)
-                    if blocksize <= 0:
-                        return total_sent
                 # Use a new buffer per piece: the transport may still be sending
                 # earlier ones after drain().
                 data = await self.run_in_executor(None, file.read, blocksize)
                 if not data:
-                    return total_sent  # EOF
+                    break  # EOF
                 transp.write(data)
                 await proto.drain()
                 total_sent += len(data)
+            return total_sent
         finally:
             if total_sent > 0 and hasattr(file, 'seek'):
                 file.seek(offset + total_sent)
