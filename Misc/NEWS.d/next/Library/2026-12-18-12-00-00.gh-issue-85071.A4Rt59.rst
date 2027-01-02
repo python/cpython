@@ -1,0 +1,5 @@
+Cancelling the future returned by :func:`asyncio.gather` now marks it as
+cancelled: :meth:`~asyncio.Future.cancelled` returns ``True`` and
+:meth:`~asyncio.Future.exception` raises :exc:`~asyncio.CancelledError`.
+Previously the future finished with a :exc:`!CancelledError` exception set.
+Patch by Timm Wagener.
