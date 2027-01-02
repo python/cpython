@@ -1,0 +1,2 @@
+Fix a crash on deep recursion in a thread with a small stack on AIX.
+The C stack limits are now determined from the actual stack size.
