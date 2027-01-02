@@ -1,0 +1,5 @@
+Failures in :mod:`email` content management methods could leave a message
+in a broken state; they now preserve its content and MIME structure. Bytes
+content previously accepted arbitrary *cte* values, potentially producing
+invalid messages. Unsupported content transfer encodings now raise
+:exc:`ValueError`.
