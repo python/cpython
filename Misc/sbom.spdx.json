@@ -790,11 +790,11 @@
       "checksums": [
         {
           "algorithm": "SHA1",
-          "checksumValue": "8c3e09e00459951e060ad469c1fa31eeb9b6b9cb"
+          "checksumValue": "53483ddf9a71af2c64cdd107883551041d0dc390"
         },
         {
           "algorithm": "SHA256",
-          "checksumValue": "6d1a350ec272c83761f1789611d8f60947a4d69fed3d23d8eee38709a0ad2c0a"
+          "checksumValue": "4d5b1aa927777e4070597a27295b83759bfe3569c000fe9e992a703b3041624d"
         }
       ],
       "fileName": "Modules/_hacl/include/krml/lowstar_endianness.h"

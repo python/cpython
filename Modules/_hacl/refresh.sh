@@ -140,6 +140,10 @@ $sed -i '/^\/\* The former is defined once, here/,/^ \* latter is for internal u
 $sed -i 's!FStar_UInt128_t, uint128_t!FStar_UInt128_t!' include/krml/internal/types.h
 $sed -i 's!\buint128_t\b!FStar_UInt128_uint128!g' include/krml/fstar_uint128_struct_endianness.h
 
+# Fix htole64() on big-endian platforms without <endian.h>, such as AIX.
+# https://github.com/FStarLang/karamel/issues/817
+$sed -i '/__ORDER_BIG_ENDIAN__/,/define le64toh/s!htobe32((uint32_t)!htole32((uint32_t)!' include/krml/lowstar_endianness.h
+
 # This contains static inline prototypes that are defined in
 # FStar_UInt_8_16_32_64; they are by default repeated for safety of separate
 # compilation, but this is not necessary.
