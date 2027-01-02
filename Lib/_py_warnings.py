@@ -722,7 +722,11 @@ class catch_warnings(object):
             else:
                 log = None
         if self._filter is not None:
-            self._module.simplefilter(*self._filter)
+            try:
+                self._module.simplefilter(*self._filter)
+            except:
+                self.__exit__(*sys.exc_info())
+                raise
         return log
 
     def __exit__(self, *exc_info):

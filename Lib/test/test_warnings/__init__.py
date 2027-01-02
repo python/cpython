@@ -1391,6 +1391,29 @@ class CatchWarningTests(BaseTest):
         self.assertIs(wmod.filters, orig_filters)
         self.assertIs(wmod.showwarning, orig_showwarning)
 
+    def test_catch_warnings_restore_on_invalid_filter(self):
+        # State must be restored when simplefilter() raises inside __enter__,
+        # even though Python skips __exit__ on a failed enter.
+        wmod = self.module
+        with wmod.catch_warnings(record=True) as outer_log:
+            wmod.simplefilter("always")
+            orig_filters = wmod._get_filters()
+            orig_showwarning = wmod.showwarning
+
+            cm = wmod.catch_warnings(record=True, action="invalid-action")
+            self.assertRaises(ValueError, cm.__enter__)
+            self.assertIs(wmod._get_filters(), orig_filters)
+            self.assertIs(wmod.showwarning, orig_showwarning)
+            wmod.warn("1")
+
+            cm = wmod.catch_warnings(record=False, action="invalid-action")
+            self.assertRaises(ValueError, cm.__enter__)
+            self.assertIs(wmod._get_filters(), orig_filters)
+            self.assertIs(wmod.showwarning, orig_showwarning)
+            wmod.warn("2")
+
+            self.assertEqual([str(w.message) for w in outer_log], ["1", "2"])
+
     def test_catch_warnings_recording(self):
         wmod = self.module
         # Ensure warnings are recorded when requested

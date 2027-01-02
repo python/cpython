@@ -1,0 +1,2 @@
+Ensure that :class:`warnings.catch_warnings` does not leave the module
+state patched when entering :func:`warnings.simplefilter` fails.
