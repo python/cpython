@@ -1681,7 +1681,13 @@ symtable_add_def_ctx(struct symtable *st, PyObject *name, int flag,
         return 0;
     }
     if ((flag & DEF_TYPE_PARAM) && st->st_cur->ste_mangled_names != NULL) {
-        if(PySet_Add(st->st_cur->ste_mangled_names, name) < 0) {
+        PyObject *mangled = _Py_Mangle(st->st_cur->ste_name, name);
+        if (!mangled) {
+            return 0;
+        }
+        int res = PyDict_SetItem(st->st_cur->ste_mangled_names, name, mangled);
+        Py_DECREF(mangled);
+        if (res < 0) {
             return 0;
         }
     }
@@ -1993,7 +1999,6 @@ symtable_visit_stmt(struct symtable *st, stmt_ty s)
             return 0;
         if (s->v.ClassDef.decorator_list)
             VISIT_SEQ(st, expr, s->v.ClassDef.decorator_list);
-        tmp = st->st_private;
         if (asdl_seq_LEN(s->v.ClassDef.type_params) > 0) {
             if (!symtable_enter_type_param_block(st, s->v.ClassDef.name,
                                                 (void *)s->v.ClassDef.type_params,
@@ -2001,8 +2006,7 @@ symtable_visit_stmt(struct symtable *st, stmt_ty s)
                                                 LOCATION(s))) {
                 return 0;
             }
-            st->st_private = s->v.ClassDef.name;
-            st->st_cur->ste_mangled_names = PySet_New(NULL);
+            st->st_cur->ste_mangled_names = PyDict_New();
             if (!st->st_cur->ste_mangled_names) {
                 return 0;
             }
@@ -2017,6 +2021,7 @@ symtable_visit_stmt(struct symtable *st, stmt_ty s)
                                   (void *)s, LOCATION(s))) {
             return 0;
         }
+        tmp = st->st_private;
         st->st_private = s->v.ClassDef.name;
         if (asdl_seq_LEN(s->v.ClassDef.type_params) > 0) {
             if (!symtable_add_def(st, &_Py_ID(__type_params__),
@@ -3321,17 +3326,19 @@ PyObject *
 _Py_MaybeMangle(PyObject *privateobj, PySTEntryObject *ste, PyObject *name)
 {
     /* Special case for type parameter blocks around generic classes:
-     * we want to mangle type parameter names (so a type param with a private
-     * name can be used inside the class body), but we don't want to mangle
-     * any other names that appear within the type parameter scope.
+     * we want to mangle type parameter names with the generic class's name
+     * (so a type param with a private name can be used inside the class body),
+     * while any other names in the type parameter scope (such as bases,
+     * keywords, or bounds) are mangled with the enclosing class's name
+     * (if any).
      */
     if (ste->ste_mangled_names != NULL) {
-        int result = PySet_Contains(ste->ste_mangled_names, name);
-        if (result < 0) {
+        PyObject *mangled;
+        if (PyDict_GetItemRef(ste->ste_mangled_names, name, &mangled) < 0) {
             return NULL;
         }
-        if (result == 0) {
-            return Py_NewRef(name);
+        if (mangled != NULL) {
+            return mangled;
         }
     }
     return _Py_Mangle(privateobj, name);

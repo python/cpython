@@ -916,19 +916,195 @@ class TypeParamsManglingTest(unittest.TestCase):
         ns = run_code("""
             from test.test_type_params import make_base
 
-            class Foo[__T, __U: __T](make_base(__T), make_base(lambda: __T)):
+            class Foo[__T, __U: __T, __V=__T](make_base(__T), make_base(lambda: __T)):
                 param = __T
         """)
         Foo = ns["Foo"]
-        T, U = Foo.__type_params__
+        T, U, V = Foo.__type_params__
         self.assertEqual(T.__name__, "__T")
         self.assertEqual(U.__name__, "__U")
+        self.assertEqual(V.__name__, "__V")
         self.assertIs(U.__bound__, T)
+        self.assertIs(V.__default__, T)
         self.assertIs(Foo.param, T)
 
         base1, base2, *_ = Foo.__bases__
         self.assertIs(base1.__arg__, T)
         self.assertIs(base2.__arg__(), T)
+
+    def test_mangling_in_nested_generic_class(self):
+        ns = run_code("""
+            from test.test_type_params import make_base
+
+            _Outer__Global = "global"
+
+            class Outer:
+                class __Base:
+                    def __init_subclass__(cls, **kwargs):
+                        cls.kwargs = kwargs
+
+                __T = "outer_t"
+                __Other = "other"
+                __Bound = int
+                __Default = str
+                __Kw = 42
+                __Meta = type
+                __Iter = (1, 2)
+
+                class Inner[T: __Bound = __Default](
+                    __Base,
+                    make_base([x for x in __Iter]),
+                    __kw=__Kw,
+                    **{"extra": __Kw},
+                    metaclass=__Meta,
+                ):
+                    pass
+
+                class __Private[__T: __Bound = __Default](
+                    __Base, make_base(__T), make_base(lambda: __T)
+                ):
+                    param = __T
+
+                class WithScopes[T: (lambda: __Global)](
+                    make_base(lambda: __Global),
+                    make_base(lambda: (lambda: __Global)),
+                    make_base([__Global for _ in (1,)]),
+                    make_base(__Global for _ in (1,)),
+                ):
+                    pass
+
+                def make_in_method(self):
+                    class __LocalBase:
+                        pass
+                    __LocalBound = int
+                    class InMethod[__T: __LocalBound](
+                        __LocalBase,
+                        make_base(__T),
+                        make_base(lambda: (__LocalBound, __T)),
+                        make_base([(__LocalBound, __T) for _ in (1,)]),
+                    ):
+                        param = __T
+                    return InMethod, __LocalBase
+
+                class AllKinds[__T: __Bound, **__P = [__Bound], *__Ts = *tuple[__Bound]](
+                    __Base,
+                    make_base(__T),
+                    make_base(__P),
+                    make_base(__Ts),
+                ):
+                    params = (__T, __P, __Ts)
+
+                class DefaultFromOwnParam[
+                    __T,
+                    __U=__T,
+                    __V=(__T, __Other),
+                    __W=(lambda: __T),
+                ]:
+                    pass
+        """)
+        Outer = ns["Outer"]
+        Base = Outer._Outer__Base
+
+        Inner = Outer.Inner
+        self.assertEqual(Inner.__bases__, (Base, Inner.__bases__[1], Generic))
+        self.assertEqual(Inner.__bases__[1].__arg__, [1, 2])
+        self.assertEqual(Inner.kwargs, {"__kw": 42, "extra": 42})
+        T_inner, = Inner.__type_params__
+        self.assertIs(T_inner.__bound__, int)
+        self.assertIs(T_inner.__default__, str)
+
+        Private = Outer._Outer__Private
+        T_priv, = Private.__type_params__
+        self.assertEqual(T_priv.__name__, "__T")
+        self.assertIs(T_priv.__bound__, int)
+        self.assertIs(T_priv.__default__, str)
+        self.assertIs(Private.param, T_priv)
+        self.assertIs(Private.__bases__[0], Base)
+        self.assertIs(Private.__bases__[1].__arg__, T_priv)
+        self.assertIs(Private.__bases__[2].__arg__(), T_priv)
+
+        WithScopes = Outer.WithScopes
+        T_scopes, = WithScopes.__type_params__
+        self.assertEqual(T_scopes.__bound__(), "global")
+        self.assertEqual(WithScopes.__bases__[0].__arg__(), "global")
+        self.assertEqual(WithScopes.__bases__[1].__arg__()(), "global")
+        self.assertEqual(WithScopes.__bases__[2].__arg__, ["global"])
+        self.assertEqual(list(WithScopes.__bases__[3].__arg__), ["global"])
+
+        InMethod, LocalBase = Outer().make_in_method()
+        T_meth, = InMethod.__type_params__
+        self.assertEqual(T_meth.__name__, "__T")
+        self.assertIs(T_meth.__bound__, int)
+        self.assertIs(InMethod.param, T_meth)
+        self.assertIs(InMethod.__bases__[0], LocalBase)
+        self.assertIs(InMethod.__bases__[1].__arg__, T_meth)
+        self.assertEqual(InMethod.__bases__[2].__arg__(), (int, T_meth))
+        self.assertEqual(InMethod.__bases__[3].__arg__, [(int, T_meth)])
+
+        AllKinds = Outer.AllKinds
+        T_all, P_all, Ts_all = AllKinds.__type_params__
+        self.assertIs(T_all.__bound__, int)
+        self.assertEqual(P_all.__default__, [int])
+        self.assertEqual(Ts_all.__default__, *tuple[int])
+        self.assertIs(AllKinds.__bases__[0], Base)
+        self.assertIs(AllKinds.__bases__[1].__arg__, T_all)
+        self.assertIs(AllKinds.__bases__[2].__arg__, P_all)
+        self.assertIs(AllKinds.__bases__[3].__arg__, Ts_all)
+        self.assertEqual(AllKinds.params, (T_all, P_all, Ts_all))
+
+        DefaultFromOwnParam = Outer.DefaultFromOwnParam
+        T_own, U_own, V_own, W_own = DefaultFromOwnParam.__type_params__
+        self.assertEqual(T_own.__name__, "__T")
+        self.assertEqual(U_own.__name__, "__U")
+        self.assertEqual(V_own.__name__, "__V")
+        self.assertEqual(W_own.__name__, "__W")
+        self.assertIs(U_own.__default__, T_own)
+        self.assertEqual(V_own.__default__, (T_own, "other"))
+        self.assertIs(W_own.__default__(), T_own)
+
+    def test_mangling_in_doubly_nested_generic_class(self):
+        ns = run_code("""
+            from test.test_type_params import make_base
+
+            class Outer[__T]:
+                class __Base:
+                    pass
+                __Other = "outer"
+
+                class Inner[__U: __T](
+                    make_base(__Base),
+                    make_base(__T),
+                    make_base(__U),
+                    make_base([(__T, __U) for _ in (1,)]),
+                ):
+                    param = __U
+
+                class Shadow[__T: __Other](make_base(__T), make_base(__Other)):
+                    param = __T
+                    __Other = "shadow"
+        """)
+        Outer = ns["Outer"]
+        T, = Outer.__type_params__
+        Base = Outer._Outer__Base
+
+        Inner = Outer.Inner
+        U, = Inner.__type_params__
+        self.assertIs(U.__bound__, T)
+        self.assertIs(Inner.param, U)
+        self.assertIs(Inner.__bases__[0].__arg__, Base)
+        self.assertIs(Inner.__bases__[1].__arg__, T)
+        self.assertIs(Inner.__bases__[2].__arg__, U)
+        self.assertEqual(Inner.__bases__[3].__arg__, [(T, U)])
+
+        Shadow = Outer.Shadow
+        T_shadow, = Shadow.__type_params__
+        self.assertIsNot(T_shadow, T)
+        self.assertEqual(T_shadow.__bound__, "outer")
+        self.assertIs(Shadow.__bases__[0].__arg__, T_shadow)
+        self.assertEqual(Shadow.__bases__[1].__arg__, "outer")
+        self.assertIs(Shadow.param, T_shadow)
+        self.assertEqual(Shadow._Shadow__Other, "shadow")
+        self.assertEqual(Outer._Outer__Other, "outer")
 
 
 class TypeParamsComplexCallsTest(unittest.TestCase):

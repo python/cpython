@@ -1,0 +1,2 @@
+Fix private name mangling in the type parameter bounds, defaults, bases, and
+keyword arguments of generic classes nested inside another class.
