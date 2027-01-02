@@ -170,10 +170,7 @@ def has_key(ch):
 
     #Check the current terminal description for that capability;
     #if present, return true, else return false.
-    if _curses.tigetstr(capability_name):
-        return True
-    else:
-        return False
+    return (_curses.tigetstr(capability_name))
 
 if __name__ == '__main__':
     # Compare the output of this implementation and the ncurses has_key,
