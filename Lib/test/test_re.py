@@ -1217,6 +1217,18 @@ class ReTests(unittest.TestCase):
         self.assertEqual(len(re.findall(br"\B", b" ")), 2)
         self.assertEqual(len(re.findall(br"\B", b" ", re.LOCALE)), 2)
 
+    def test_single_charset_item(self):
+        for lo, hi in ((0, 255), (255, 256), (0x100, 0x10000),
+                       (0x80, 0x10ffff)):
+            with self.subTest(lo=lo, hi=hi):
+                p = re.compile(f'[{chr(lo)}-{chr(hi)}]')
+                for ch in (lo-1, lo, hi, hi+1):
+                    if 0 <= ch <= sys.maxunicode:
+                        self.assertEqual(p.search(chr(ch)) is not None,
+                                         lo <= ch <= hi)
+        self.assertIsNotNone(re.fullmatch('[a-z]', '\u212a', re.I))
+        self.assertIsNone(re.fullmatch('[a-z]', '\u212a', re.I | re.A))
+
     def test_bigcharset(self):
         self.assertEqual(re.match("([\u2222\u2223])",
                                   "\u2222").group(1), "\u2222")
@@ -3122,6 +3134,14 @@ ATOMIC_GROUP
 16:   SUCCESS
 17: SUCCESS
 ''')
+
+    def test_nested_set_difference(self):
+        # A negative lookbehind inside a group still needs to be folded.
+        for pattern in (r'(%s)', r'%s+', r'(?=%s)', r'ab|%s', r'(?>%s)',
+                        r'(x)?(?(1)y|%s)'):
+            with self.subTest(pattern=pattern):
+                output = get_debug_out(pattern % '[a-z--[aeiou]]')
+                self.assertIn('NEGATE', output)
 
     def test_debug_charset_bitmap(self):
         # gh-152100: disassembling a charset that compiles to a CHARSET/
