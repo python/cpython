@@ -172,6 +172,9 @@ class TestLocalization(unittest.TestCase):
         # when reporting the dlerror() error message which contains
         # the localized filename.
         filename_pattern = r'missing.*?\.so'
+        if sys.platform.startswith('aix'):
+            # dlerror() does not include the file name on AIX.
+            filename_pattern = ''
         with self.assertRaisesRegex(OSError, filename_pattern):
             _ctypes.dlopen(missing_filename, 2)
 
@@ -181,7 +184,8 @@ class TestLocalization(unittest.TestCase):
                          'test requires _ctypes.dlsym()')
     @configure_locales
     def test_localized_error_dlsym(self):
-        dll = _ctypes.dlopen(self.libc_filename)
+        # CDLL() handles the archive members returned by find_library() on AIX.
+        dll = CDLL(self.libc_filename)._handle
         with self.assertRaises(OSError):
             _ctypes.dlsym(dll, 'this_name_does_not_exist')
 
