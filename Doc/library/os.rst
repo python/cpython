@@ -2061,7 +2061,9 @@ non-inheritable file descriptors are still *inherited* by child processes on :fu
 On Windows, non-inheritable handles and file descriptors are closed in child
 processes, except for standard streams (file descriptors 0, 1 and 2: stdin, stdout
 and stderr), which are always inherited.  Using :func:`spawn\* <spawnl>` functions,
-all inheritable handles and all inheritable file descriptors are inherited.
+all inheritable handles and all inheritable file descriptors are inherited,
+so a file descriptor must be made inheritable with :func:`set_inheritable`
+to be passed to the child process.
 Using the :mod:`subprocess` module, all file descriptors except standard
 streams are closed, and inheritable handles are only inherited if the
 *close_fds* parameter is ``False``.
@@ -2075,6 +2077,14 @@ On WebAssembly platforms, the file descriptor cannot be modified.
 .. function:: set_inheritable(fd, inheritable, /)
 
    Set the "inheritable" flag of the specified file descriptor.
+
+   On Windows, making a file descriptor inheritable can replace its
+   underlying handle (see :func:`msvcrt.get_osfhandle`).
+
+   .. versionchanged:: next
+      On Windows, a file descriptor made inheritable is now passed to
+      child processes created by :func:`spawn\* <spawnl>` functions
+      even if it was opened by Python.
 
 .. function:: get_handle_inheritable(handle, /)
 
