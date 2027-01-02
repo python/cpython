@@ -254,6 +254,26 @@ m_asinpi(double x)
 #define m_asinpi asinpi
 #endif
 
+/* atan(-0.0) and expm1(-0.0) return 0.0 instead of -0.0 on AIX. */
+
+static double
+m_atan(double x)
+{
+    if (x == 0.0) {
+        return x;
+    }
+    return atan(x);
+}
+
+static double
+m_expm1(double x)
+{
+    if (x == 0.0) {
+        return x;
+    }
+    return expm1(x);
+}
+
 #ifndef _Py_HAVE_ATANPI
 /*
    atan(x)/pi.  It conforms to C23 Annex 'F'.
@@ -262,7 +282,7 @@ m_asinpi(double x)
 static double
 m_atanpi(double x)
 {
-    double r = atan(x)/pi;
+    double r = m_atan(x)/pi;
     if (isgreater(fabs(r), 0.5)) {
         return copysign(0.5, r);
     }
@@ -1147,7 +1167,7 @@ FUNC1D(asinpi, m_asinpi, 0,
       "Return the arc sine (measured in half-turns) of x.\n\n"
       "The result is between -1/2 and 1/2.",
       "expected a number in range from -1 up to 1, got %s")
-FUNC1(atan, atan, 0,
+FUNC1(atan, m_atan, 0,
       "atan($module, x, /)\n--\n\n"
       "Return the arc tangent (measured in radians) of x.\n\n"
       "The result is between -pi/2 and pi/2.")
@@ -1241,7 +1261,7 @@ FUNC1(exp, exp, 1,
 FUNC1(exp2, exp2, 1,
       "exp2($module, x, /)\n--\n\n"
       "Return 2 raised to the power of x.")
-FUNC1(expm1, expm1, 1,
+FUNC1(expm1, m_expm1, 1,
       "expm1($module, x, /)\n--\n\n"
       "Return exp(x)-1.\n\n"
       "This function avoids the loss of precision involved in the direct "

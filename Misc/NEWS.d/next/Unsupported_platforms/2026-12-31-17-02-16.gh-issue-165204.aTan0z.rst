@@ -1,0 +1,2 @@
+Fix the sign of zero in the results of :func:`math.atan` and
+:func:`math.expm1` on AIX.
