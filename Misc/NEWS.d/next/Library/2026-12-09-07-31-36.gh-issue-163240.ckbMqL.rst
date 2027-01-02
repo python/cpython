@@ -1,0 +1,3 @@
+Improve scaling on the :term:`free-threaded build` when several threads
+create functions, lambdas or generator expressions defined in the same
+package or submodule.
