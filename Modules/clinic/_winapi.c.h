@@ -2776,6 +2776,120 @@ exit:
     return return_value;
 }
 
+PyDoc_STRVAR(_winapi__pyrepl_scroll__doc__,
+"_pyrepl_scroll($module, handle, left, top, right, bottom, /)\n"
+"--\n"
+"\n"
+"Scroll a console screen buffer rectangle to the origin.\n"
+"\n"
+"Fill vacated cells with spaces.");
+
+#define _WINAPI__PYREPL_SCROLL_METHODDEF    \
+    {"_pyrepl_scroll", _PyCFunction_CAST(_winapi__pyrepl_scroll), METH_FASTCALL, _winapi__pyrepl_scroll__doc__},
+
+static PyObject *
+_winapi__pyrepl_scroll_impl(PyObject *module, HANDLE handle, short left,
+                            short top, short right, short bottom);
+
+static PyObject *
+_winapi__pyrepl_scroll(PyObject *module, PyObject *const *args, Py_ssize_t nargs)
+{
+    PyObject *return_value = NULL;
+    HANDLE handle;
+    short left;
+    short top;
+    short right;
+    short bottom;
+
+    if (!_PyArg_CheckPositional("_pyrepl_scroll", nargs, 5, 5)) {
+        goto exit;
+    }
+    handle = PyLong_AsVoidPtr(args[0]);
+    if (!handle && PyErr_Occurred()) {
+        goto exit;
+    }
+    {
+        long ival = PyLong_AsLong(args[1]);
+        if (ival == -1 && PyErr_Occurred()) {
+            goto exit;
+        }
+        else if (ival < SHRT_MIN) {
+            PyErr_SetString(PyExc_OverflowError,
+                            "signed short integer is less than minimum");
+            goto exit;
+        }
+        else if (ival > SHRT_MAX) {
+            PyErr_SetString(PyExc_OverflowError,
+                            "signed short integer is greater than maximum");
+            goto exit;
+        }
+        else {
+            left = (short) ival;
+        }
+    }
+    {
+        long ival = PyLong_AsLong(args[2]);
+        if (ival == -1 && PyErr_Occurred()) {
+            goto exit;
+        }
+        else if (ival < SHRT_MIN) {
+            PyErr_SetString(PyExc_OverflowError,
+                            "signed short integer is less than minimum");
+            goto exit;
+        }
+        else if (ival > SHRT_MAX) {
+            PyErr_SetString(PyExc_OverflowError,
+                            "signed short integer is greater than maximum");
+            goto exit;
+        }
+        else {
+            top = (short) ival;
+        }
+    }
+    {
+        long ival = PyLong_AsLong(args[3]);
+        if (ival == -1 && PyErr_Occurred()) {
+            goto exit;
+        }
+        else if (ival < SHRT_MIN) {
+            PyErr_SetString(PyExc_OverflowError,
+                            "signed short integer is less than minimum");
+            goto exit;
+        }
+        else if (ival > SHRT_MAX) {
+            PyErr_SetString(PyExc_OverflowError,
+                            "signed short integer is greater than maximum");
+            goto exit;
+        }
+        else {
+            right = (short) ival;
+        }
+    }
+    {
+        long ival = PyLong_AsLong(args[4]);
+        if (ival == -1 && PyErr_Occurred()) {
+            goto exit;
+        }
+        else if (ival < SHRT_MIN) {
+            PyErr_SetString(PyExc_OverflowError,
+                            "signed short integer is less than minimum");
+            goto exit;
+        }
+        else if (ival > SHRT_MAX) {
+            PyErr_SetString(PyExc_OverflowError,
+                            "signed short integer is greater than maximum");
+            goto exit;
+        }
+        else {
+            bottom = (short) ival;
+        }
+    }
+    return_value = _winapi__pyrepl_scroll_impl(module, handle, left, top, right, bottom);
+
+exit:
+    return return_value;
+}
+
 PyDoc_STRVAR(_winapi__mimetypes_read_windows_registry__doc__,
 "_mimetypes_read_windows_registry($module, /, on_type_read)\n"
 "--\n"
@@ -3229,4 +3343,4 @@ _winapi_GetPerformanceInfo(PyObject *module, PyObject *Py_UNUSED(ignored))
 #ifndef _WINAPI_GETSHORTPATHNAME_METHODDEF
     #define _WINAPI_GETSHORTPATHNAME_METHODDEF
 #endif /* !defined(_WINAPI_GETSHORTPATHNAME_METHODDEF) */
-/*[clinic end generated code: output=1825186f65cc8bc6 input=a9049054013a1b77]*/
+/*[clinic end generated code: output=b2c00ce108cb34fa input=a9049054013a1b77]*/

@@ -4,6 +4,9 @@ import errno
 import os
 import pathlib
 import re
+import subprocess
+import sys
+import textwrap
 import unittest
 from test.support import import_helper, os_helper, requires_resource
 
@@ -179,6 +182,8 @@ class WinAPITests(unittest.TestCase):
             _winapi.FlushConsoleInputBuffer(rfd)
         with self.assertRaises(OSError):
             _winapi.GetConsoleScreenBufferInfo(wfd)
+        with self.assertRaises(OSError):
+            _winapi._pyrepl_scroll(wfd, 0, 1, 79, 24)
 
     def open_console(self, name):
         try:
@@ -222,6 +227,24 @@ class WinAPITests(unittest.TestCase):
         self.assertTrue(0 <= top <= bottom < size_y)
         self.assertGreater(max_x, 0)
         self.assertGreater(max_y, 0)
+
+    def test_pyrepl_scroll(self):
+        # Use a separate process with its own windowless console, so that
+        # the console running the tests is not scrolled.
+        code = textwrap.dedent("""
+            import _winapi
+            handle = _winapi.CreateFile(
+                "CONOUT$",
+                _winapi.GENERIC_READ | _winapi.GENERIC_WRITE,
+                3,  # 3=FILE_SHARE_READ|FILE_SHARE_WRITE
+                _winapi.NULL, _winapi.OPEN_EXISTING, 0, _winapi.NULL)
+            _winapi._pyrepl_scroll(handle, 0, 1, 10, 2)
+        """)
+        proc = subprocess.run(
+            [sys.executable, "-c", code],
+            stdin=subprocess.DEVNULL, capture_output=True, text=True,
+            creationflags=subprocess.CREATE_NO_WINDOW)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
 
     def test_event_source_registration(self):
         source_name = "PythonTestEventSource"
