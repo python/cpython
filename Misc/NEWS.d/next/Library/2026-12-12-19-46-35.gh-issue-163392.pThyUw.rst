@@ -1,0 +1,1 @@
+Group command aliases together in :meth:`cmd.Cmd.do_help` output.
