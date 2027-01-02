@@ -1,0 +1,1 @@
+Fix :func:`itertools.groupby` data races.

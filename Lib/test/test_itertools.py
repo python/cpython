@@ -752,7 +752,9 @@ class TestBasicOps(unittest.TestCase):
 
         g = itertools.groupby([None, None], keys().send)
         next(g)
-        next(g)  # must pass with address sanitizer
+        with self.assertRaisesRegex(ValueError,
+                                    '^groupby already executing$'):
+            next(g)  # must pass with address sanitizer
 
     def test_grouper_reentrant_eq_does_not_crash(self):
         # regression test for gh-146613
@@ -783,8 +785,9 @@ class TestBasicOps(unittest.TestCase):
 
         g = itertools.groupby(range(4), keyfunc)
         key, grouper_iter = next(g)
-        items = list(grouper_iter)
-        self.assertEqual(len(items), 1)
+        with self.assertRaisesRegex(ValueError,
+                                    '^grouper already executing$'):
+            list(grouper_iter)
 
     def test_filter(self):
         self.assertEqual(list(filter(isEven, range(6))), [0,2,4])
@@ -1498,6 +1501,7 @@ class TestAlreadyExecuting(unittest.TestCase):
     # Maps the name used in the error message to a callable creating the
     # iterator from a single input iterable.
     iterators = {
+        'groupby': lambda it: map(lambda kg: kg[0], groupby(it)),
         'islice': lambda it: islice(it, None),
         'pairwise': pairwise,
     }
@@ -1540,6 +1544,25 @@ class TestAlreadyExecuting(unittest.TestCase):
                 with self.assertRaises(ZeroDivisionError):
                     list(it)
                 self.assertEqual(list(it), [])
+
+    def test_groupby_shared_guard(self):
+        # A groupby object and its groupers advance the same state, so they
+        # share the guard.
+        def source(reenter):
+            yield 'a'
+            reenter()
+            yield 'a'
+
+        g = groupby(source(lambda: next(g)))
+        _, grp = next(g)
+        self.assertEqual(next(grp), 'a')
+        with self.assert_already_executing('groupby'):
+            next(grp)
+
+        g = groupby(source(lambda: next(grp)))
+        _, grp = next(g)
+        with self.assert_already_executing('grouper'):
+            next(g)
 
     @threading_helper.requires_working_threading()
     @threading_helper.reap_threads
@@ -2498,8 +2521,10 @@ class RegressionTests(unittest.TestCase):
             if n == 5:
                 list(b)
             return n != 6
-        for (k, b) in groupby(range(10), f):
-            list(b)  # shouldn't crash
+        with self.assertRaisesRegex(ValueError,
+                                    '^grouper already executing$'):
+            for (k, b) in groupby(range(10), f):
+                list(b)  # shouldn't crash
 
     def test_issue30347_2(self):
         class K:
@@ -2513,7 +2538,9 @@ class RegressionTests(unittest.TestCase):
                 return True
         i = 0
         g = next(groupby(range(10), K))[1]
-        for j in range(2):
+        next(g, None)
+        with self.assertRaisesRegex(ValueError,
+                                    '^grouper already executing$'):
             next(g, None)  # shouldn't crash
 
 

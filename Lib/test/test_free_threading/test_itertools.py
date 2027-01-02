@@ -1,3 +1,4 @@
+import time
 import unittest
 from itertools import (
     accumulate,
@@ -5,6 +6,7 @@ from itertools import (
     chain,
     combinations_with_replacement,
     cycle,
+    groupby,
     permutations,
     tee,
     zip_longest,
@@ -70,6 +72,42 @@ class ItertoolsThreading(unittest.TestCase):
             threading_helper.run_concurrently(
                 work_iterator, nthreads=6, args=[it]
             )
+
+    @threading_helper.reap_threads
+    def test_groupby(self):
+        # gh-150791: Concurrent next calls on a shared groupby object and its
+        # groupers should not crash even with arbitrary code __eq__.  A call
+        # made while another thread is executing raises ValueError.
+        class K:
+            def __init__(self, v):
+                self.v = v
+            def __eq__(self, other):
+                # Detach the thread state to suspend the critical section.
+                time.sleep(0)
+                return self.v == other.v
+
+        def next_or_retry(it):
+            while True:
+                try:
+                    return next(it)
+                except ValueError as e:
+                    self.assertRegex(str(e),
+                                     r'^(groupby|grouper) already executing$')
+
+        def work(it):
+            while True:
+                try:
+                    _, grp = next_or_retry(it)
+                except StopIteration:
+                    return
+                try:
+                    while True:
+                        next_or_retry(grp)
+                except StopIteration:
+                    pass
+
+        it = groupby([K(i // 3) for i in range(5_000)])
+        threading_helper.run_concurrently(work, nthreads=8, args=[it])
 
     @threading_helper.reap_threads
     def test_permutations(self):
