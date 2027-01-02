@@ -1811,28 +1811,29 @@ makesockaddr(SOCKET_T sockfd, struct sockaddr *addr, size_t addrlen, int proto)
     }
 }
 
-#if defined(HAVE_BIND) || defined(HAVE_CONNECTTO) || defined(CMSG_LEN)
-/* Helper for getsockaddrarg: bypass IDNA for ASCII-only host names
-   (in particular, numeric IP addresses). */
-struct maybe_idna {
+#if defined(HAVE_BIND) || defined(HAVE_CONNECTTO) || defined(CMSG_LEN) \
+    || defined(HAVE_GETHOSTBYNAME_R) || defined(HAVE_GETHOSTBYADDR)
+/* Helper for getsockaddrarg and gethostbyaddr: bypass IDNA for ASCII-only
+   host names (in particular, numeric IP addresses) and IPv6 addresses. */
+struct host_name {
     PyObject *obj;
     const char *buf;
 };
 
 static void
-idna_cleanup(struct maybe_idna *data)
+host_cleanup(struct host_name *data)
 {
     Py_CLEAR(data->obj);
 }
 
 static int
-idna_converter(PyObject *obj, void *arg)
+host_converter(PyObject *obj, void *arg)
 {
-    struct maybe_idna *data = (struct maybe_idna*)arg;
+    struct host_name *data = (struct host_name*)arg;
     size_t len;
     PyObject *obj2;
     if (obj == NULL) {
-        idna_cleanup(data);
+        host_cleanup(data);
         return 1;
     }
     data->obj = NULL;
@@ -1846,14 +1847,24 @@ idna_converter(PyObject *obj, void *arg)
         len = PyByteArray_Size(obj);
     }
     else if (PyUnicode_Check(obj)) {
-        if (PyUnicode_IS_COMPACT_ASCII(obj)) {
+        if (PyUnicode_IS_ASCII(obj)) {
             data->buf = PyUnicode_DATA(obj);
             len = PyUnicode_GET_LENGTH(obj);
         }
         else {
-            obj2 = PyUnicode_AsEncodedString(obj, "idna", NULL);
+            Py_ssize_t colon = PyUnicode_FindChar(obj, ':', 0,
+                                                  PyUnicode_GET_LENGTH(obj), 1);
+            if (colon == -2) {
+                return 0;
+            }
+            if (colon >= 0) {
+                /* IPv6 address with a zone id (interface name). */
+                obj2 = PyUnicode_EncodeFSDefault(obj);
+            }
+            else {
+                obj2 = PyUnicode_AsEncodedString(obj, "idna", NULL);
+            }
             if (!obj2) {
-                PyErr_SetString(PyExc_TypeError, "encoding of hostname failed");
                 return 0;
             }
             assert(PyBytes_Check(obj2));
@@ -1869,12 +1880,14 @@ idna_converter(PyObject *obj, void *arg)
     }
     if (strlen(data->buf) != len) {
         Py_CLEAR(data->obj);
-        PyErr_SetString(PyExc_TypeError, "host name must not contain null character");
+        PyErr_SetString(PyExc_ValueError, "host name must not contain null character");
         return 0;
     }
     return Py_CLEANUP_SUPPORTED;
 }
+#endif
 
+#if defined(HAVE_BIND) || defined(HAVE_CONNECTTO) || defined(CMSG_LEN)
 /* Parse a socket address argument according to the socket object's
    address family.  Return 1 if the address was in the proper format,
    0 of not.  The address is returned through addr_ret, its length
@@ -2037,7 +2050,7 @@ getsockaddrarg(PySocketSockObject *s, PyObject *args,
 
     case AF_INET:
     {
-        struct maybe_idna host = {NULL, NULL};
+        struct host_name host = {NULL, NULL};
         int port, result;
         if (!PyTuple_Check(args)) {
             PyErr_Format(
@@ -2049,7 +2062,7 @@ getsockaddrarg(PySocketSockObject *s, PyObject *args,
         if (!PyArg_ParseTuple(args,
                               "O&i;AF_INET address must be a pair "
                               "(host, port)",
-                              idna_converter, &host, &port))
+                              host_converter, &host, &port))
         {
             assert(PyErr_Occurred());
             if (PyErr_ExceptionMatches(PyExc_OverflowError)) {
@@ -2062,7 +2075,7 @@ getsockaddrarg(PySocketSockObject *s, PyObject *args,
         memset(addr, 0, sizeof(struct sockaddr_in));
         result = setipaddr(s->state, host.buf, (struct sockaddr *)addr,
                            sizeof(*addr),  AF_INET);
-        idna_cleanup(&host);
+        host_cleanup(&host);
         if (result < 0)
             return 0;
         if (port < 0 || port > 0xffff) {
@@ -2080,7 +2093,7 @@ getsockaddrarg(PySocketSockObject *s, PyObject *args,
 #ifdef ENABLE_IPV6
     case AF_INET6:
     {
-        struct maybe_idna host = {NULL, NULL};
+        struct host_name host = {NULL, NULL};
         int port, result;
         unsigned int flowinfo, scope_id;
         flowinfo = scope_id = 0;
@@ -2094,7 +2107,7 @@ getsockaddrarg(PySocketSockObject *s, PyObject *args,
         if (!PyArg_ParseTuple(args,
                               "O&i|II;AF_INET6 address must be a tuple "
                               "(host, port[, flowinfo[, scopeid]])",
-                              idna_converter, &host, &port, &flowinfo,
+                              host_converter, &host, &port, &flowinfo,
                               &scope_id))
         {
             assert(PyErr_Occurred());
@@ -2108,7 +2121,7 @@ getsockaddrarg(PySocketSockObject *s, PyObject *args,
         memset(addr, 0, sizeof(struct sockaddr_in6));
         result = setipaddr(s->state, host.buf, (struct sockaddr *)addr,
                            sizeof(*addr), AF_INET6);
-        idna_cleanup(&host);
+        host_cleanup(&host);
         if (result < 0)
             return 0;
         if (port < 0 || port > 0xffff) {
@@ -6353,7 +6366,8 @@ static PyObject *
 _socket_gethostbyaddr(PyObject *module, PyObject *hobj)
 /*[clinic end generated code: output=4ba6c4d7a3085ab5 input=c602ba97bf0d395b]*/
 {
-    char *ip_num;
+    struct host_name host = {NULL, NULL};
+    const char *ip_num;
     sock_addr_t addr;
     struct sockaddr *sa = SAS2SA(&addr);
     struct hostent *h;
@@ -6379,9 +6393,10 @@ _socket_gethostbyaddr(PyObject *module, PyObject *hobj)
     int af;
     int h_error;
 
-    if (!PyArg_Parse(hobj, "et:gethostbyaddr", "idna", &ip_num)) {
+    if (!host_converter(hobj, &host)) {
         return NULL;
     }
+    ip_num = host.buf;
     if (PySys_Audit("socket.gethostbyaddr", "(O)", hobj) < 0) {
         goto finally;
     }
@@ -6436,7 +6451,7 @@ _socket_gethostbyaddr(PyObject *module, PyObject *hobj)
     PyMutex_Unlock(&netdb_lock);
 #endif
 finally:
-    PyMem_Free(ip_num);
+    host_cleanup(&host);
     return ret;
 }
 #endif
@@ -7061,17 +7076,34 @@ _socket_getaddrinfo_impl(PyObject *module, PyObject *hobj, PyObject *pobj,
     Py_ssize_t hlen = 0, plen = 0;
     int error;
     PyObject *all = (PyObject *)NULL;
-    PyObject *idna = NULL;
+    PyObject *hbytes = NULL;
 
     if (hobj == Py_None) {
         hptr = NULL;
     } else if (PyUnicode_Check(hobj)) {
-        idna = PyUnicode_AsEncodedString(hobj, "idna", NULL);
-        if (!idna)
-            return NULL;
-        assert(PyBytes_Check(idna));
-        hptr = PyBytes_AS_STRING(idna);
-        hlen = PyBytes_GET_SIZE(idna);
+        if (PyUnicode_IS_ASCII(hobj)) {
+            hptr = PyUnicode_DATA(hobj);
+            hlen = PyUnicode_GET_LENGTH(hobj);
+        }
+        else {
+            Py_ssize_t colon = PyUnicode_FindChar(hobj, ':', 0,
+                                                  PyUnicode_GET_LENGTH(hobj), 1);
+            if (colon == -2) {
+                return NULL;
+            }
+            if (colon >= 0) {
+                /* IPv6 address with a zone id (interface name). */
+                hbytes = PyUnicode_EncodeFSDefault(hobj);
+            }
+            else {
+                hbytes = PyUnicode_AsEncodedString(hobj, "idna", NULL);
+            }
+            if (!hbytes)
+                return NULL;
+            assert(PyBytes_Check(hbytes));
+            hptr = PyBytes_AS_STRING(hbytes);
+            hlen = PyBytes_GET_SIZE(hbytes);
+        }
     } else if (PyBytes_Check(hobj)) {
         hptr = PyBytes_AS_STRING(hobj);
         hlen = PyBytes_GET_SIZE(hobj);
@@ -7168,14 +7200,14 @@ _socket_getaddrinfo_impl(PyObject *module, PyObject *hobj, PyObject *pobj,
         }
         Py_DECREF(single);
     }
-    Py_XDECREF(idna);
+    Py_XDECREF(hbytes);
     Py_XDECREF(pstr);
     if (res0)
         freeaddrinfo(res0);
     return all;
  err:
     Py_XDECREF(all);
-    Py_XDECREF(idna);
+    Py_XDECREF(hbytes);
     Py_XDECREF(pstr);
     if (res0)
         freeaddrinfo(res0);

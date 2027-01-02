@@ -2153,6 +2153,45 @@ class GeneralModuleTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'port'):
                     socket.getaddrinfo("localhost", port)
 
+    def test_getaddrinfo_ascii_not_idna(self):
+        # gh-108557: ASCII host names are passed unchanged, not encoded
+        # with IDNA, so zone ids of scoped IPv6 addresses can contain
+        # empty or long "labels".
+        hosts = [
+            'fe80::1%a..b',
+            'fe80::1%' + 'x' * 64,
+        ]
+        if os_helper.FS_NONASCII:
+            # Non-ASCII zone ids are encoded with the filesystem encoding.
+            hosts.append('fe80::1%eth' + os_helper.FS_NONASCII)
+        for host in hosts:
+            with self.subTest(host=host):
+                try:
+                    socket.getaddrinfo(host, None, 0, 0, 0,
+                                       socket.AI_NUMERICHOST)
+                except socket.gaierror:
+                    pass
+                try:
+                    socket.gethostbyaddr(host)
+                except OSError:
+                    pass
+
+    def test_host_errors(self):
+        # Errors in the host argument of socket addresses and gethostbyaddr().
+        with socket.socket() as sock:
+            for host in 'local\0host', b'local\0host', 'b\xfccher\0.example':
+                with self.subTest(host=host):
+                    with self.assertRaisesRegex(ValueError, 'host'):
+                        sock.connect((host, 80))
+                    with self.assertRaisesRegex(ValueError, 'host'):
+                        socket.gethostbyaddr(host)
+            # Invalid non-ASCII host name.
+            host = 'a..b\xfc'
+            with self.assertRaises(UnicodeError):
+                sock.connect((host, 80))
+            with self.assertRaises(UnicodeError):
+                socket.gethostbyaddr(host)
+
     def test_str_for_enums(self):
         # Make sure that the AF_* and SOCK_* constants have enum-like string
         # reprs.

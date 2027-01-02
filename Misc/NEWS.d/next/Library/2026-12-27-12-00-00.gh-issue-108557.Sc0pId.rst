@@ -1,0 +1,11 @@
+:func:`socket.getaddrinfo` and :func:`socket.gethostbyaddr`
+no longer encode ASCII host names and IPv6 addresses with IDNA.
+This allows zone ids of scoped IPv6 addresses
+which are not valid as domain name labels.
+Non-ASCII zone ids are now encoded with the filesystem encoding,
+like interface names in other functions,
+also in socket addresses.
+:exc:`ValueError` instead of :exc:`TypeError` is now raised
+for host names with null characters in socket addresses,
+and :exc:`UnicodeError` is no longer replaced with :exc:`TypeError`
+for host names which cannot be encoded with IDNA.
