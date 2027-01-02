@@ -1,0 +1,3 @@
+:func:`os.openpty` and :func:`os.forkpty` now open the pseudo-terminal
+file descriptors non-inheritable atomically where possible, so they cannot
+leak into a process executed concurrently by another thread.
