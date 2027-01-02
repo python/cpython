@@ -1,0 +1,1 @@
+Memoryviews returned by :meth:`!multiprocessing.heap.BufferWrapper.create_memoryview` now keep the allocated block alive, so it can no longer be reused while the memoryview exists.

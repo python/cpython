@@ -328,6 +328,11 @@ class BufferWrapper(object):
         self._state = (block, size)
         util.Finalize(self, BufferWrapper._heap.free, args=(block,))
 
-    def create_memoryview(self):
+    def __buffer__(self, flags):
         (arena, start, stop), size = self._state
         return memoryview(arena.buffer)[start:start+size]
+
+    def create_memoryview(self):
+        # The returned memoryview keeps a reference to self, so the block
+        # is not freed while the memoryview (or its slices) is alive.
+        return memoryview(self)
