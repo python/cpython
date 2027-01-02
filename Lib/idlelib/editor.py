@@ -461,7 +461,7 @@ class EditorWindow:
                                                   tearoff=0)
             mbar.add_cascade(label='IDLE', menu=menu)
         self.fill_menus()
-        self.recent_files_menu = Menu(self.menubar, tearoff=0)
+        self.recent_files_menu = Menu(self.menubar, tearoff=0, postcommand=self.update_recent_files_list)
         self.menudict['file'].insert_cascade(3, label='Recent Files',
                                              underline=0,
                                              menu=self.recent_files_menu)
