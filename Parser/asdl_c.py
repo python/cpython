@@ -1229,6 +1229,7 @@ ast_type_reduce(PyObject *self, PyObject *unused)
     }
 
     PyObject *dict = NULL, *fields = NULL, *positional_args = NULL;
+    PyObject *args_tuple = NULL;
     if (PyObject_GetOptionalAttr(self, state->__dict__, &dict) < 0) {
         return NULL;
     }
@@ -1250,7 +1251,6 @@ ast_type_reduce(PyObject *self, PyObject *unused)
         if (fields) {
             Py_ssize_t numfields = PySequence_Size(fields);
             if (numfields == -1) {
-                Py_DECREF(dict);
                 goto cleanup;
             }
             positional_args = PyList_New(0);
@@ -1277,22 +1277,24 @@ ast_type_reduce(PyObject *self, PyObject *unused)
                     goto cleanup;
                 }
             }
-            PyObject *args_tuple = PyList_AsTuple(positional_args);
+            args_tuple = PyList_AsTuple(positional_args);
             if (!args_tuple) {
                 goto cleanup;
             }
-            result = Py_BuildValue("ONN", Py_TYPE(self), args_tuple, dict);
+            result = Py_BuildValue("OOO", Py_TYPE(self), args_tuple, dict);
         }
         else {
-            result = Py_BuildValue("O()N", Py_TYPE(self), dict);
+            result = Py_BuildValue("O()O", Py_TYPE(self), dict);
         }
     }
     else {
         result = Py_BuildValue("O()", Py_TYPE(self));
     }
 cleanup:
+    Py_XDECREF(dict);
     Py_XDECREF(fields);
     Py_XDECREF(positional_args);
+    Py_XDECREF(args_tuple);
     return result;
 }
 
