@@ -376,7 +376,7 @@ process and user.
    Returns the list of directories that will be searched for a named
    executable, similar to a shell, when launching a process.
    *env*, when specified, should be an environment variable dictionary
-   to lookup the PATH in.
+   to look up the PATH in.
    By default, when *env* is ``None``, :data:`environ` is used.
 
    .. versionadded:: 3.2
@@ -806,8 +806,8 @@ process and user.
 
 .. data:: supports_bytes_environ
 
-   ``True`` if the native OS type of the environment is bytes (eg. ``False`` on
-   Windows).
+   ``True`` if the native OS type of the environment is bytes (for example,
+   ``False`` on Windows).
 
    .. versionadded:: 3.2
 
@@ -1014,7 +1014,7 @@ as internal buffering of data.
    If *offset_src* is ``None``, then *src* is read from the current position;
    respectively for *offset_dst*.
 
-   In Linux kernel older than 5.3, the files pointed to by *src* and *dst*
+   In Linux kernels older than 5.3, the files pointed to by *src* and *dst*
    must reside in the same filesystem, otherwise an :exc:`OSError` is
    raised with :attr:`~OSError.errno` set to :const:`errno.EXDEV`.
 
@@ -1124,7 +1124,7 @@ as internal buffering of data.
 
 .. function:: fdatasync(fd)
 
-   Force write of file with filedescriptor *fd* to disk. Does not force update of
+   Force write of file with file descriptor *fd* to disk. Does not force update of
    metadata.
 
    .. availability:: Unix, not macOS, not iOS.
@@ -1173,7 +1173,7 @@ as internal buffering of data.
 
 .. function:: fsync(fd)
 
-   Force write of file with filedescriptor *fd* to disk.  On Unix, this calls the
+   Force write of file with file descriptor *fd* to disk.  On Unix, this calls the
    native :c:func:`!fsync` function; on Windows, the MS :c:func:`!_commit` function.
 
    If you're starting with a buffered Python :term:`file object` *f*, first do
@@ -1662,7 +1662,7 @@ or `the MSDN <https://msdn.microsoft.com/en-us/library/z0kc8e3z.aspx>`_ on Windo
    Write the *buffers* contents to file descriptor *fd* at an offset *offset*,
    leaving the file offset unchanged.  *buffers* must be a sequence of
    :term:`bytes-like objects <bytes-like object>`. Buffers are processed in
-   array order. Entire contents of the first buffer is written before
+   array order. The entire contents of the first buffer are written before
    proceeding to the second, and so on.
 
    The flags argument contains a bitwise OR of zero or more of the following
@@ -1692,7 +1692,7 @@ or `the MSDN <https://msdn.microsoft.com/en-us/library/z0kc8e3z.aspx>`_ on Windo
 .. data:: RWF_DSYNC
 
    Provide a per-write equivalent of the :data:`O_DSYNC` :func:`os.open` flag.
-   This flag effect applies only to the data range written by the system call.
+   This flag's effect applies only to the data range written by the system call.
 
    .. availability:: Linux >= 4.7.
 
@@ -1702,7 +1702,7 @@ or `the MSDN <https://msdn.microsoft.com/en-us/library/z0kc8e3z.aspx>`_ on Windo
 .. data:: RWF_SYNC
 
    Provide a per-write equivalent of the :data:`O_SYNC` :func:`os.open` flag.
-   This flag effect applies only to the data range written by the system call.
+   This flag's effect applies only to the data range written by the system call.
 
    .. availability:: Linux >= 4.7.
 
@@ -1760,7 +1760,7 @@ or `the MSDN <https://msdn.microsoft.com/en-us/library/z0kc8e3z.aspx>`_ on Windo
    :ref:`buffer object <bufferobjects>` *buffer*.
 
    The *buffer* should be mutable and :term:`bytes-like <bytes-like object>`. On
-   success, returns the number of bytes read. Less bytes may be read than the
+   success, returns the number of bytes read. Fewer bytes may be read than the
    size of the buffer. The underlying system call will be retried when
    interrupted by a signal, unless the signal handler raises an exception.
    Other errors will not be retried and an error will be raised.
@@ -1817,7 +1817,7 @@ or `the MSDN <https://msdn.microsoft.com/en-us/library/z0kc8e3z.aspx>`_ on Windo
    .. versionadded:: 3.3
 
    .. versionchanged:: 3.9
-      Parameters *out* and *in* was renamed to *out_fd* and *in_fd*.
+      Parameters *out* and *in* were renamed to *out_fd* and *in_fd*.
 
 
 .. data:: SF_NODISKIO
@@ -1867,7 +1867,7 @@ or `the MSDN <https://msdn.microsoft.com/en-us/library/z0kc8e3z.aspx>`_ on Windo
    *offset_src*, to file descriptor *dst*, starting from offset *offset_dst*.
 
    The splicing behaviour can be modified by specifying a *flags* value.
-   Any of the following variables may used, combined using bitwise OR
+   Any of the following variables may be used, combined using bitwise OR
    (the ``|`` operator):
 
    * If :const:`SPLICE_F_MOVE` is specified,
@@ -1993,7 +1993,7 @@ or `the MSDN <https://msdn.microsoft.com/en-us/library/z0kc8e3z.aspx>`_ on Windo
 
    Write the contents of *buffers* to file descriptor *fd*. *buffers* must be
    a sequence of :term:`bytes-like objects <bytes-like object>`. Buffers are
-   processed in array order. Entire contents of the first buffer is written
+   processed in array order. The entire contents of the first buffer are written
    before proceeding to the second, and so on.
 
    Returns the total number of bytes actually written.
@@ -2528,7 +2528,7 @@ features:
    points that are not associated with a volume will not be returned by
    this function.
 
-   The mount points return by this function will be absolute paths, and
+   The mount points returned by this function will be absolute paths, and
    may be longer than the drive name.
 
    Raises :exc:`OSError` if the volume is not recognized or if an error
@@ -2661,7 +2661,7 @@ features:
    .. note::
 
       :func:`makedirs` will become confused if the path elements to create
-      include :data:`pardir` (eg. ".." on UNIX systems).
+      include :data:`pardir` (for example, ".." on UNIX systems).
 
    This function handles UNC paths correctly.
 
@@ -2814,7 +2814,7 @@ features:
    If the *path* is a string object (directly or indirectly through a
    :class:`PathLike` interface) or a file descriptor, the result will be a
    string object, and the call may raise a UnicodeDecodeError. If the *path*
-   is a bytes object (direct or indirectly), the result will be a bytes object.
+   is a bytes object (directly or indirectly), the result will be a bytes object.
 
    When trying to resolve a path that may contain links, use
    :func:`~os.path.realpath` to properly handle recursion and platform
@@ -3144,7 +3144,7 @@ features:
       with :func:`stat.S_ISDIR` to fetch up-to-date information.
 
       On the first, uncached call, no system call is required in most cases.
-      Specifically, for non-symlinks, neither Windows or Unix require a system
+      Specifically, for non-symlinks, neither Windows nor Unix requires a system
       call, except on certain Unix file systems, such as network file systems,
       that return ``dirent.d_type == DT_UNKNOWN``. If the entry is a symlink,
       a system call will be required to follow the symlink unless
@@ -3176,7 +3176,7 @@ features:
       :func:`os.path.islink` to fetch up-to-date information.
 
       On the first, uncached call, no system call is required in most cases.
-      Specifically, neither Windows or Unix require a system call, except on
+      Specifically, neither Windows nor Unix requires a system call, except on
       certain Unix file systems, such as network file systems, that return
       ``dirent.d_type == DT_UNKNOWN``.
 
@@ -3919,7 +3919,7 @@ features:
 
    .. attribute:: f_ffree
 
-      Number of free files entries.
+      Number of free file entries.
 
    .. attribute:: f_favail
 
@@ -4481,7 +4481,7 @@ The following flags are used in :attr:`statvfs_result.f_flag`.
 
 .. function:: eventfd(initval[, flags=os.EFD_CLOEXEC])
 
-   Create and return an event file descriptor. The file descriptors supports
+   Create and return an event file descriptor. The file descriptor supports
    raw :func:`read` and :func:`write` with a buffer size of 8,
    :func:`~select.select`, :func:`~select.poll` and similar. See man page
    :manpage:`eventfd(2)` for more information.  By default, the
@@ -4601,7 +4601,7 @@ Naturally, they are all only available on Linux.
    converted to an :class:`int` by ``int.from_bytes(x, byteorder=sys.byteorder)``.
 
    :func:`~select.select` and :func:`~select.poll` can be used to wait until
-   timer expires and the file descriptor is readable.
+   the timer expires and the file descriptor is readable.
 
    *clockid* must be a valid :ref:`clock ID <time-clock-id-constants>`,
    as defined in the :py:mod:`time` module:
@@ -4758,7 +4758,7 @@ Naturally, they are all only available on Linux.
 
 .. data:: TFD_CLOEXEC
 
-   A flag for the :func:`timerfd_create` function,
+   A flag for the :func:`timerfd_create` function.
    If :const:`TFD_CLOEXEC` is set as a flag, set close-on-exec flag for new file
    descriptor.
 
@@ -4856,7 +4856,7 @@ These functions are all available on Linux only.
    :data:`XATTR_REPLACE` or :data:`XATTR_CREATE`. If :data:`XATTR_REPLACE` is
    given and the attribute does not exist, ``ENODATA`` will be raised.
    If :data:`XATTR_CREATE` is given and the attribute already exists, the
-   attribute will not be created and ``EEXISTS`` will be raised.
+   attribute will not be created and ``EEXIST`` will be raised.
 
    This function can support :ref:`specifying a file descriptor <path_fd>` and
    :ref:`not following symlinks <follow_symlinks>`.
@@ -5333,7 +5333,7 @@ written in Python, such as a mail server's external command delivery program.
    The return value is an open file object
    connected to the pipe, which can be read or written depending on whether *mode*
    is ``'r'`` (default) or ``'w'``.
-   The *buffering* argument have the same meaning as
+   The *buffering* argument has the same meaning as
    the corresponding argument to the built-in :func:`open` function. The
    returned file object reads or writes text strings rather than bytes.
 
@@ -5389,7 +5389,7 @@ written in Python, such as a mail server's external command delivery program.
    The *file_actions* argument may be a sequence of tuples describing actions
    to take on specific file descriptors in the child process between the C
    library implementation's :c:func:`fork` and :c:func:`exec` steps.
-   The first item in each tuple must be one of the three type indicator
+   The first item in each tuple must be one of the three type indicators
    listed below describing the remaining tuple elements:
 
    .. data:: POSIX_SPAWN_OPEN
@@ -5453,7 +5453,7 @@ written in Python, such as a mail server's external command delivery program.
 
    The *scheduler* argument must be a tuple containing the (optional) scheduler
    policy and an instance of :class:`sched_param` with the scheduler parameters.
-   A value of ``None`` in the place of the scheduler policy indicates that is
+   A value of ``None`` in the place of the scheduler policy indicates that it is
    not being provided. This argument is a combination of the C library
    :c:macro:`!POSIX_SPAWN_SETSCHEDPARAM` and :c:macro:`!POSIX_SPAWN_SETSCHEDULER`
    flags.
@@ -5615,7 +5615,7 @@ written in Python, such as a mail server's external command delivery program.
    Possible value for the *mode* parameter to the :func:`spawn\* <spawnl>` family of
    functions.  If this is given as *mode*, the :func:`spawn\* <spawnl>` functions will not
    return until the new process has run to completion and will return the exit code
-   of the process the run is successful, or ``-signal`` if a signal kills the
+   of the process if the run is successful, or ``-signal`` if a signal kills the
    process.
 
    .. availability:: Unix, Windows.
@@ -5640,7 +5640,7 @@ written in Python, such as a mail server's external command delivery program.
    When *operation* is not specified, this acts like double-clicking
    the file in Windows Explorer, or giving the file name as an argument to the
    :program:`start` command from the interactive command shell: the file is opened
-   with whatever application (if any) its extension is associated.
+   with whatever application (if any) its extension is associated with.
 
    When another *operation* is given, it must be a "command verb" that specifies
    what should be done with the file. Common verbs documented by Microsoft are ``'open'``,
@@ -5663,7 +5663,7 @@ written in Python, such as a mail server's external command delivery program.
    There is no option to wait for the application to close, and no way to retrieve
    the application's exit status.  The *path* parameter is relative to the current
    directory or *cwd*.  If you want to use an absolute path, make sure the first
-   character is not a slash (``'/'``)  Use :mod:`pathlib` or the
+   character is not a slash (``'/'``).  Use :mod:`pathlib` or the
    :func:`os.path.normpath` function to ensure that paths are properly encoded for
    Win32.
 
@@ -5852,7 +5852,7 @@ written in Python, such as a mail server's external command delivery program.
    :func:`wait4`.
 
    :func:`waitstatus_to_exitcode` can be used to convert the exit status into an
-   exitcode.
+   exit code.
 
    .. availability:: Unix, not WASI, not Android, not iOS.
 
@@ -5866,7 +5866,7 @@ written in Python, such as a mail server's external command delivery program.
    to :func:`waitpid`.
 
    :func:`waitstatus_to_exitcode` can be used to convert the exit status into an
-   exitcode.
+   exit code.
 
    .. availability:: Unix, not WASI, not Android, not iOS.
 
@@ -5880,7 +5880,7 @@ written in Python, such as a mail server's external command delivery program.
    how *id* is interpreted:
 
    * :data:`!P_PID` - wait for the child whose PID is *id*.
-   * :data:`!P_PGID` - wait for any child whose progress group ID is *id*.
+   * :data:`!P_PGID` - wait for any child whose process group ID is *id*.
    * :data:`!P_ALL` - wait for any child; *id* is ignored.
    * :data:`!P_PIDFD` - wait for the child identified by the file descriptor
      *id* (a process file descriptor created with :func:`pidfd_open`).
@@ -6054,7 +6054,7 @@ used to determine the disposition of a process.
 
 .. function:: WIFEXITED(status)
 
-   Return ``True`` if the process exited terminated normally, that is,
+   Return ``True`` if the process terminated normally, that is,
    by calling ``exit()`` or ``_exit()``, or by returning from ``main()``;
    otherwise return ``False``.
 
@@ -6279,7 +6279,7 @@ Miscellaneous System Information
 .. function:: getloadavg()
 
    Return the number of processes in the system run queue averaged over the last
-   1, 5, and 15 minutes or raises :exc:`OSError` if the load average was
+   1, 5, and 15 minutes or raise :exc:`OSError` if the load average was
    unobtainable.
 
    .. availability:: Unix.
@@ -6423,7 +6423,7 @@ Random numbers
 
 .. function:: getrandom(size, flags=0)
 
-   Get up to *size* random bytes. The function can return less bytes than
+   Get up to *size* random bytes. The function can return fewer bytes than
    requested.
 
    These bytes can be used to seed user-space random number generators or for
@@ -6455,7 +6455,7 @@ Random numbers
 
    On Linux, if the ``getrandom()`` syscall is available, it is used in
    blocking mode: block until the system urandom entropy pool is initialized
-   (128 bits of entropy are collected by the kernel). See the :pep:`524` for
+   (128 bits of entropy are collected by the kernel). See :pep:`524` for
    the rationale. On Linux, the :func:`getrandom` function can be used to get
    random bytes in non-blocking mode (using the :data:`GRND_NONBLOCK` flag) or
    to poll until the system urandom entropy pool is initialized.

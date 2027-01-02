@@ -298,7 +298,7 @@ XMLParser Objects
    where instead of causing denial of service through quadratic runtime
    from reparsing large tokens, reparsing of unfinished tokens is now delayed
    by default until a sufficient amount of input is reached.
-   Due to this delay, registered handlers may — depending of the sizing of
+   Due to this delay, registered handlers may — depending on the sizing of
    input chunks pushed to Expat — no longer be called right after pushing new
    input to the parser.  Where immediate feedback and taking over responsibility
    of protecting against denial of service from large tokens are both wanted,
@@ -1162,7 +1162,7 @@ The ``errors`` module has the following attributes:
 
 .. data:: XML_ERROR_RESERVED_NAMESPACE_URI
 
-   An attempt was made to bind the URI of one the reserved namespace
+   An attempt was made to bind the URI of one of the reserved namespace
    prefixes ``xml`` and ``xmlns`` to another namespace prefix.
 
 
@@ -1184,7 +1184,7 @@ The ``errors`` module has the following attributes:
 
 .. data:: XML_ERROR_NOT_STARTED
 
-   The parser was tried to be stopped or suspended before it started.
+   An attempt was made to stop or suspend the parser before it started.
 
    .. versionadded:: 3.14
 

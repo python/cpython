@@ -206,7 +206,7 @@ as pointer to the memory block that contains their data (:c:expr:`char *` or
 :c:expr:`wchar_t *`).  Python integers are passed as the platform's default C
 :c:expr:`int` type, their value is masked to fit into the C type.
 
-Before we move on calling functions with other parameter types, we have to learn
+Before we move on to calling functions with other parameter types, we have to learn
 more about :mod:`!ctypes` data types.
 
 
@@ -525,7 +525,7 @@ Calling functions with your own custom data types
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 You can also customize :mod:`!ctypes` argument conversion to allow instances of
-your own classes be used as function arguments. :mod:`!ctypes` looks for an
+your own classes to be used as function arguments. :mod:`!ctypes` looks for an
 :attr:`!_as_parameter_` attribute and uses this as the function argument. The
 attribute must be an integer, string, bytes, a :mod:`!ctypes` instance, or an
 object with an :attr:`!_as_parameter_` attribute::
@@ -690,7 +690,7 @@ useful to check for error return values and automatically raise an exception::
 
 ``WinError`` is a function which will call Windows ``FormatMessage()`` api to
 get the string representation of an error code, and *returns* an exception.
-``WinError`` takes an optional error code parameter, if no one is used, it calls
+``WinError`` takes an optional error code parameter, if none is used, it calls
 :func:`GetLastError` to retrieve it.
 
 Please note that a much more powerful error checking mechanism is available
@@ -922,7 +922,7 @@ Instances are created in the usual way, by calling the class::
    for pt in arr:
        print(pt.x, pt.y)
 
-The above code print a series of ``0 0`` lines, because the array contents is
+The above code prints a series of ``0 0`` lines, because the array contents are
 initialized to zeros.
 
 Initializers of the correct type can also be specified::
@@ -1054,7 +1054,7 @@ Thread safety without the GIL
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 From Python 3.13 onward, the :term:`GIL` can be disabled on the :term:`free-threaded build`.
-In ctypes, reads and writes to a single object concurrently is safe, but not across multiple objects:
+In ctypes, reads and writes to a single object concurrently are safe, but not across multiple objects:
 
    .. code-block:: pycon
 
@@ -1240,7 +1240,7 @@ factory function creates types for callback functions using the ``stdcall``
 calling convention.
 
 Both of these factory functions are called with the result type as first
-argument, and the callback functions expected argument types as the remaining
+argument, and the callback function's expected argument types as the remaining
 arguments.
 
 I will present an example here which uses the standard C library's
@@ -1370,7 +1370,7 @@ Some shared libraries not only export functions, they also export variables. An
 example in the Python library itself is the :c:data:`Py_Version`, Python
 runtime version number encoded in a single constant integer.
 
-:mod:`!ctypes` can access values like this with the :meth:`~_CData.in_dll` class methods of
+:mod:`!ctypes` can access values like this with the :meth:`~_CData.in_dll` class method of
 the type.  *pythonapi* is a predefined symbol giving access to the Python C
 api::
 
@@ -1468,7 +1468,7 @@ contents of ``temp0`` into ``rc`` 's buffer.  This, in turn, changes the
 contents of ``temp1``. So, the last assignment ``rc.b = temp1``, doesn't have
 the expected effect.
 
-Keep in mind that retrieving sub-objects from Structure, Unions, and Arrays
+Keep in mind that retrieving sub-objects from Structures, Unions, and Arrays
 doesn't *copy* the sub-object, instead it retrieves a wrapper object accessing
 the root-object's underlying buffer.
 
@@ -1504,7 +1504,7 @@ Variable-sized data types
 The :func:`resize` function can be used to resize the memory buffer of an
 existing ctypes object.  The function takes the object as first argument, and
 the requested size in bytes as the second argument.  The memory block cannot be
-made smaller than the natural memory block specified by the objects type, a
+made smaller than the natural memory block specified by the object's type, a
 :exc:`ValueError` is raised if this is tried::
 
    >>> short_array = (c_short * 4)()
@@ -1691,7 +1691,7 @@ way is to instantiate :py:class:`CDLL` or one of its subclasses:
    Functions in this library use the ``stdcall`` calling convention, and are
    assumed to return the windows specific :class:`HRESULT` code.  :class:`HRESULT`
    values contain information specifying whether the function call failed or
-   succeeded, together with additional error code.  If the return value signals a
+   succeeded, together with an additional error code.  If the return value signals a
    failure, an :class:`OSError` is automatically raised.
 
    .. availability:: Windows
@@ -2147,7 +2147,7 @@ different ways, depending on the type and number of the parameters in the call:
 
    Returns a foreign function that will call a COM method. *vtbl_index* is
    the index into the virtual function table, a small non-negative
-   integer. *name* is name of the COM method. *iid* is an optional pointer to
+   integer. *name* is the name of the COM method. *iid* is an optional pointer to
    the interface identifier which is used in extended error reporting.
 
    If *iid* is not specified, an :exc:`OSError` is raised if the COM method
@@ -2214,7 +2214,7 @@ The ``MessageBox`` foreign function can now be called in these ways::
 
 A second example demonstrates output parameters.  The win32 ``GetWindowRect``
 function retrieves the dimensions of a specified window by copying them into
-``RECT`` structure that the caller has to supply.  Here is the C declaration::
+a ``RECT`` structure that the caller has to supply.  Here is the C declaration::
 
    WINUSERAPI BOOL WINAPI
    GetWindowRect(
@@ -2238,7 +2238,7 @@ RECT instance, when called.
 Output parameters can be combined with the :attr:`~_CFuncPtr.errcheck` protocol to do
 further output processing and error checking.  The win32 ``GetWindowRect`` api
 function returns a ``BOOL`` to signal success or failure, so this function could
-do the error checking, and raises an exception when the api call failed::
+do the error checking, and raise an exception when the api call failed::
 
    >>> def errcheck(result, func, args):
    ...     if not result:
@@ -2294,7 +2294,7 @@ Utility functions
       (((char *)&obj) + offset)
 
    The returned object can only be used as a foreign function call parameter.
-   It behaves similar to ``pointer(obj)``, but the construction is a lot faster.
+   It behaves similarly to ``pointer(obj)``, but the construction is a lot faster.
 
 
 .. function:: CopyComPointer(src, dst)
@@ -2487,7 +2487,7 @@ Utility functions
 
    This function resizes the internal memory buffer of *obj*, which must be an
    instance of a ctypes type.  It is not possible to make the buffer smaller
-   than the native size of the objects type, as given by ``sizeof(type(obj))``,
+   than the native size of the object's type, as given by ``sizeof(type(obj))``,
    but it is possible to enlarge the buffer.
 
 
@@ -2581,7 +2581,7 @@ Data types
 
    This non-public class is the common base class of all ctypes data types.
    Among other things, all ctypes type instances contain a memory block that
-   hold C compatible data; the address of the memory block is returned by the
+   holds C compatible data; the address of the memory block is returned by the
    :func:`addressof` helper function. Another instance variable is exposed as
    :attr:`_objects`; this contains other Python objects that need to be kept
    alive in case the memory block contains pointers.
@@ -2642,7 +2642,7 @@ Data types
    .. attribute:: __pointer_type__
 
       The pointer type that was created by calling
-      :func:`POINTER` for corresponding ctypes data type. If a pointer type
+      :func:`POINTER` for the corresponding ctypes data type. If a pointer type
       was not yet created, the attribute is missing.
 
       .. versionadded:: 3.14
@@ -2679,7 +2679,7 @@ Fundamental data types
    This non-public class is the base class of all fundamental ctypes data
    types. It is mentioned here because it contains the common attributes of the
    fundamental ctypes data types.  :class:`_SimpleCData` is a subclass of
-   :class:`_CData`, so it inherits their methods and attributes. ctypes data
+   :class:`_CData`, so it inherits its methods and attributes. ctypes data
    types that are not and do not contain pointers can now be pickled.
 
    Instances have a single attribute:
@@ -2726,7 +2726,7 @@ converted to native Python types.  In other words, if a foreign function has a
 object or ``None`` for a ``NULL`` pointer, *not* a :class:`c_char_p` instance.
 
 Subclasses of fundamental data types do *not* inherit this behavior. So, if a
-foreign functions :attr:`!restype` is a subclass of :class:`c_void_p`, you will
+foreign function's :attr:`!restype` is a subclass of :class:`c_void_p`, you will
 receive an instance of this subclass from the function call. Of course, you can
 get the value of the pointer by accessing the ``value`` attribute.
 
@@ -2958,7 +2958,7 @@ These are the fundamental ctypes data types:
 
 .. class:: HRESULT
 
-   Represents a :c:type:`!HRESULT` value, which contains success or
+   Represents an :c:type:`!HRESULT` value, which contains success or
    error information for a function or method call.
 
    .. availability:: Windows
@@ -3555,7 +3555,7 @@ fields, or any other data types containing pointer type fields.
       assigned, otherwise it will have no effect.
 
       The fields listed in this variable must be structure or union type fields.
-      :mod:`!ctypes` will create descriptors in the structure type that allows
+      :mod:`!ctypes` will create descriptors in the structure type that allow
       accessing the nested fields directly, without the need to create the
       structure or union field.
 
@@ -3576,7 +3576,7 @@ fields, or any other data types containing pointer type fields.
 
       The ``TYPEDESC`` structure describes a COM data type, the ``vt`` field
       specifies which one of the union fields is valid.  Since the ``u`` field
-      is defined as anonymous field, it is now possible to access the members
+      is defined as an anonymous field, it is now possible to access the members
       directly off the TYPEDESC instance. ``td.lptdesc`` and ``td.u.lptdesc``
       are equivalent, but the former is faster since it does not need to create
       a temporary union instance::
@@ -3594,7 +3594,7 @@ fields, or any other data types containing pointer type fields.
 
    Structure and union constructors accept both positional and keyword
    arguments.  Positional arguments are used to initialize member fields in the
-   same order as they are appear in :attr:`_fields_`.  Keyword arguments in the
+   same order as they appear in :attr:`_fields_`.  Keyword arguments in the
    constructor are interpreted as attribute assignments, so they will initialize
    :attr:`_fields_` with the same name, or create new attributes for names not
    present in :attr:`_fields_`.
@@ -3834,7 +3834,7 @@ Arrays and pointers
 
    .. attribute:: contents
 
-        Returns the object to which to pointer points.  Assigning to this
+        Returns the object to which the pointer points.  Assigning to this
         attribute changes the pointer to point to the assigned object.
 
 

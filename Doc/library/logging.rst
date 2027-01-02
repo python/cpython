@@ -235,7 +235,7 @@ in a module, ``__name__`` is the module's name in the Python package namespace.
 
    .. method:: Logger.getChild(suffix)
 
-      Returns a logger which is a descendant to this logger, as determined by the suffix.
+      Returns a logger which is a descendant of this logger, as determined by the suffix.
       Thus, ``logging.getLogger('abc').getChild('def.ghi')`` would return the same
       logger as would be returned by ``logging.getLogger('abc.def.ghi')``. This is a
       convenience method, useful when the parent logger is named using e.g. ``__name__``
@@ -1194,12 +1194,12 @@ functions.
       to allow developers more control over how the :class:`LogRecord`
       representing a logging event is constructed.
 
-   See :func:`setLogRecordFactory` for more information about the how the
+   See :func:`setLogRecordFactory` for more information about how the
    factory is called.
 
 .. function:: debug(msg, *args, **kwargs)
 
-   This is a convenience function that calls :meth:`Logger.debug`, on the root
+   This is a convenience function that calls :meth:`Logger.debug` on the root
    logger. The handling of the arguments is in every way identical
    to what is described in that method.
 
@@ -1307,7 +1307,7 @@ functions.
    passed in, the corresponding string representation is returned.
 
    The *level* parameter also accepts a string representation of the level such
-   as 'INFO'. In such cases, this functions returns the corresponding numeric
+   as 'INFO'. In such cases, this function returns the corresponding numeric
    value of the level.
 
    If no matching numeric or string value is passed in, the string

@@ -49,7 +49,7 @@ But it can also cause pathological cases:
   give different results than comparing B to A and reversing the result.
 
 By default, if the second input sequence is at least 200 items long, items
-that account for more than 1% it are considered *junk*.
+that account for more than 1% of it are considered *junk*.
 
 Depending on your data, you should consider turning this heuristic off
 (setting :class:`~difflib.SequenceMatcher`'s *autojunk* argument to ``False``)
@@ -350,7 +350,7 @@ Diff generation
    usually works better than using this function.
 
    *charjunk*: A function that accepts a character (a string of length 1), and
-   returns if the character is junk, or false if not. The default is module-level
+   returns true if the character is junk, or false if not. The default is module-level
    function :func:`IS_CHARACTER_JUNK`, which filters out whitespace characters (a
    blank or tab; it's a bad idea to include newline in this!).
 

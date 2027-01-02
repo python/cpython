@@ -78,7 +78,7 @@ The module provides the following classes:
 
    A subclass of :class:`HTTPConnection` that uses SSL for communication with
    secure servers.  Default port is ``443``.  If *context* is specified, it
-   must be a :class:`ssl.SSLContext` instance describing the various SSL
+   must be an :class:`ssl.SSLContext` instance describing the various SSL
    options.
 
    Please read :ref:`ssl-security` for more information on best practices.
@@ -131,7 +131,7 @@ This module provides the following function:
 
 .. function:: parse_headers(fp)
 
-   Parse the headers from a file pointer *fp* representing a HTTP
+   Parse the headers from a file pointer *fp* representing an HTTP
    request/response. The file has to be a :class:`~io.BufferedIOBase` reader
    (i.e. not text) and must provide a valid :rfc:`5322` style header.
 
@@ -142,7 +142,7 @@ This module provides the following function:
    After returning, the file pointer *fp* is ready to read the HTTP body.
 
    .. note::
-      :meth:`parse_headers` does not parse the start-line of a HTTP message;
+      :meth:`parse_headers` does not parse the start-line of an HTTP message;
       it only parses the ``Name: value`` lines. The file has to be ready to
       read these field lines, so the first line should already be consumed
       before calling the function.
@@ -209,7 +209,7 @@ The following exceptions are raised as appropriate:
 
 .. exception:: BadStatusLine
 
-   A subclass of :exc:`HTTPException`.  Raised if a server responds with a HTTP
+   A subclass of :exc:`HTTPException`.  Raised if a server responds with an HTTP
    status code that we don't understand.
 
 
@@ -295,7 +295,7 @@ HTTPConnection Objects
    open :term:`file object`, or an iterable of :class:`bytes`.  If *body*
    is a string, it is encoded as ISO-8859-1, the default for HTTP.  If it
    is a bytes-like object, the bytes are sent as is.  If it is a :term:`file
-   object`, the contents of the file is sent; this file object should
+   object`, the contents of the file are sent; this file object should
    support at least the ``read()`` method.  If the file object is an
    instance of :class:`io.TextIOBase`, the data returned by the ``read()``
    method will be encoded as ISO-8859-1, otherwise the data returned by
@@ -345,7 +345,7 @@ HTTPConnection Objects
    .. note::
 
       Note that you must have read the whole response or call :meth:`close`
-      if :meth:`getresponse` raised an non-:exc:`ConnectionError` exception
+      if :meth:`getresponse` raised a non-:exc:`ConnectionError` exception
       before you can send a new request to the server.
 
    .. versionchanged:: 3.2
@@ -425,14 +425,14 @@ HTTPConnection Objects
    the CONNECT request. Non-string header values are converted to strings via
    :func:`str`.
 
-   As HTTP/1.1 is used for HTTP CONNECT tunnelling request, `as per the RFC
-   <https://datatracker.ietf.org/doc/html/rfc7231#section-4.3.6>`_, a HTTP ``Host:``
+   As HTTP/1.1 is used for HTTP CONNECT tunnelling requests, `as per the RFC
+   <https://datatracker.ietf.org/doc/html/rfc7231#section-4.3.6>`_, an HTTP ``Host:``
    header must be provided, matching the authority-form of the request target
-   provided as the destination for the CONNECT request. If a HTTP ``Host:``
+   provided as the destination for the CONNECT request. If an HTTP ``Host:``
    header is not provided via the headers argument, one is generated and
    transmitted automatically.
 
-   For example, to tunnel through a HTTPS proxy server running locally on port
+   For example, to tunnel through an HTTPS proxy server running locally on port
    8080, we would pass the address of the proxy to the :class:`HTTPSConnection`
    constructor, and the address of the host that we eventually want to reach to
    the :meth:`~HTTPConnection.set_tunnel` method::
@@ -511,7 +511,7 @@ also send your request step by step, by using the four functions below.
 
    If an ``Expect: 100-Continue`` header is sent, the optional
    *continue_timeout* parameter sets how many seconds the client will wait for
-   a ``100 Continue`` response before sending the message body,    It must be
+   a ``100 Continue`` response before sending the message body.  It must be
    greater than zero, otherwise :exc:`ValueError` is raised.
 
    .. versionchanged:: 3.16
@@ -615,7 +615,7 @@ statement.
 
 .. attribute:: HTTPResponse.msg
 
-   A :class:`http.client.HTTPMessage` instance containing the response
+   An :class:`http.client.HTTPMessage` instance containing the response
    headers.  :class:`http.client.HTTPMessage` is a subclass of
    :class:`email.message.Message`.
 

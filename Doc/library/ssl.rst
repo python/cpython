@@ -64,7 +64,7 @@ by SSL sockets created through the :meth:`SSLContext.wrap_socket` method.
    :pep:`644` has been implemented. The ssl module requires OpenSSL 1.1.1
    or newer.
 
-   Use of deprecated constants and functions result in deprecation warnings.
+   Use of deprecated constants and functions results in deprecation warnings.
 
 
 Functions, constants, and exceptions
@@ -167,7 +167,7 @@ purposes.
 
    .. note::
       If you find that when certain older clients or servers attempt to connect
-      with a :class:`SSLContext` created by this function that they get an error
+      with an :class:`SSLContext` created by this function, they get an error
       stating "Protocol or cipher suite mismatch", it may be that they only
       support SSL3.0 which this function excludes using the
       :data:`OP_NO_SSLv3`. SSL3.0 is widely considered to be `completely broken
@@ -294,7 +294,7 @@ Exceptions
 .. exception:: SSLSyscallError
 
    A subclass of :exc:`SSLError` raised when a system error was encountered
-   while trying to fulfill an operation on a SSL socket.  Unfortunately,
+   while trying to fulfill an operation on an SSL socket.  Unfortunately,
    there is no easy way to inspect the original errno number.
 
    .. versionadded:: 3.3
@@ -546,7 +546,7 @@ Constants
 
    In server mode, a client certificate request is sent to the client.  The
    client may either ignore the request or send a certificate in order
-   perform TLS client cert authentication.  If the client chooses to send
+   to perform TLS client cert authentication.  If the client chooses to send
    a certificate, it is verified.  Any verification error immediately aborts
    the TLS handshake.
 
@@ -581,8 +581,8 @@ Constants
 .. data:: VERIFY_DEFAULT
 
    Possible value for :attr:`SSLContext.verify_flags`. In this mode, certificate
-   revocation lists (CRLs) are not checked. By default OpenSSL does neither
-   require nor verify CRLs.
+   revocation lists (CRLs) are not checked. By default OpenSSL neither
+   requires nor verifies CRLs.
 
    .. versionadded:: 3.4
 
@@ -612,7 +612,7 @@ Constants
 
 .. data:: VERIFY_ALLOW_PROXY_CERTS
 
-   Possible value for :attr:`SSLContext.verify_flags` to enables proxy
+   Possible value for :attr:`SSLContext.verify_flags` to enable proxy
    certificate verification.
 
    .. versionadded:: 3.10
@@ -658,7 +658,7 @@ Constants
 .. data:: PROTOCOL_TLS_CLIENT
 
    Auto-negotiate the highest protocol version that both the client and
-   server support, and configure the context client-side connections. The
+   server support, and configure the context for client-side connections. The
    protocol enables :data:`CERT_REQUIRED` and
    :attr:`~SSLContext.check_hostname` by default.
 
@@ -667,7 +667,7 @@ Constants
 .. data:: PROTOCOL_TLS_SERVER
 
    Auto-negotiate the highest protocol version that both the client and
-   server support, and configure the context server-side connections.
+   server support, and configure the context for server-side connections.
 
    .. versionadded:: 3.6
 
@@ -943,7 +943,7 @@ Constants
 
 .. data:: HAS_NEVER_CHECK_COMMON_NAME
 
-   Whether the OpenSSL library has built-in support not checking subject
+   Whether the OpenSSL library has built-in support for not checking subject
    common name and :attr:`SSLContext.hostname_checks_common_name` is
    writeable.
 
@@ -1290,7 +1290,7 @@ SSL sockets
       of the shutdown.
 
    .. deprecated:: 3.6
-      It is deprecated to create a :class:`SSLSocket` instance directly, use
+      It is deprecated to create an :class:`SSLSocket` instance directly, use
       :meth:`SSLContext.wrap_socket` to wrap a socket.
 
    .. versionchanged:: 3.7
@@ -1454,7 +1454,7 @@ SSL sockets also have the following additional methods and attributes:
 
    Returns verified certificate chain provided by the other
    end of the SSL channel as a list of DER-encoded bytes.
-   If certificate verification was disabled method acts the same as
+   If certificate verification was disabled, this method acts the same as
    :meth:`~SSLSocket.get_unverified_chain`.
 
    The verified chain is not stored with a session, so the list is empty
@@ -1529,7 +1529,7 @@ SSL sockets also have the following additional methods and attributes:
    Get channel binding data for current connection, as a bytes object.  Returns
    ``None`` if not connected or the handshake has not been completed.
 
-   The *cb_type* parameter allow selection of the desired channel binding
+   The *cb_type* parameter allows selection of the desired channel binding
    type. Valid channel binding types are listed in the
    :data:`CHANNEL_BINDING_TYPES` list.  Currently only the 'tls-unique' channel
    binding, defined by :rfc:`5929`, is supported.  :exc:`ValueError` will be
@@ -1833,7 +1833,7 @@ to speed up repeated connections from the same clients.
    load CA certificates from other locations, too.
 
    The *purpose* flag specifies what kind of CA certificates are loaded. The
-   default settings :const:`Purpose.SERVER_AUTH` loads certificates, that are
+   default setting :const:`Purpose.SERVER_AUTH` loads certificates that are
    flagged and trusted for TLS web server authentication (client side
    sockets). :const:`Purpose.CLIENT_AUTH` loads CA certificates for client
    certificate verification on the server side.
@@ -1866,7 +1866,7 @@ to speed up repeated connections from the same clients.
    other peers' certificates when :data:`verify_mode` is other than
    :data:`CERT_NONE`.  At least one of *cafile* or *capath* must be specified.
 
-   This method can also load certification revocation lists (CRLs) in PEM or
+   This method can also load certificate revocation lists (CRLs) in PEM or
    DER format. In order to make use of CRLs, :attr:`SSLContext.verify_flags`
    must be configured properly.
 
@@ -1895,7 +1895,7 @@ to speed up repeated connections from the same clients.
    entry is a dict like the output of :meth:`SSLSocket.getpeercert`. Otherwise
    the method returns a list of DER-encoded certificates. The returned list
    does not contain certificates from *capath* unless a certificate was
-   requested and loaded by a SSL connection.
+   requested and loaded by an SSL connection.
 
    .. note::
       Certificates in a capath directory aren't loaded unless they have
@@ -1988,7 +1988,7 @@ to speed up repeated connections from the same clients.
 
    Set the allowed ciphers for sockets created with this context when
    connecting using TLS 1.3.  The *ciphersuites* argument should be a
-   colon-separate string of TLS 1.3 cipher names.  If no cipher can be
+   colon-separated string of TLS 1.3 cipher names.  If no cipher can be
    selected (because compile-time options or other configuration forbids
    use of all the specified ciphers), an :class:`SSLError` will be raised.
 
@@ -2161,7 +2161,7 @@ to speed up repeated connections from the same clients.
    methods and attributes are usable like
    :meth:`SSLSocket.selected_alpn_protocol` and :attr:`SSLSocket.context`.
    The :meth:`SSLSocket.getpeercert`, :meth:`SSLSocket.get_verified_chain`,
-   :meth:`SSLSocket.get_unverified_chain` :meth:`SSLSocket.cipher`
+   :meth:`SSLSocket.get_unverified_chain`, :meth:`SSLSocket.cipher`
    and :meth:`SSLSocket.compression` methods require that
    the TLS connection has progressed beyond the TLS Client Hello and therefore
    will not return meaningful values nor can they be called safely.
@@ -2340,7 +2340,7 @@ to speed up repeated connections from the same clients.
 .. attribute:: SSLContext.sslobject_class
 
    The return type of :meth:`SSLContext.wrap_bio`, defaults to
-   :class:`SSLObject`. The attribute can be overridden on instance of class
+   :class:`SSLObject`. The attribute can be overridden on instances of the class
    in order to return a custom subclass of :class:`SSLObject`.
 
    .. versionadded:: 3.7
@@ -2500,7 +2500,7 @@ to speed up repeated connections from the same clients.
 
    The flags for certificate verification operations. You can set flags like
    :data:`VERIFY_CRL_CHECK_LEAF` by ORing them together. By default OpenSSL
-   does neither require nor verify certificate revocation lists (CRLs).
+   neither requires nor verifies certificate revocation lists (CRLs).
 
    .. versionadded:: 3.4
 
@@ -2649,7 +2649,7 @@ Certificates
 ------------
 
 Certificates in general are part of a public-key / private-key system.  In this
-system, each *principal*, (which may be a machine, or a person, or an
+system, each *principal* (which may be a machine, or a person, or an
 organization) is assigned a unique two-part encryption key.  One part of the key
 is public, and is called the *public key*; the other part is kept secret, and is
 called the *private key*.  The two parts are related, in that if you encrypt a
@@ -2793,7 +2793,7 @@ should use the following idiom::
 Client-side operation
 ^^^^^^^^^^^^^^^^^^^^^
 
-This example creates a SSL context with the recommended security settings
+This example creates an SSL context with the recommended security settings
 for client sockets, including automatic certificate verification::
 
    >>> context = ssl.create_default_context()
@@ -2952,7 +2952,7 @@ the sockets in :ref:`non-blocking mode <ssl-nonblocking>` and use an event loop)
 Notes on non-blocking sockets
 -----------------------------
 
-SSL sockets behave slightly different than regular sockets in
+SSL sockets behave slightly differently than regular sockets in
 non-blocking mode. When working with non-blocking sockets, there are
 thus several things you need to be aware of:
 
@@ -2979,7 +2979,7 @@ thus several things you need to be aware of:
   and :meth:`SSLSocket.send` failures, and retry after another call to
   :func:`~select.select`.
 
-- Conversely, since the SSL layer has its own framing, a SSL socket may
+- Conversely, since the SSL layer has its own framing, an SSL socket may
   still have data available for reading without :func:`~select.select`
   being aware of it.  Therefore, you should first call
   :meth:`SSLSocket.recv` to drain any potentially available data, and then
@@ -3096,12 +3096,12 @@ provided.
      that are in violation of the protocol are reported via the
      :exc:`SSLEOFError` exception.
 
-   - The method :meth:`~SSLSocket.unwrap` call does not return anything,
+   - The method :meth:`~SSLSocket.unwrap` does not return anything,
      unlike for an SSL socket where it returns the underlying socket.
 
    - The *server_name_callback* callback passed to
      :meth:`SSLContext.set_servername_callback` will get an :class:`SSLObject`
-     instance instead of a :class:`SSLSocket` instance as its first parameter.
+     instance instead of an :class:`SSLSocket` instance as its first parameter.
 
    Some notes related to the use of :class:`SSLObject`:
 
@@ -3131,7 +3131,7 @@ purpose.  It wraps an OpenSSL memory BIO (Basic IO) object:
 
    .. attribute:: MemoryBIO.eof
 
-      A boolean indicating whether the memory BIO is current at the end-of-file
+      A boolean indicating whether the memory BIO is currently at the end-of-file
       position.
 
    .. method:: MemoryBIO.read(n=-1, /)
@@ -3186,7 +3186,7 @@ validation and hostname checking, and try to choose reasonably secure
 protocol and cipher settings.
 
 For example, here is how you would use the :class:`smtplib.SMTP` class to
-create a trusted, secure connection to a SMTP server::
+create a trusted, secure connection to an SMTP server::
 
    >>> import ssl, smtplib
    >>> smtp = smtplib.SMTP("mail.python.org", port=587)
@@ -3221,7 +3221,7 @@ This common check is automatically performed when
 :attr:`SSLContext.check_hostname` is enabled.
 
 .. versionchanged:: 3.7
-   Hostname matchings is now performed by OpenSSL. Python no longer uses
+   Hostname matching is now performed by OpenSSL. Python no longer uses
    :func:`!match_hostname`.
 
 In server mode, if you want to authenticate your clients using the SSL layer
@@ -3255,7 +3255,7 @@ Cipher selection
 ''''''''''''''''
 
 If you have advanced security requirements, fine-tuning of the ciphers
-enabled when negotiating a SSL session is possible through the
+enabled when negotiating an SSL session is possible through the
 :meth:`SSLContext.set_ciphers` method.  Starting from Python 3.2.3, the
 ssl module disables certain weak ciphers by default, but you may want
 to further restrict the cipher choice. Be sure to read OpenSSL's documentation
@@ -3268,7 +3268,7 @@ Multi-processing
 ^^^^^^^^^^^^^^^^
 
 If using this module as part of a multi-processed application (using,
-for example the :mod:`multiprocessing` or :mod:`concurrent.futures` modules),
+for example, the :mod:`multiprocessing` or :mod:`concurrent.futures` modules),
 be aware that OpenSSL's internal random number generator does not properly
 handle forked processes.  Applications must change the PRNG state of the
 parent process if they use any SSL feature with :func:`os.fork`.  Any
@@ -3283,7 +3283,7 @@ TLS 1.3
 
 .. versionadded:: 3.7
 
-The TLS 1.3 protocol behaves slightly differently than previous version
+The TLS 1.3 protocol behaves slightly differently than previous versions
 of TLS/SSL. Some new TLS 1.3 features are not yet available.
 
 - TLS 1.3 uses a disjunct set of cipher suites.  All AES-GCM and ChaCha20
