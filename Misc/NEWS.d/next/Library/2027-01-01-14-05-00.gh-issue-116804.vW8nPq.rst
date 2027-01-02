@@ -1,0 +1,2 @@
+Reduce memory growth in :func:`inspect.getmodule` by pruning cache entries
+for removed modules in batches on cache misses.

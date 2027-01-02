@@ -933,6 +933,32 @@ def getabsfile(object, _filename=None):
 
 modulesbyfile = {}
 _filesbymodname = {}
+_pending_paths = []
+_pending_names = []
+
+
+def _prune_module_caches(modules):
+    # A module can have both a normalized and a real path. Snapshot the
+    # keys once per sweep, but spread the work over successive cache misses.
+    if not _pending_paths and not _pending_names:
+        _pending_paths.extend(modulesbyfile)
+        _pending_names.extend(_filesbymodname)
+
+    for _ in range(min(256, len(_pending_paths))):
+        try:
+            path = _pending_paths.pop()
+        except IndexError:  # Another thread drained the batch.
+            break
+        if modulesbyfile.get(path) not in modules:
+            modulesbyfile.pop(path, None)
+    for _ in range(min(256, len(_pending_names))):
+        try:
+            name = _pending_names.pop()
+        except IndexError:
+            break
+        if name not in modules:
+            _filesbymodname.pop(name, None)
+
 
 def getmodule(object, _filename=None):
     """Return the module an object was defined in, or None if not found."""
@@ -953,7 +979,12 @@ def getmodule(object, _filename=None):
         return sys.modules.get(modulesbyfile[file])
     # Update the filename to module name cache and check yet again
     # Copy sys.modules in order to cope with changes while iterating
-    for modname, module in sys.modules.copy().items():
+    modules = sys.modules.copy()
+    limit = 4 * len(modules)
+    if (_pending_paths or _pending_names or
+            len(modulesbyfile) > limit or len(_filesbymodname) > limit):
+        _prune_module_caches(modules)
+    for modname, module in modules.items():
         if ismodule(module) and hasattr(module, '__file__'):
             f = module.__file__
             if f == _filesbymodname.get(modname, None):
