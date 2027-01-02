@@ -656,6 +656,17 @@ class TestPartialC(TestPartial, unittest.TestCase):
         self.assertIn('astr', r)
         self.assertIn("['sth']", r)
 
+    def test_keystr_deletes_key(self):
+        class EvilKey(str):
+            def __str__(self):
+                p.keywords.clear()
+                del self
+                return 123
+
+        p = self.partial(capture, **{EvilKey("a"): 1})
+        with self.assertRaises(TypeError):
+            repr(p)
+
     def test_placeholders_refcount_smoke(self):
         PH = self.module.Placeholder
         # sum supports vector call
