@@ -1,0 +1,3 @@
+Allow :class:`mailbox.mbox` and :class:`mailbox.MMDF` to read and write
+non-ASCII Unix ``From`` lines using UTF-8 with the ``surrogateescape`` error
+handler.

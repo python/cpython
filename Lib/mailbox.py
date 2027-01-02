@@ -836,7 +836,8 @@ class _mboxMMDF(_singlefileMailbox):
         """Return a Message representation or raise a KeyError."""
         start, stop = self._lookup(key)
         self._file.seek(start)
-        from_line = self._file.readline().replace(linesep, b'').decode('ascii')
+        from_line = self._file.readline().replace(linesep, b'')
+        from_line = from_line.decode('utf-8', 'surrogateescape')
         string = self._file.read(stop - self._file.tell())
         msg = self._message_factory(string.replace(linesep, b'\n'))
         msg.set_unixfrom(from_line)
@@ -879,12 +880,12 @@ class _mboxMMDF(_singlefileMailbox):
                 from_line = message
                 message = b''
         elif isinstance(message, _mboxMMDFMessage):
-            author = message.get_from().encode('ascii')
+            author = message.get_from().encode('utf-8', 'surrogateescape')
             from_line = b'From ' + author
         elif isinstance(message, email.message.Message):
             from_line = message.get_unixfrom()  # May be None.
             if from_line is not None:
-                from_line = from_line.encode('ascii')
+                from_line = from_line.encode('utf-8', 'surrogateescape')
         if from_line is None:
             from_line = b'From MAILER-DAEMON ' + time.asctime(time.gmtime()).encode()
         start = self._file.tell()

@@ -1214,6 +1214,30 @@ class _TestMboxMMDF(_TestSingleFile):
         self.assertEqual(self._box[key].get_unixfrom(), 'From foo@bar blah')
         self.assertEqual(self._box[key].get_payload(), '0\n')
 
+    def test_non_ascii_from_roundtrip(self):
+        body = b'From: foo\n\n0\n'
+        for raw, sender in ((b'gl\xc3\xbcck@example.org', 'glück@example.org'),
+                            (b'bad\xff@example.org', 'bad\udcff@example.org')):
+            with self.subTest(raw=raw):
+                data = b'From ' + raw + b'\n' + body
+                key = self._box.add(data)
+                msg = self._box.get_message(key)
+                self.assertEqual(msg.get_from(), sender)
+                self.assertEqual(msg.get_unixfrom(), 'From ' + sender)
+
+                generic = email.message_from_bytes(body)
+                generic.set_unixfrom(msg.get_unixfrom())
+                native_key = self._box.add(msg)
+                generic_key = self._box.add(generic)
+                self._box.close()
+                self._box = self._factory(self._path)
+                for key in (native_key, generic_key):
+                    record = self._box.get_bytes(key, from_=True)
+                    self.assertEqual(record, data)
+                    copied = self._box[key]
+                    self.assertEqual(copied.get_from(), sender)
+                    self.assertEqual(copied.get_unixfrom(), 'From ' + sender)
+
     def test_add_mbox_or_mmdf_message(self):
         # Add an mboxMessage or MMDFMessage
         for class_ in (mailbox.mboxMessage, mailbox.MMDFMessage):
