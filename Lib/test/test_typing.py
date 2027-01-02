@@ -9415,6 +9415,32 @@ class TypedDictTests(BaseTestCase):
         self.assertEqual(Child2.__readonly_keys__, frozenset({'b'}))
         self.assertEqual(Child2.__mutable_keys__, frozenset({'a'}))
 
+    def test_readonly_diamond_inheritance(self):
+        class Base(TypedDict):
+            x: ReadOnly[NotRequired[int]]
+            y: ReadOnly[str]
+
+        class Writable(Base):
+            x: int
+
+        class View(Base):
+            pass
+
+        class WritableFirst(Writable, View):
+            pass
+
+        class ViewFirst(View, Writable):
+            pass
+
+        for cls in (WritableFirst, ViewFirst):
+            with self.subTest(cls=cls):
+                self.assertEqual(cls.__mutable_keys__, {'x'})
+                self.assertEqual(cls.__readonly_keys__, {'y'})
+                self.assertEqual(cls.__required_keys__, {'x', 'y'})
+                self.assertEqual(cls.__optional_keys__, set())
+                self.assertIs(cls.__annotations__['x'], int)
+                self.assertIs(get_type_hints(cls, include_extras=True)['x'], int)
+
     def test_cannot_make_mutable_key_readonly(self):
         class Base(TypedDict):
             a: int

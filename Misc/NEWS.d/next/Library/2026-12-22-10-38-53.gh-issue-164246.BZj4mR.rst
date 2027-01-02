@@ -1,0 +1,2 @@
+Fix :class:`typing.TypedDict` reporting an inherited key as both mutable and
+read-only when one base makes a read-only key mutable.
