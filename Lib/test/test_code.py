@@ -843,6 +843,9 @@ class CodeTest(unittest.TestCase):
                 expected = funcs[func]
                 kinds = _testinternalcapi.get_co_localskinds(func.__code__)
                 self.assertEqual(kinds, expected)
+                code = func.__code__.replace()
+                kinds = _testinternalcapi.get_co_localskinds(code)
+                self.assertEqual(kinds, expected)
 
     @unittest.skipIf(_testinternalcapi is None, "missing _testinternalcapi")
     def test_var_counts(self):

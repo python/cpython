@@ -1,0 +1,2 @@
+Fix a crash in debug builds when a function with a code object created by
+:meth:`code.replace() <codeobject.replace>` is called in another interpreter.

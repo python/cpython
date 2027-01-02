@@ -780,6 +780,33 @@ _PyCode_New(struct _PyCodeConstructor *con)
  * the legacy "constructors"
  ******************/
 
+static _PyLocals_Kind
+get_arg_kind(Py_ssize_t i, int argcount, int posonlyargcount,
+             int kwonlyargcount, int flags)
+{
+    if (i < posonlyargcount) {
+        return CO_FAST_ARG_POS;
+    }
+    if (i < argcount) {
+        return CO_FAST_ARG_POS | CO_FAST_ARG_KW;
+    }
+    i -= argcount;
+    if (i < kwonlyargcount) {
+        return CO_FAST_ARG_KW;
+    }
+    i -= kwonlyargcount;
+    if (flags & CO_VARARGS) {
+        if (i == 0) {
+            return CO_FAST_ARG_VAR | CO_FAST_ARG_POS;
+        }
+        i--;
+    }
+    if ((flags & CO_VARKEYWORDS) && i == 0) {
+        return CO_FAST_ARG_VAR | CO_FAST_ARG_KW;
+    }
+    return 0;
+}
+
 PyCodeObject *
 PyUnstable_Code_NewWithPosOnlyArgs(
                           int argcount, int posonlyargcount, int kwonlyargcount,
@@ -819,7 +846,9 @@ PyUnstable_Code_NewWithPosOnlyArgs(
     int  offset = 0;
     for (int i = 0; i < nvarnames; i++, offset++) {
         PyObject *name = PyTuple_GET_ITEM(varnames, i);
-        _Py_set_localsplus_info(offset, name, CO_FAST_LOCAL,
+        _PyLocals_Kind kind = CO_FAST_LOCAL |
+            get_arg_kind(i, argcount, posonlyargcount, kwonlyargcount, flags);
+        _Py_set_localsplus_info(offset, name, kind,
                                localsplusnames, localspluskinds);
     }
     for (int i = 0; i < ncellvars; i++, offset++) {
