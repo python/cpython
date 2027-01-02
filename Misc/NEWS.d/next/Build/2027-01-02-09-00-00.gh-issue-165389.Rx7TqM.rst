@@ -1,0 +1,2 @@
+Remove the ``WITH_PYMALLOC_RADIX_TREE`` preprocessor macro. ``pymalloc`` now
+always uses the radix tree to track its arenas.
