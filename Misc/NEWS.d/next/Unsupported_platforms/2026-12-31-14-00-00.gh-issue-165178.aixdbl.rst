@@ -1,0 +1,2 @@
+Fix the size of :mod:`ctypes` structures and unions whose first member is a
+:c:expr:`double` on AIX.

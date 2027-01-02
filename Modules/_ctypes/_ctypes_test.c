@@ -462,6 +462,26 @@ _testfunc_bitfield_by_value2(Test8 in) {
     return result;
 }
 
+/* On AIX, the size of a structure starting with a double is rounded up to
+   a multiple of 8, although its alignment is 4. */
+typedef struct { double d; int i; } DoubleFirst;
+typedef struct { int i; double d; } DoubleSecond;
+typedef struct { int i; DoubleFirst s; } DoubleFirstInner;
+typedef struct { DoubleFirst s; int i; } DoubleFirstNested;
+typedef struct { double a[1]; int i; } DoubleFirstArray;
+typedef union { double d; char c[12]; } DoubleFirstUnion;
+typedef struct { DoubleFirstUnion u; int i; } DoubleFirstUnionNested;
+
+EXPORT(const size_t) double_first_sizes[] = {
+    sizeof(DoubleFirst),
+    sizeof(DoubleSecond),
+    sizeof(DoubleFirstInner),
+    sizeof(DoubleFirstNested),
+    sizeof(DoubleFirstArray),
+    sizeof(DoubleFirstUnion),
+    sizeof(DoubleFirstUnionNested),
+};
+
 EXPORT(void)testfunc_array(int values[4])
 {
     printf("testfunc_array %d %d %d %d\n",
