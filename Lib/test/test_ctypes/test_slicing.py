@@ -1,6 +1,8 @@
+import sys
 import unittest
-from ctypes import (CDLL, POINTER, sizeof,
+from ctypes import (CDLL, POINTER, byref, cast, sizeof,
                     c_byte, c_short, c_int, c_long, c_char, c_wchar, c_char_p)
+from test import support
 from test.support import import_helper
 _ctypes_test = import_helper.import_module("_ctypes_test")
 
@@ -193,6 +195,40 @@ class SlicesTestCase(unittest.TestCase):
         self.assertEqual(res[len(s)-2:-1:-1], tmpl[::-1])
         self.assertEqual(res[len(s)-2:5:-7], tmpl[:5:-7])
         dll.my_free(res)
+
+    @support.subTests('typ', (c_char, c_wchar, c_int))
+    @support.subTests('step', (1, 2, 3, -1, -2, -3))
+    def test_pointer_empty_slice(self, typ, step):
+        p = cast((typ * 8)(), POINTER(typ))
+        empty = p[0:0]
+        self.assertEqual(len(empty), 0)
+        self.assertEqual(p[0:0:step], empty)
+        self.assertEqual(p[4:4:step], empty)
+        self.assertEqual(p[-4:-4:step], empty)
+
+    def test_pointer_negative_slice(self):
+        # Negative indices are relative to the pointer, as in C.
+        a = (c_int * 10)(*range(10))
+        p = cast(byref(a, 8 * sizeof(c_int)), POINTER(c_int))
+        self.assertEqual(p[-4:-1], [4, 5, 6])
+        self.assertEqual(p[-6:-1:2], [2, 4, 6])
+        self.assertEqual(p[-1:-4:-1], [7, 6, 5])
+        self.assertEqual(p[-1:-6:-2], [7, 5, 3])
+        self.assertEqual(p[-1:-4], [])
+        self.assertEqual(p[-4:-1:-1], [])
+
+    @support.subTests('typ', (c_char, c_wchar, c_int))
+    @support.subTests('s', (
+        slice(-2, sys.maxsize),
+        slice(-2, sys.maxsize, sys.maxsize),
+        slice(-sys.maxsize, sys.maxsize, sys.maxsize),
+        slice(sys.maxsize, -2, -1),
+        slice(sys.maxsize, -sys.maxsize, -sys.maxsize),
+    ))
+    def test_pointer_invalid_slice(self, typ, s):
+        p = cast((typ * 8)(), POINTER(typ))
+        with self.assertRaisesRegex(ValueError, 'too large'):
+            p[s]
 
 
 if __name__ == "__main__":
