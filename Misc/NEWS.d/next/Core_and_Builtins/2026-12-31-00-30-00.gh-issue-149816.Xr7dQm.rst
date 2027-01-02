@@ -1,0 +1,2 @@
+Fix a crash in the :term:`free-threaded build` when objects are shared between
+interpreters while another thread registers or unregisters a shareable type.
