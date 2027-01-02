@@ -661,29 +661,35 @@ def _lru_cache_wrapper(user_function, maxsize, typed, _CacheInfo):
                     pass
 
                 elif full:
-                    # Use the old root to store the new key and result.
-                    oldroot = root
-                    oldroot[KEY] = key
-                    oldroot[RESULT] = result
-
-                    # Empty the oldest link and make it the new root.
-                    # Keep a reference to the old key and old result to
-                    # prevent their ref counts from going to zero during the
-                    # update. That will prevent potentially arbitrary object
-                    # clean-up code (i.e. __del__) from running while we're
-                    # still adjusting the links.
-                    root = oldroot[NEXT]
-                    oldkey = root[KEY]
-                    oldresult = root[RESULT]  # noqa: F841
-                    root[KEY] = root[RESULT] = None
-
-                    # Now update the cache dictionary.
-                    del cache[oldkey]
+                    # Comparing keys can raise or reenter the cache. Remove
+                    # the oldest entry before changing the circular list.
+                    oldest = cache.pop(root[NEXT][KEY], None)
+                    if oldest is None:
+                        # A reentrant comparison already removed the entry.
+                        return result
+                    # Keep the old key and result alive during the update.
+                    prev, next_link, oldkey, oldresult = oldest
+                    if prev is root:
+                        # Rotate the root without relinking any entries.
+                        link = root
+                        root = oldest
+                        root[KEY] = root[RESULT] = None
+                    else:
+                        # A reentrant hit moved the victim. Reuse it at the tail.
+                        prev[NEXT] = next_link
+                        next_link[PREV] = prev
+                        link = oldest
+                        last = root[PREV]
+                        link[PREV] = last
+                        link[NEXT] = root
+                        last[NEXT] = root[PREV] = link
+                    link[KEY] = key
+                    link[RESULT] = result
 
                     # Save the potentially reentrant cache[key] assignment
                     # for last, after the root and links have been put in
                     # a consistent state.
-                    cache[key] = oldroot
+                    cache[key] = link
 
                 else:
                     # Put result in a new link at the front of the queue.

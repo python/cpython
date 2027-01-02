@@ -1824,6 +1824,51 @@ class TestLRU:
         self.assertEqual(mock_int.__hash__.call_count, 3)
         self.assertEqual(f.cache_info(), (1, 3, 1, 1))
 
+    def test_lru_eviction_error(self):
+        class Key:
+            def __hash__(self):
+                return 42
+
+            def __eq__(self, other):
+                if on_compare is not None:
+                    on_compare()
+                return self is other
+
+        def fail():
+            raise ValueError("comparison failed")
+
+        @self.module.lru_cache(maxsize=2)
+        def cached(key):
+            return object()
+
+        a, b = Key(), Key()
+        for check in ("value", "order", "clear"):
+            with self.subTest(check=check):
+                cached.cache_clear()
+                on_compare = None
+                first, second = cached(a), cached(b)
+                # Make b the oldest so removing it compares it with a.
+                self.assertIs(cached(a), first)
+
+                if check == "clear":
+                    on_compare = cached.cache_clear
+                    self.assertIsNotNone(cached(1))
+                    self.assertEqual(cached.cache_info().currsize, 0)
+                    self.assertIs(cached(2), cached(2))
+                    continue
+
+                on_compare = fail
+                with self.assertRaisesRegex(ValueError, "comparison failed"):
+                    cached(1)
+                on_compare = None
+                if check == "value":
+                    self.assertIs(cached(b), second)
+                else:
+                    # Retry without touching b, which would change its recency.
+                    cached(1)
+                    self.assertIs(cached(a), first)
+                    self.assertIsNot(cached(b), second)
+
     def test_lru_reentrancy_with_len(self):
         # Test to make sure the LRU cache code isn't thrown-off by
         # caching the built-in len() function.  Since len() can be
