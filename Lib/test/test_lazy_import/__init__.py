@@ -215,6 +215,15 @@ class GlobalLazyImportModeTests(LazyImportTestCase):
         import test.test_lazy_import.data.global_filter_from_true
         self.assertNotIn("test.test_lazy_import.data.basic2", sys.modules)
 
+    @support.requires_subprocess()
+    def test_global_on_future_import(self):
+        """Mode 'all' should not make __future__ imports lazy."""
+        code = ("from __future__ import annotations\n"
+                "print(type(globals()['annotations']).__name__)")
+        _, out, _ = assert_python_ok("-S", "-X", "lazy_imports=all",
+                                     "-c", code)
+        self.assertEqual(out.strip(), b"_Feature")
+
 
 class CompatibilityModeTests(LazyImportTestCase):
     """Tests for __lazy_modules__ compatibility mode."""
@@ -243,6 +252,15 @@ class CompatibilityModeTests(LazyImportTestCase):
         """__lazy_modules__ should work with relative imports."""
         import test.test_lazy_import.data.basic_compatibility_mode_relative
         self.assertNotIn("test.test_lazy_import.data.basic2", sys.modules)
+
+    @support.requires_subprocess()
+    def test_compatibility_mode_future_import(self):
+        """__lazy_modules__ should not make __future__ imports lazy."""
+        code = ("ns = {'__lazy_modules__': ['__future__']}\n"
+                "exec('from __future__ import annotations', ns)\n"
+                "print(type(ns['annotations']).__name__)")
+        _, out, _ = assert_python_ok("-S", "-c", code)
+        self.assertEqual(out.strip(), b"_Feature")
 
 
 class ModuleIntrospectionTests(LazyImportTestCase):
