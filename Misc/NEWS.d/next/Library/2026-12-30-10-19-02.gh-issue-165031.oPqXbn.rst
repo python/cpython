@@ -1,0 +1,2 @@
+Reset the command encoding in ``smtplib.SMTP.mail()`` so that
+``SMTPUTF8`` does not carry over to the next mail transaction.
