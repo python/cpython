@@ -1430,38 +1430,8 @@ PyCoro_New(PyFrameObject *f, PyObject *name, PyObject *qualname)
 /* ========= Asynchronous Generators ========= */
 
 
-typedef enum {
-    AWAITABLE_STATE_INIT,   /* new awaitable, has not yet been iterated */
-    AWAITABLE_STATE_ITER,   /* being iterated */
-    AWAITABLE_STATE_CLOSED, /* closed */
-} AwaitableState;
-
-
-typedef struct PyAsyncGenASend {
-    PyObject_HEAD
-    PyAsyncGenObject *ags_gen;
-
-    /* Can be NULL, when in the __anext__() mode
-       (equivalent of "asend(None)") */
-    PyObject *ags_sendval;
-
-    AwaitableState ags_state;
-} PyAsyncGenASend;
-
 #define _PyAsyncGenASend_CAST(op) \
     _Py_CAST(PyAsyncGenASend*, (op))
-
-
-typedef struct PyAsyncGenAThrow {
-    PyObject_HEAD
-    PyAsyncGenObject *agt_gen;
-
-    /* Can be NULL, when in the "aclose()" mode
-       (equivalent of "athrow(GeneratorExit)") */
-    PyObject *agt_args;
-
-    AwaitableState agt_state;
-} PyAsyncGenAThrow;
 
 
 typedef struct _PyAsyncGenWrappedValue {
