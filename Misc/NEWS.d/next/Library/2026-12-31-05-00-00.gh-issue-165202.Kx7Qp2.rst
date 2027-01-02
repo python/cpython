@@ -1,0 +1,6 @@
+:meth:`http.cookiejar.MozillaCookieJar.save` now validates cookie fields
+before writing: a tab, carriage return, or line feed in a cookie's domain,
+path, name, or value raises :exc:`ValueError` instead of producing a line
+that the jar's own loader refuses to read back. The validation runs before
+the file is opened, so a refused save leaves the previous cookie file
+untouched.

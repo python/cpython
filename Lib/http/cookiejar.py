@@ -2116,6 +2116,35 @@ class MozillaCookieJar(FileCookieJar):
             if self.filename is not None: filename = self.filename
             else: raise ValueError(MISSING_FILENAME_TEXT)
 
+        # The Netscape format has no escaping: a tab, CR or LF in a field
+        # would produce a line _really_load() cannot read back (it unpacks
+        # exactly seven tab-separated fields), corrupting the whole file.
+        # Validate every field before the file is opened -- the open below
+        # truncates the existing file first, so a refused save must leave
+        # the previous file untouched.  http.cookies raises on control
+        # characters for the same reason.
+        now = time.time()
+        for cookie in self:
+            if not ignore_discard and cookie.discard:
+                continue
+            if not ignore_expires and cookie.is_expired(now):
+                continue
+            for field, field_value in (
+                ("domain", cookie.domain),
+                ("path", cookie.path),
+                ("name", cookie.name),
+                ("value", cookie.value),
+            ):
+                if field_value is not None and any(
+                    char in field_value for char in "\t\r\n"
+                ):
+                    raise ValueError(
+                        "MozillaCookieJar.save() refuses to write cookie "
+                        "%r: its %s contains a tab or newline character, "
+                        "which the Netscape cookie file format cannot "
+                        "represent" % (cookie.name, field)
+                    )
+
         with os.fdopen(
             os.open(filename, os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o600),
             'w',
