@@ -116,6 +116,22 @@ Improved error messages
   missing the ``self`` parameter. (Contributed by Suren Nihalani in
   :gh:`152315`.)
 
+* When a function with :ref:`keyword-only parameters <keyword-only_parameter>`
+  is called with too many :term:`positional arguments <positional argument>`,
+  the :exc:`TypeError` message now suggests passing the first keyword-only
+  parameter as a keyword argument.
+
+  .. code-block:: pycon
+
+     >>> ["banana", "fig"].sort(len)
+     Traceback (most recent call last):
+       File "<python-input-0>", line 1, in <module>
+         ["banana", "fig"].sort(len)
+         ~~~~~~~~~~~~~~~~~~~~~~^^^^^
+     TypeError: sort() takes no positional arguments. Did you mean a keyword argument 'key='?
+
+  (Contributed by Cody Maloney in :gh:`66842`.)
+
 * Add context notes to :exc:`TypeError` raised while hashing a
   :class:`tuple`, identifying the index of the item whose hash failed.
   (Contributed by Ivan Zorin in :gh:`161433`.)
