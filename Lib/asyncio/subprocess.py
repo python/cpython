@@ -175,6 +175,7 @@ class Process:
         if debug:
             logger.debug('%r communicate: close stdin', self)
         self.stdin.close()
+        await tasks.shield(self.stdin.wait_closed())
 
     async def _noop(self):
         return None
