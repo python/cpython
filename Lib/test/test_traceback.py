@@ -5650,6 +5650,21 @@ class TestColorizedTraceback(unittest.TestCase):
             actual,
         )
 
+    def test_syntax_error_caret_after_prepended_concatenation_mark(self):
+        # U+06DD ARABIC END OF AYAH is a visible format character and
+        # takes one column, so the caret must not shift left.
+        err = SyntaxError("invalid syntax")
+        err.filename = "<string>"
+        err.lineno = 1
+        err.end_lineno = 1
+        err.text = "\u06dd1 $\n"
+        err.offset = 4
+        err.end_offset = 5
+        exc = traceback.TracebackException.from_exception(err)
+        actual = "".join(exc.format())
+        self.assertIn("    \u06dd1 $\n    " + " " * 3 + "^\n", actual)
+
+
 class TestLazyImportSuggestions(unittest.TestCase):
     """Test that lazy imports are not reified when computing AttributeError suggestions."""
 

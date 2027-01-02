@@ -32,6 +32,11 @@ class TestUtils(TestCase):
         for c in characters:
             self.assertEqual(str_width(c), 2)
 
+        # Prepended concatenation marks are visible format characters
+        for c in ('\u0600', '\u0605', '\u06dd', '\u08e2', '\U000110bd'):
+            with self.subTest(character=c):
+                self.assertEqual(str_width(c), 1)
+
     def test_wlen(self):
         for c in ['a', 'b', '1', '!', '_']:
             self.assertEqual(wlen(c), 1)
