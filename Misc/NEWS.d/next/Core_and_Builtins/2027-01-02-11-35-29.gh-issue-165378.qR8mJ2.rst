@@ -1,0 +1,2 @@
+Speed up :func:`round` for :class:`float` values when *ndigits* is
+between 0 and 22 inclusive.
