@@ -1,0 +1,2 @@
+Fix the cursor position in the :term:`REPL` on Unix when a line, such as a
+completion menu, exactly fills the terminal width.
