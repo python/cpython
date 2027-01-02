@@ -25,9 +25,9 @@ The module supports uncompressed PCM and IEEE floating-point WAV formats.
 The :mod:`!wave` module defines the following function and exception:
 
 
-.. function:: open(file, mode=None)
+.. function:: open(f, mode=None)
 
-   If *file* is a string, a :term:`path-like object` or a
+   If *f* is a string, a :term:`path-like object` or a
    :term:`bytes-like object` open the file by that name, otherwise treat it as
    a file-like object.  *mode* can be:
 
@@ -41,7 +41,7 @@ The :mod:`!wave` module defines the following function and exception:
 
    A *mode* of ``'rb'`` returns a :class:`Wave_read` object, while a *mode* of
    ``'wb'`` returns a :class:`Wave_write` object.  If *mode* is omitted and a
-   file-like object is passed as *file*, ``file.mode`` is used as the default
+   file-like object is passed as *f*, ``f.mode`` is used as the default
    value for *mode*.
 
    If you pass in a file-like object, the wave object will not close it when its
@@ -150,9 +150,10 @@ Wave_read Objects
       of the ``get*()`` methods.
 
 
-   .. method:: readframes(n)
+   .. method:: readframes(nframes)
 
-      Reads and returns at most *n* frames of audio, as a :class:`bytes` object.
+      Reads and returns at most *nframes* frames of audio, as a :class:`bytes`
+      object.
 
 
    .. method:: rewind()
@@ -210,7 +211,7 @@ Wave_write Objects
       match the number of frames actually written.
 
 
-   .. method:: setnchannels(n)
+   .. method:: setnchannels(nchannels)
 
       Set the number of channels.
 
@@ -220,9 +221,9 @@ Wave_write Objects
       Return the number of channels.
 
 
-   .. method:: setsampwidth(n)
+   .. method:: setsampwidth(sampwidth)
 
-      Set the sample width to *n* bytes.
+      Set the sample width to *sampwidth* bytes.
 
       For :data:`WAVE_FORMAT_IEEE_FLOAT`, only 4-byte (32-bit) and
       8-byte (64-bit) sample widths are supported.
@@ -233,9 +234,9 @@ Wave_write Objects
       Return the sample width in bytes.
 
 
-   .. method:: setframerate(n)
+   .. method:: setframerate(framerate)
 
-      Set the frame rate to *n*.
+      Set the frame rate to *framerate*.
 
       .. versionchanged:: 3.2
          A non-integral input to this method is rounded to the nearest
@@ -247,10 +248,10 @@ Wave_write Objects
       Return the frame rate.
 
 
-   .. method:: setnframes(n)
+   .. method:: setnframes(nframes)
 
-      Set the number of frames to *n*.  This will be changed later if the number
-      of frames actually written is different (this update attempt will
+      Set the number of frames to *nframes*.  This will be changed later if the
+      number of frames actually written is different (this update attempt will
       raise an error if the output stream is not seekable).
 
 
@@ -259,7 +260,7 @@ Wave_write Objects
       Return the number of audio frames written so far.
 
 
-   .. method:: setcomptype(type, name)
+   .. method:: setcomptype(comptype, compname)
 
       Set the compression type and description. At the moment, only compression type
       ``NONE`` is supported, meaning no compression.
@@ -295,9 +296,9 @@ Wave_write Objects
       .. versionadded:: 3.15
 
 
-   .. method:: setparams(tuple)
+   .. method:: setparams(params)
 
-      The *tuple* should be
+      *params* should be
       ``(nchannels, sampwidth, framerate, nframes, comptype, compname, format)``,
       with values valid for the ``set*()`` methods. Sets all parameters.
 
@@ -307,7 +308,7 @@ Wave_write Objects
       For ``format=WAVE_FORMAT_IEEE_FLOAT``, *sampwidth* must be 4 or 8.
 
       .. versionchanged:: 3.15
-         Added optional item *format* to the *tuple*.
+         Added optional item *format* to *params*.
 
 
    .. method:: getparams()
