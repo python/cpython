@@ -1,0 +1,3 @@
+Fix :mod:`tabnanny` displaying a traceback instead of an error message for
+source files with an invalid encoding declaration or bytes that cannot be
+decoded.
