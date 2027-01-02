@@ -544,6 +544,11 @@ class ReferencesHeader:
         kwds['defects'].extend(parse_tree.all_defects)
 
 
+class ListURLHeader(UnstructuredHeader):
+
+    value_parser = staticmethod(parser.parse_list_urls)
+
+
 # The header factory #
 
 _default_header_map = {
@@ -569,6 +574,12 @@ _default_header_map = {
     'message-id':                   MessageIDHeader,
     'in-reply-to':                  ReferencesHeader,
     'references':                   ReferencesHeader,
+    'list-archive':                 ListURLHeader,
+    'list-help':                    ListURLHeader,
+    'list-owner':                   ListURLHeader,
+    'list-post':                    ListURLHeader,
+    'list-subscribe':               ListURLHeader,
+    'list-unsubscribe':             ListURLHeader,
     }
 
 class HeaderRegistry:

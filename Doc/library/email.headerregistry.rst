@@ -343,6 +343,12 @@ variant, :attr:`~.BaseHeader.max_count` is set to 1.
       :content-disposition:       ContentDispositionHeader
       :content-transfer-encoding: ContentTransferEncodingHeader
       :message-id:                MessageIDHeader
+      :list-archive:              ListURLHeader
+      :list-help:                 ListURLHeader
+      :list-owner:                ListURLHeader
+      :list-post:                 ListURLHeader
+      :list-subscribe:            ListURLHeader
+      :list-unsubscribe:          ListURLHeader
 
     ``HeaderRegistry`` has the following methods:
 
