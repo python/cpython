@@ -1,9 +1,11 @@
 import _ctypes
+import ctypes
 import sys
 import unittest
 from test import support
 from ctypes import (pythonapi, POINTER, create_string_buffer, sizeof,
-                    py_object, c_char_p, c_char, c_long, c_size_t)
+                    py_object, c_char_p, c_char, c_long, c_size_t,
+                    c_bool, c_byte, c_ushort, c_float)
 
 
 class PythonAPITestCase(unittest.TestCase):
@@ -76,6 +78,22 @@ class PythonAPITestCase(unittest.TestCase):
 
         # not enough arguments
         self.assertRaises(TypeError, PyOS_snprintf, buf)
+
+    @unittest.skipIf(getattr(ctypes, 'libffi_version_info', ()) < (3, 4),
+                     'variadic arguments are not checked')
+    def test_small_variadic_arguments(self):
+        PyOS_snprintf = pythonapi.PyOS_snprintf
+        PyOS_snprintf.argtypes = POINTER(c_char), c_size_t, c_char_p
+        buf = create_string_buffer(256)
+
+        with self.assertRaisesRegex(ctypes.ArgumentError,
+                                    'argument 5: c_float .* use c_double'):
+            PyOS_snprintf(buf, sizeof(buf), b"%d %f", 1, c_float(1.5))
+        for arg in c_bool(True), c_char(b'x'), c_byte(1), c_ushort(1):
+            with self.subTest(arg=arg):
+                with self.assertRaisesRegex(ctypes.ArgumentError,
+                                            'argument 4: .* use c_int'):
+                    PyOS_snprintf(buf, sizeof(buf), b"%d", arg)
 
     def test_pyobject_repr(self):
         self.assertEqual(repr(py_object()), "py_object(<NULL>)")

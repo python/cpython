@@ -877,6 +877,37 @@ ffi_type *_ctypes_get_ffi_type(ctypes_state *st, PyObject *obj)
  *
  * void ffi_call(ffi_cif *cif, void *fn, void *rvalue, void **avalues);
  */
+#if HAVE_FFI_PREP_CIF_VAR
+/* libffi rejects variadic arguments of types which are never passed
+   as variadic in C. */
+static void
+set_variadic_error(ctypes_state *st, ffi_type **atypes,
+                   int argcount, int argtypecount)
+{
+    for (int i = argtypecount; i < argcount; i++) {
+        if (atypes[i]->type == FFI_TYPE_FLOAT) {
+            PyErr_Format(st->PyExc_ArgError,
+                         "argument %d: c_float cannot be passed as "
+                         "a variadic argument; "
+                         "use c_double or specify its type in argtypes",
+                         i + 1);
+            return;
+        }
+        if (atypes[i]->type != FFI_TYPE_STRUCT
+            && atypes[i]->size < ffi_type_sint.size)
+        {
+            PyErr_Format(st->PyExc_ArgError,
+                         "argument %d: type smaller than c_int cannot be "
+                         "passed as a variadic argument; "
+                         "use c_int or specify its type in argtypes",
+                         i + 1);
+            return;
+        }
+    }
+    PyErr_SetString(PyExc_RuntimeError, "ffi_prep_cif_var failed");
+}
+#endif
+
 static int _call_function_pointer(ctypes_state *st,
                                   int flags,
                                   PPROC pProc,
@@ -948,8 +979,7 @@ static int _call_function_pointer(ctypes_state *st,
                                         argcount,
                                         restype,
                                         atypes)) {
-                PyErr_SetString(PyExc_RuntimeError,
-                                "ffi_prep_cif_var failed");
+                set_variadic_error(st, atypes, argcount, argtypecount);
                 return -1;
             }
         } else {
