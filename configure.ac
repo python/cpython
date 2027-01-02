@@ -4035,6 +4035,9 @@ then
 		]);;
 	FreeBSD*|NetBSD*|OpenBSD*|DragonFly*|MidnightBSD*) CCSHARED="-fPIC";;
 	Haiku*) CCSHARED="-fPIC";;
+	AIX*) if test "$ac_cv_gcc_compat" = "yes";
+		then CCSHARED="-fPIC";
+		fi;;
 	VxWorks*)
 		CCSHARED="-fpic -D__SO_PICABILINUX__  -ftls-model=global-dynamic"
 	esac

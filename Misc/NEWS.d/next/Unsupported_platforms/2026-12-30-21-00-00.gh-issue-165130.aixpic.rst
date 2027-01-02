@@ -1,0 +1,3 @@
+Compile shared extension modules with ``-fPIC`` on AIX when using a
+GCC-compatible compiler.
+This fixes loading modules that use thread-local variables.
