@@ -876,9 +876,16 @@ class SourceLoader(_LoaderBasics):
                     else:
                         _bootstrap._verbose_message('{} matches {}', bytecode_path,
                                                     source_path)
-                        return _compile_bytecode(bytes_data, name=fullname,
-                                                 bytecode_path=bytecode_path,
-                                                 source_path=source_path)
+                        try:
+                            return _compile_bytecode(bytes_data, name=fullname,
+                                                     bytecode_path=bytecode_path,
+                                                     source_path=source_path)
+                        except (ImportError, EOFError, ValueError, TypeError) as exc:
+                            # Corrupted bytecode file: fall back to the source
+                            # and overwrite the bytecode file.
+                            _warnings.warn(f'bad bytecode in {bytecode_path!r}: '
+                                           f'{exc}; using the source',
+                                           ImportWarning)
         if source_bytes is None:
             source_bytes = self.get_data(source_path)
         code_object = self.source_to_code(source_bytes, source_path, fullname)
