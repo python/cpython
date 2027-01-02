@@ -17,14 +17,14 @@ operations (explained below).
 
 Interface summary:
 
-.. function:: copy(obj)
+.. function:: copy(x)
 
-   Return a shallow copy of *obj*.
+   Return a shallow copy of *x*.
 
 
-.. function:: deepcopy(obj[, memo])
+.. function:: deepcopy(x[, memo])
 
-   Return a deep copy of *obj*.
+   Return a deep copy of *x*.
 
 
 .. function:: replace(obj, /, **changes)
