@@ -4215,12 +4215,149 @@ ensure_lazy_pending_submodules(PyDictObject *lazy_modules, PyObject *parent)
     return lazy_submodules;
 }
 
+static int lazy_submodule_matches(PyObject *, void *);
+
+// Bind module.child to a lazy proxy, like the setattr() an eager import does
+// after loading the child, and retire the pending declaration. If replace_only
+// is set, leave a missing attribute to the pending declaration.
+static int
+bind_lazy_child(PyThreadState *tstate, PyObject *module, PyObject *child,
+                PyObject *fullname, PyObject *source, PyObject *pending,
+                int replace_only)
+{
+    PyObject *dict = _PyModule_GetDict(module);
+    PyObject *original = NULL;
+    int rc = PyDict_GetItemRef(dict, child, &original);
+    if (rc < 0 || (rc == 0 && replace_only)) {
+        return rc;
+    }
+    // Only packages have submodules. Like an eager import, don't rebind a
+    // child that is already loaded.
+    rc = PyDict_Contains(dict, &_Py_ID(__path__));
+    if (rc > 0) {
+        PyObject *loaded = import_get_module(tstate, fullname);
+        if (loaded == NULL && PyErr_Occurred()) {
+            rc = -1;
+        }
+        else {
+            rc = loaded == NULL || loaded == Py_None;
+        }
+        Py_XDECREF(loaded);
+    }
+    if (rc > 0) {
+        PyObject *proxy = _PyLazyImport_NewChild(source, fullname);
+        rc = proxy == NULL ? -1 : original != NULL ?
+            _PyDict_ReplaceItemIf(dict, child, original, proxy) :
+            PyDict_SetDefaultRef(dict, child, proxy, NULL) == 0;
+        Py_XDECREF(proxy);
+    }
+    if (rc > 0) {
+        // A later deletion must not resurrect the child.
+        rc = _PyDict_DelItemIf(pending, child, lazy_submodule_matches, source);
+    }
+    Py_XDECREF(original);
+    return rc < 0 ? -1 : 0;
+}
+
+// Bind the children declared before their parent was imported.
+static int
+bind_pending_lazy_children(PyThreadState *tstate, PyObject *module,
+                           PyObject *name)
+{
+    PyObject *pending = LAZY_PENDING_SUBMODULES(tstate->interp);
+    if (pending == NULL || !PyModule_Check(module)) {
+        return 0;
+    }
+    PyObject *children;
+    int rc = PyDict_GetItemRef(pending, name, &children);
+    if (rc <= 0) {
+        return rc;
+    }
+    PyObject *names = NULL;
+    rc = 0;
+    Py_BEGIN_CRITICAL_SECTION(children);
+    Py_ssize_t pos = 0;
+    PyObject *key, *value;
+    while (rc == 0 && PyDict_Next(children, &pos, &key, &value)) {
+        if (value != Py_None) {
+            if (names == NULL && (names = PyList_New(0)) == NULL) {
+                rc = -1;
+                break;
+            }
+            rc = PyList_Append(names, key);
+        }
+    }
+    Py_END_CRITICAL_SECTION();
+    for (Py_ssize_t i = 0;
+         rc == 0 && names != NULL && i < PyList_GET_SIZE(names); i++) {
+        PyObject *child = PyList_GET_ITEM(names, i);
+        PyObject *source;
+        rc = PyDict_GetItemRef(children, child, &source);
+        if (rc > 0) {
+            PyObject *fullname = PyUnicode_FromFormat("%U.%U", name, child);
+            if (fullname == NULL) {
+                rc = -1;
+            }
+            else if (source != Py_None) {
+                rc = bind_lazy_child(tstate, module, child, fullname, source,
+                                     children, 1);
+            }
+            Py_XDECREF(fullname);
+            Py_DECREF(source);
+        }
+    }
+    Py_XDECREF(names);
+    Py_DECREF(children);
+    return rc;
+}
+
+// Bind a child that was just added to the pending declarations, if its parent
+// can take it now. Declaring first means that if another thread finishes
+// importing the parent meanwhile, one of the two sides binds the child.
+static int
+bind_declared_child(PyThreadState *tstate, PyObject *parent, PyObject *child,
+                    PyObject *fullname, PyObject *source, PyObject *pending,
+                    PyObject *globals)
+{
+    PyObject *module = import_get_module(tstate, parent);
+    if (module == NULL) {
+        return PyErr_Occurred() ? -1 : 0;
+    }
+    int rc = 0;
+    if (PyModule_Check(module)) {
+        // A package importing its own child binds it even if it is missing.
+        // Like an eager import, later assignments in the package's body win.
+        PyObject *dict = _PyModule_GetDict(module);
+        int in_parent = dict == globals;
+        PyObject *spec = NULL;
+        int initializing = in_parent ? 0 :
+            PyDict_GetItemRef(dict, &_Py_ID(__spec__), &spec);
+        if (initializing > 0) {
+            initializing = _PyModuleSpec_IsInitializing(spec);
+        }
+        Py_XDECREF(spec);
+        if (initializing < 0 && PyErr_ExceptionMatches(PyExc_Exception)) {
+            // Leave the child pending if a custom __spec__ raises.
+            PyErr_Clear();
+            initializing = 1;
+        }
+        rc = initializing < 0 ? -1 : 0;
+        if (initializing == 0) {
+            rc = bind_lazy_child(tstate, module, child, fullname, source,
+                                 pending, !in_parent);
+        }
+    }
+    Py_DECREF(module);
+    return rc;
+}
+
 // Records all parent-child relationships in lazy_pending_submodules
 // for a lazily imported module name. When a parent module's attribute
 // is accessed, _Py_module_getattro_impl will check lazy_pending_submodules
 // and trigger the import.
 static int
-register_lazy_on_parent(PyThreadState *tstate, PyObject *name, PyObject *source)
+register_lazy_on_parent(PyThreadState *tstate, PyObject *name,
+                        PyObject *source, PyObject *globals)
 {
     PyDictObject *pending =
         (PyDictObject *)LAZY_PENDING_SUBMODULES(tstate->interp);
@@ -4245,19 +4382,23 @@ register_lazy_on_parent(PyThreadState *tstate, PyObject *name, PyObject *source)
         }
 
         PyObject *submodules = ensure_lazy_pending_submodules(pending, parent);
-        Py_DECREF(parent);
         PyObject *fullname = PyUnicode_Substring(name, 0, end);
         PyObject *cached = fullname == NULL ? NULL :
             import_get_module(tstate, fullname);
-        Py_XDECREF(fullname);
         PyObject *value = cached != NULL && cached != Py_None ? Py_None : source;
         int err = -1;
         if (submodules != NULL && !PyErr_Occurred()) {
             err = source == Py_None ?
                 PyDict_SetDefaultRef(submodules, child, value, NULL) :
                 PyDict_SetItem(submodules, child, value);
+            if (err == 0 && value != Py_None) {
+                err = bind_declared_child(tstate, parent, child, fullname,
+                                          value, submodules, globals);
+            }
         }
+        Py_XDECREF(fullname);
         Py_XDECREF(cached);
+        Py_DECREF(parent);
         Py_DECREF(child);
         Py_XDECREF(submodules);
         if (err < 0) {
@@ -4288,7 +4429,7 @@ register_from_lazy_on_parent(PyThreadState *tstate, PyObject *existing_module,
 
     rc = lazy_modules_add(tstate, fromname, NULL);
     if (rc == 0) {
-        rc = register_lazy_on_parent(tstate, fromname, Py_None);
+        rc = register_lazy_on_parent(tstate, fromname, Py_None, NULL);
     }
     Py_DECREF(fromname);
     return rc;
@@ -4407,7 +4548,7 @@ _PyImport_TryLoadLazySubmodule(PyObject *module, PyObject *attr_name,
     if (source != Py_None && !suppress &&
         (_PyLazyImport_IsActive(source) ||
          !PyDict_Contains(mod_dict, &_Py_ID(__getattr__)))) {
-        mod = _PyLazyImport_LoadChild(tstate, source, full_name);
+        mod = _PyLazyImport_LoadChild(tstate, source, full_name, NULL);
     }
     else {
         mod = PyImport_GetModule(full_name);
@@ -4566,7 +4707,7 @@ _PyImport_LazyImportModuleLevelObject(PyThreadState *tstate,
             }
         }
     }
-    else if (register_lazy_on_parent(tstate, abs_name, res) < 0) {
+    else if (register_lazy_on_parent(tstate, abs_name, res, globals) < 0) {
         goto error;
     }
 
@@ -5583,7 +5724,9 @@ _imp__set_lazy_attributes_impl(PyObject *module, PyObject *modobj,
     if (_PyImport_DiscardLazyModule(interp, name) < 0) {
         return NULL;
     }
-    if (_PyImport_ClearLazySubmodule(_PyThreadState_GET(), name, 0) < 0) {
+    PyThreadState *tstate = _PyThreadState_GET();
+    if (_PyImport_ClearLazySubmodule(tstate, name, 0) < 0 ||
+        bind_pending_lazy_children(tstate, modobj, name) < 0) {
         return NULL;
     }
     Py_RETURN_NONE;
