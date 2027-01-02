@@ -885,6 +885,7 @@ get_parse_result(pyexpat_state *state, xmlparseobject *self, int rv)
 
 /*[clinic input]
 @permit_long_summary
+@critical_section
 pyexpat.xmlparser.SetReparseDeferralEnabled
 
     enabled: bool
@@ -896,7 +897,7 @@ Enable/Disable reparse deferral; enabled by default with Expat >=2.6.0.
 static PyObject *
 pyexpat_xmlparser_SetReparseDeferralEnabled_impl(xmlparseobject *self,
                                                  int enabled)
-/*[clinic end generated code: output=5ec539e3b63c8c49 input=6d3743500dcee799]*/
+/*[clinic end generated code: output=5ec539e3b63c8c49 input=32d9719962127b0d]*/
 {
 #if XML_COMBINED_VERSION >= 20600
     XML_SetReparseDeferralEnabled(self->itself, enabled ? XML_TRUE : XML_FALSE);
@@ -907,6 +908,7 @@ pyexpat_xmlparser_SetReparseDeferralEnabled_impl(xmlparseobject *self,
 
 /*[clinic input]
 @permit_long_summary
+@critical_section
 pyexpat.xmlparser.GetReparseDeferralEnabled
 
 Retrieve reparse deferral enabled status; always returns false with Expat <2.6.0.
@@ -914,12 +916,13 @@ Retrieve reparse deferral enabled status; always returns false with Expat <2.6.0
 
 static PyObject *
 pyexpat_xmlparser_GetReparseDeferralEnabled_impl(xmlparseobject *self)
-/*[clinic end generated code: output=4e91312e88a595a8 input=ae02d7152ab9e2d0]*/
+/*[clinic end generated code: output=4e91312e88a595a8 input=d4075b3d5522c7c5]*/
 {
     return PyBool_FromLong(self->reparse_deferral_enabled);
 }
 
 /*[clinic input]
+@critical_section
 pyexpat.xmlparser.Parse
 
     cls: defining_class
@@ -937,7 +940,7 @@ the encoding declaration in the XML data is ignored.
 static PyObject *
 pyexpat_xmlparser_Parse_impl(xmlparseobject *self, PyTypeObject *cls,
                              PyObject *data, int isfinal)
-/*[clinic end generated code: output=8faffe07fe1f862a input=f8f3ba4eadf837e5]*/
+/*[clinic end generated code: output=8faffe07fe1f862a input=bde25fa085ca0b33]*/
 {
     // avoid re-entrant calls to XML_Parse()
     CHECK_NOT_IN_HANDLER(self, "Parse");
@@ -1027,6 +1030,7 @@ error:
 }
 
 /*[clinic input]
+@critical_section
 pyexpat.xmlparser.ParseFile
 
     cls: defining_class
@@ -1041,7 +1045,7 @@ Its read() method should return bytes.
 static PyObject *
 pyexpat_xmlparser_ParseFile_impl(xmlparseobject *self, PyTypeObject *cls,
                                  PyObject *file)
-/*[clinic end generated code: output=34780a094c8ca3ae input=c96030cf5e4f577e]*/
+/*[clinic end generated code: output=34780a094c8ca3ae input=e0f81dc74dd71532]*/
 {
     // avoid re-entrant calls to XML_GetBuffer() or XML_ParseBuffer()
     CHECK_NOT_IN_HANDLER(self, "ParseFile");
@@ -1086,6 +1090,7 @@ pyexpat_xmlparser_ParseFile_impl(xmlparseobject *self, PyTypeObject *cls,
 }
 
 /*[clinic input]
+@critical_section
 pyexpat.xmlparser.SetBase
 
     base: str
@@ -1096,7 +1101,7 @@ Set the base URL for the parser.
 
 static PyObject *
 pyexpat_xmlparser_SetBase_impl(xmlparseobject *self, const char *base)
-/*[clinic end generated code: output=c212ddceb607b539 input=c684e5de895ee1a8]*/
+/*[clinic end generated code: output=c212ddceb607b539 input=b3e4299ea3340f3f]*/
 {
     if (!XML_SetBase(self->itself, base)) {
         return PyErr_NoMemory();
@@ -1105,6 +1110,7 @@ pyexpat_xmlparser_SetBase_impl(xmlparseobject *self, const char *base)
 }
 
 /*[clinic input]
+@critical_section
 pyexpat.xmlparser.GetBase
 
 Return base URL string for the parser.
@@ -1112,12 +1118,13 @@ Return base URL string for the parser.
 
 static PyObject *
 pyexpat_xmlparser_GetBase_impl(xmlparseobject *self)
-/*[clinic end generated code: output=2886cb21f9a8739a input=918d71c38009620e]*/
+/*[clinic end generated code: output=2886cb21f9a8739a input=36ee9e169240a645]*/
 {
     return conv_string_to_unicode(XML_GetBase(self->itself));
 }
 
 /*[clinic input]
+@critical_section
 pyexpat.xmlparser.GetSpecifiedAttributeCount
 
 Return the index just past the attributes given in the start tag.
@@ -1132,12 +1139,13 @@ ordered_attributes is true.
 
 static PyObject *
 pyexpat_xmlparser_GetSpecifiedAttributeCount_impl(xmlparseobject *self)
-/*[clinic end generated code: output=f96b627de9393c0c input=f9f66f840b9dd16b]*/
+/*[clinic end generated code: output=f96b627de9393c0c input=7c6493b4d2e1a296]*/
 {
     return PyLong_FromLong(XML_GetSpecifiedAttributeCount(self->itself));
 }
 
 /*[clinic input]
+@critical_section
 pyexpat.xmlparser.GetInputContext
 
 Return the input which generated the current event as bytes.
@@ -1151,7 +1159,7 @@ available.
 
 static PyObject *
 pyexpat_xmlparser_GetInputContext_impl(xmlparseobject *self)
-/*[clinic end generated code: output=a88026d683fc22cc input=2d605aaa9edbb415]*/
+/*[clinic end generated code: output=a88026d683fc22cc input=c1ec2f52c46e32e4]*/
 {
     if (self->in_callback) {
 #if XML_COMBINED_VERSION >= 20900
@@ -1177,6 +1185,7 @@ pyexpat_xmlparser_GetInputContext_impl(xmlparseobject *self)
 
 /*[clinic input]
 @permit_long_summary
+@critical_section
 pyexpat.xmlparser.ExternalEntityParserCreate
 
     cls: defining_class
@@ -1192,7 +1201,7 @@ pyexpat_xmlparser_ExternalEntityParserCreate_impl(xmlparseobject *self,
                                                   PyTypeObject *cls,
                                                   const char *context,
                                                   const char *encoding)
-/*[clinic end generated code: output=01d4472b49cb3f92 input=550479eaff952cc0]*/
+/*[clinic end generated code: output=01d4472b49cb3f92 input=bc5ce0d5e36680b8]*/
 {
     xmlparseobject *new_parser;
     pyexpat_state *state = PyType_GetModuleState(cls);
@@ -1261,6 +1270,7 @@ pyexpat_xmlparser_ExternalEntityParserCreate_impl(xmlparseobject *self,
 
 /*[clinic input]
 @permit_long_summary
+@critical_section
 pyexpat.xmlparser.SetParamEntityParsing
 
     flag: int
@@ -1276,7 +1286,7 @@ was successful.
 
 static PyObject *
 pyexpat_xmlparser_SetParamEntityParsing_impl(xmlparseobject *self, int flag)
-/*[clinic end generated code: output=18668ee8e760d64c input=1c43532fcb405879]*/
+/*[clinic end generated code: output=18668ee8e760d64c input=91a02d77954b0ddb]*/
 {
     flag = XML_SetParamEntityParsing(self->itself, flag);
     return PyLong_FromLong(flag);
@@ -1286,6 +1296,7 @@ pyexpat_xmlparser_SetParamEntityParsing_impl(xmlparseobject *self, int flag)
 #if XML_COMBINED_VERSION >= 19505
 /*[clinic input]
 @permit_long_summary
+@critical_section
 pyexpat.xmlparser.UseForeignDTD
 
     cls: defining_class
@@ -1303,7 +1314,7 @@ not provided.
 static PyObject *
 pyexpat_xmlparser_UseForeignDTD_impl(xmlparseobject *self, PyTypeObject *cls,
                                      int flag)
-/*[clinic end generated code: output=d7d98252bd25a20f input=2920baa5bf24714d]*/
+/*[clinic end generated code: output=d7d98252bd25a20f input=8f5e7d234e0f6109]*/
 {
     pyexpat_state *state = PyType_GetModuleState(cls);
     enum XML_Error rc;
@@ -1363,6 +1374,7 @@ set_maximum_amplification(xmlparseobject *self,
 #if XML_COMBINED_VERSION >= 20400
 /*[clinic input]
 @permit_long_summary
+@critical_section
 pyexpat.xmlparser.SetBillionLaughsAttackProtectionActivationThreshold
 
     cls: defining_class
@@ -1386,7 +1398,7 @@ static PyObject *
 pyexpat_xmlparser_SetBillionLaughsAttackProtectionActivationThreshold_impl(xmlparseobject *self,
                                                                            PyTypeObject *cls,
                                                                            unsigned long long threshold)
-/*[clinic end generated code: output=0c082342f1c78114 input=8d84b0e3a873cdba]*/
+/*[clinic end generated code: output=0c082342f1c78114 input=c68b4cb94119c148]*/
 {
     return set_activation_threshold(
         self, cls, threshold,
@@ -1398,6 +1410,7 @@ pyexpat_xmlparser_SetBillionLaughsAttackProtectionActivationThreshold_impl(xmlpa
 #if XML_COMBINED_VERSION >= 20400
 /*[clinic input]
 @permit_long_summary
+@critical_section
 pyexpat.xmlparser.SetBillionLaughsAttackProtectionMaximumAmplification
 
     cls: defining_class
@@ -1427,7 +1440,7 @@ static PyObject *
 pyexpat_xmlparser_SetBillionLaughsAttackProtectionMaximumAmplification_impl(xmlparseobject *self,
                                                                             PyTypeObject *cls,
                                                                             float max_factor)
-/*[clinic end generated code: output=c590439eadf463fa input=d0f11971c5b9e98b]*/
+/*[clinic end generated code: output=c590439eadf463fa input=9e1316632094bca0]*/
 {
     return set_maximum_amplification(
         self, cls, max_factor,
@@ -1439,6 +1452,7 @@ pyexpat_xmlparser_SetBillionLaughsAttackProtectionMaximumAmplification_impl(xmlp
 #if XML_COMBINED_VERSION >= 20702
 /*[clinic input]
 @permit_long_summary
+@critical_section
 pyexpat.xmlparser.SetAllocTrackerActivationThreshold
 
     cls: defining_class
@@ -1456,7 +1470,7 @@ static PyObject *
 pyexpat_xmlparser_SetAllocTrackerActivationThreshold_impl(xmlparseobject *self,
                                                           PyTypeObject *cls,
                                                           unsigned long long threshold)
-/*[clinic end generated code: output=bed7e93207ba08c5 input=4728360b545de87a]*/
+/*[clinic end generated code: output=bed7e93207ba08c5 input=ffb2c4813c11858b]*/
 {
     return set_activation_threshold(
         self, cls, threshold,
@@ -1468,6 +1482,7 @@ pyexpat_xmlparser_SetAllocTrackerActivationThreshold_impl(xmlparseobject *self,
 #if XML_COMBINED_VERSION >= 20702
 /*[clinic input]
 @permit_long_summary
+@critical_section
 pyexpat.xmlparser.SetAllocTrackerMaximumAmplification
 
     cls: defining_class
@@ -1496,7 +1511,7 @@ static PyObject *
 pyexpat_xmlparser_SetAllocTrackerMaximumAmplification_impl(xmlparseobject *self,
                                                            PyTypeObject *cls,
                                                            float max_factor)
-/*[clinic end generated code: output=6e44bd48c9b112a0 input=dd23ea3ef2069b69]*/
+/*[clinic end generated code: output=6e44bd48c9b112a0 input=318604a808982c74]*/
 {
     return set_maximum_amplification(
         self, cls, max_factor,
@@ -2061,16 +2076,62 @@ xmlparse_specified_attributes_setter(PyObject *op, PyObject *v, void *Py_UNUSED(
     return 0;
 }
 
+/* The attributes are accessed with the parser locked, as its methods are. */
+#define LOCKED_GETTER(name)                                             \
+    static PyObject *                                                   \
+    name##_locked(PyObject *op, void *closure)                          \
+    {                                                                   \
+        PyObject *res;                                                  \
+        Py_BEGIN_CRITICAL_SECTION(op);                                  \
+        res = name(op, closure);                                        \
+        Py_END_CRITICAL_SECTION();                                      \
+        return res;                                                     \
+    }
+#define LOCKED_SETTER(name)                                             \
+    static int                                                          \
+    name##_locked(PyObject *op, PyObject *v, void *closure)             \
+    {                                                                   \
+        int res;                                                        \
+        Py_BEGIN_CRITICAL_SECTION(op);                                  \
+        res = name(op, v, closure);                                     \
+        Py_END_CRITICAL_SECTION();                                      \
+        return res;                                                     \
+    }
+
+LOCKED_GETTER(xmlparse_handler_getter)
+LOCKED_SETTER(xmlparse_handler_setter)
+LOCKED_GETTER(xmlparse_ErrorCode_getter)
+LOCKED_GETTER(xmlparse_ErrorLineNumber_getter)
+LOCKED_GETTER(xmlparse_ErrorColumnNumber_getter)
+LOCKED_GETTER(xmlparse_ErrorByteIndex_getter)
+LOCKED_GETTER(xmlparse_CurrentLineNumber_getter)
+LOCKED_GETTER(xmlparse_CurrentColumnNumber_getter)
+LOCKED_GETTER(xmlparse_CurrentByteIndex_getter)
+LOCKED_GETTER(xmlparse_buffer_size_getter)
+LOCKED_SETTER(xmlparse_buffer_size_setter)
+LOCKED_GETTER(xmlparse_buffer_text_getter)
+LOCKED_SETTER(xmlparse_buffer_text_setter)
+LOCKED_GETTER(xmlparse_buffer_used_getter)
+LOCKED_GETTER(xmlparse_namespace_prefixes_getter)
+LOCKED_SETTER(xmlparse_namespace_prefixes_setter)
+LOCKED_GETTER(xmlparse_ordered_attributes_getter)
+LOCKED_SETTER(xmlparse_ordered_attributes_setter)
+LOCKED_GETTER(xmlparse_specified_attributes_getter)
+LOCKED_SETTER(xmlparse_specified_attributes_setter)
+
+#undef LOCKED_GETTER
+#undef LOCKED_SETTER
+
 static PyMemberDef xmlparse_members[] = {
     {"intern", _Py_T_OBJECT, offsetof(xmlparseobject, intern), Py_READONLY, NULL},
     {NULL}
 };
 
 #define XMLPARSE_GETTER_DEF(name) \
-    {#name, xmlparse_##name##_getter, NULL, NULL},
+    {#name, xmlparse_##name##_getter_locked, NULL, NULL},
 #define XMLPARSE_GETTER_SETTER_DEF(name) \
-    {#name, xmlparse_##name##_getter, \
-            xmlparse_##name##_setter, NULL},
+    {#name, xmlparse_##name##_getter_locked, \
+            xmlparse_##name##_setter_locked, NULL},
 
 static PyGetSetDef xmlparse_getsetlist[] = {
     XMLPARSE_GETTER_DEF(ErrorCode)
@@ -2206,8 +2267,8 @@ static int init_handler_descrs(pyexpat_state *state)
     for (i = 0; handler_info[i].name != NULL; i++) {
         struct HandlerInfo *hi = &handler_info[i];
         hi->getset.name = hi->name;
-        hi->getset.get = xmlparse_handler_getter;
-        hi->getset.set = xmlparse_handler_setter;
+        hi->getset.get = xmlparse_handler_getter_locked;
+        hi->getset.set = xmlparse_handler_setter_locked;
         hi->getset.closure = &handler_info[i];
 
         PyObject *descr = PyDescr_NewGetSet(state->xml_parse_type, &hi->getset);

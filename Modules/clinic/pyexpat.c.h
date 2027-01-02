@@ -6,6 +6,7 @@ preserve
 #  include "pycore_gc.h"          // PyGC_Head
 #  include "pycore_runtime.h"     // _Py_ID()
 #endif
+#include "pycore_critical_section.h"// Py_BEGIN_CRITICAL_SECTION()
 #include "pycore_long.h"          // _PyLong_UnsignedLongLong_Converter()
 #include "pycore_modsupport.h"    // _PyArg_CheckPositional()
 #include "pycore_unicodeobject.h" // _PyUnicode_AsUTF8NoNUL()
@@ -33,7 +34,9 @@ pyexpat_xmlparser_SetReparseDeferralEnabled(PyObject *self, PyObject *arg)
     if (enabled < 0) {
         goto exit;
     }
+    Py_BEGIN_CRITICAL_SECTION(self);
     return_value = pyexpat_xmlparser_SetReparseDeferralEnabled_impl((xmlparseobject *)self, enabled);
+    Py_END_CRITICAL_SECTION();
 
 exit:
     return return_value;
@@ -54,7 +57,13 @@ pyexpat_xmlparser_GetReparseDeferralEnabled_impl(xmlparseobject *self);
 static PyObject *
 pyexpat_xmlparser_GetReparseDeferralEnabled(PyObject *self, PyObject *Py_UNUSED(ignored))
 {
-    return pyexpat_xmlparser_GetReparseDeferralEnabled_impl((xmlparseobject *)self);
+    PyObject *return_value = NULL;
+
+    Py_BEGIN_CRITICAL_SECTION(self);
+    return_value = pyexpat_xmlparser_GetReparseDeferralEnabled_impl((xmlparseobject *)self);
+    Py_END_CRITICAL_SECTION();
+
+    return return_value;
 }
 
 PyDoc_STRVAR(pyexpat_xmlparser_Parse__doc__,
@@ -96,7 +105,9 @@ pyexpat_xmlparser_Parse(PyObject *self, PyTypeObject *cls, PyObject *const *args
         goto exit;
     }
 skip_optional:
+    Py_BEGIN_CRITICAL_SECTION(self);
     return_value = pyexpat_xmlparser_Parse_impl((xmlparseobject *)self, cls, data, isfinal);
+    Py_END_CRITICAL_SECTION();
 
 exit:
     return return_value;
@@ -130,7 +141,9 @@ pyexpat_xmlparser_ParseFile(PyObject *self, PyTypeObject *cls, PyObject *const *
         goto exit;
     }
     file = args[0];
+    Py_BEGIN_CRITICAL_SECTION(self);
     return_value = pyexpat_xmlparser_ParseFile_impl((xmlparseobject *)self, cls, file);
+    Py_END_CRITICAL_SECTION();
 
 exit:
     return return_value;
@@ -162,7 +175,9 @@ pyexpat_xmlparser_SetBase(PyObject *self, PyObject *arg)
     if (base == NULL) {
         goto exit;
     }
+    Py_BEGIN_CRITICAL_SECTION(self);
     return_value = pyexpat_xmlparser_SetBase_impl((xmlparseobject *)self, base);
+    Py_END_CRITICAL_SECTION();
 
 exit:
     return return_value;
@@ -183,7 +198,13 @@ pyexpat_xmlparser_GetBase_impl(xmlparseobject *self);
 static PyObject *
 pyexpat_xmlparser_GetBase(PyObject *self, PyObject *Py_UNUSED(ignored))
 {
-    return pyexpat_xmlparser_GetBase_impl((xmlparseobject *)self);
+    PyObject *return_value = NULL;
+
+    Py_BEGIN_CRITICAL_SECTION(self);
+    return_value = pyexpat_xmlparser_GetBase_impl((xmlparseobject *)self);
+    Py_END_CRITICAL_SECTION();
+
+    return return_value;
 }
 
 PyDoc_STRVAR(pyexpat_xmlparser_GetSpecifiedAttributeCount__doc__,
@@ -208,7 +229,13 @@ pyexpat_xmlparser_GetSpecifiedAttributeCount_impl(xmlparseobject *self);
 static PyObject *
 pyexpat_xmlparser_GetSpecifiedAttributeCount(PyObject *self, PyObject *Py_UNUSED(ignored))
 {
-    return pyexpat_xmlparser_GetSpecifiedAttributeCount_impl((xmlparseobject *)self);
+    PyObject *return_value = NULL;
+
+    Py_BEGIN_CRITICAL_SECTION(self);
+    return_value = pyexpat_xmlparser_GetSpecifiedAttributeCount_impl((xmlparseobject *)self);
+    Py_END_CRITICAL_SECTION();
+
+    return return_value;
 }
 
 PyDoc_STRVAR(pyexpat_xmlparser_GetInputContext__doc__,
@@ -232,7 +259,13 @@ pyexpat_xmlparser_GetInputContext_impl(xmlparseobject *self);
 static PyObject *
 pyexpat_xmlparser_GetInputContext(PyObject *self, PyObject *Py_UNUSED(ignored))
 {
-    return pyexpat_xmlparser_GetInputContext_impl((xmlparseobject *)self);
+    PyObject *return_value = NULL;
+
+    Py_BEGIN_CRITICAL_SECTION(self);
+    return_value = pyexpat_xmlparser_GetInputContext_impl((xmlparseobject *)self);
+    Py_END_CRITICAL_SECTION();
+
+    return return_value;
 }
 
 PyDoc_STRVAR(pyexpat_xmlparser_ExternalEntityParserCreate__doc__,
@@ -289,7 +322,9 @@ pyexpat_xmlparser_ExternalEntityParserCreate(PyObject *self, PyTypeObject *cls, 
         goto exit;
     }
 skip_optional:
+    Py_BEGIN_CRITICAL_SECTION(self);
     return_value = pyexpat_xmlparser_ExternalEntityParserCreate_impl((xmlparseobject *)self, cls, context, encoding);
+    Py_END_CRITICAL_SECTION();
 
 exit:
     return return_value;
@@ -322,7 +357,9 @@ pyexpat_xmlparser_SetParamEntityParsing(PyObject *self, PyObject *arg)
     if (flag == -1 && PyErr_Occurred()) {
         goto exit;
     }
+    Py_BEGIN_CRITICAL_SECTION(self);
     return_value = pyexpat_xmlparser_SetParamEntityParsing_impl((xmlparseobject *)self, flag);
+    Py_END_CRITICAL_SECTION();
 
 exit:
     return return_value;
@@ -368,7 +405,9 @@ pyexpat_xmlparser_UseForeignDTD(PyObject *self, PyTypeObject *cls, PyObject *con
         goto exit;
     }
 skip_optional:
+    Py_BEGIN_CRITICAL_SECTION(self);
     return_value = pyexpat_xmlparser_UseForeignDTD_impl((xmlparseobject *)self, cls, flag);
+    Py_END_CRITICAL_SECTION();
 
 exit:
     return return_value;
@@ -417,7 +456,9 @@ pyexpat_xmlparser_SetBillionLaughsAttackProtectionActivationThreshold(PyObject *
     if (!_PyLong_UnsignedLongLong_Converter(args[0], &threshold)) {
         goto exit;
     }
+    Py_BEGIN_CRITICAL_SECTION(self);
     return_value = pyexpat_xmlparser_SetBillionLaughsAttackProtectionActivationThreshold_impl((xmlparseobject *)self, cls, threshold);
+    Py_END_CRITICAL_SECTION();
 
 exit:
     return return_value;
@@ -480,7 +521,9 @@ pyexpat_xmlparser_SetBillionLaughsAttackProtectionMaximumAmplification(PyObject 
             goto exit;
         }
     }
+    Py_BEGIN_CRITICAL_SECTION(self);
     return_value = pyexpat_xmlparser_SetBillionLaughsAttackProtectionMaximumAmplification_impl((xmlparseobject *)self, cls, max_factor);
+    Py_END_CRITICAL_SECTION();
 
 exit:
     return return_value;
@@ -523,7 +566,9 @@ pyexpat_xmlparser_SetAllocTrackerActivationThreshold(PyObject *self, PyTypeObjec
     if (!_PyLong_UnsignedLongLong_Converter(args[0], &threshold)) {
         goto exit;
     }
+    Py_BEGIN_CRITICAL_SECTION(self);
     return_value = pyexpat_xmlparser_SetAllocTrackerActivationThreshold_impl((xmlparseobject *)self, cls, threshold);
+    Py_END_CRITICAL_SECTION();
 
 exit:
     return return_value;
@@ -584,7 +629,9 @@ pyexpat_xmlparser_SetAllocTrackerMaximumAmplification(PyObject *self, PyTypeObje
             goto exit;
         }
     }
+    Py_BEGIN_CRITICAL_SECTION(self);
     return_value = pyexpat_xmlparser_SetAllocTrackerMaximumAmplification_impl((xmlparseobject *)self, cls, max_factor);
+    Py_END_CRITICAL_SECTION();
 
 exit:
     return return_value;
@@ -742,4 +789,4 @@ exit:
 #ifndef PYEXPAT_XMLPARSER_SETALLOCTRACKERMAXIMUMAMPLIFICATION_METHODDEF
     #define PYEXPAT_XMLPARSER_SETALLOCTRACKERMAXIMUMAMPLIFICATION_METHODDEF
 #endif /* !defined(PYEXPAT_XMLPARSER_SETALLOCTRACKERMAXIMUMAMPLIFICATION_METHODDEF) */
-/*[clinic end generated code: output=f1652fd212bce55f input=a9049054013a1b77]*/
+/*[clinic end generated code: output=3033a1239d552ca4 input=a9049054013a1b77]*/
