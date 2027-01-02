@@ -16690,18 +16690,40 @@ DirEntry_fetch_stat(PyObject *module, DirEntry *self, int follow_symlinks)
     return _pystat_fromstructstat(module, &st);
 }
 
+/* Store a stat result in the cache unless another thread got there first, and
+   return a new reference to the cached object. Steals a reference to value,
+   which may be NULL if an exception is set. */
+static PyObject *
+DirEntry_cache_stat(PyObject **cache, PyObject *value)
+{
+    if (value == NULL) {
+        return NULL;
+    }
+
+    PyObject *cached = NULL;
+    if (!_Py_atomic_compare_exchange_ptr(cache, &cached, value)) {
+        Py_DECREF(value);
+        value = cached;
+    }
+
+    return Py_NewRef(value);
+}
+
 static PyObject *
 DirEntry_get_lstat(PyTypeObject *defining_class, DirEntry *self)
 {
-    if (!self->lstat) {
-        PyObject *module = PyType_GetModule(defining_class);
-#ifdef MS_WINDOWS
-        self->lstat = _pystat_fromstructstat(module, &self->win32_lstat);
-#else /* POSIX */
-        self->lstat = DirEntry_fetch_stat(module, self, 0);
-#endif
+    PyObject *lstat = FT_ATOMIC_LOAD_PTR_ACQUIRE(self->lstat);
+    if (lstat) {
+        return Py_NewRef(lstat);
     }
-    return Py_XNewRef(self->lstat);
+
+    PyObject *module = PyType_GetModule(defining_class);
+#ifdef MS_WINDOWS
+    lstat = _pystat_fromstructstat(module, &self->win32_lstat);
+#else /* POSIX */
+    lstat = DirEntry_fetch_stat(module, self, 0);
+#endif
+    return DirEntry_cache_stat(&self->lstat, lstat);
 }
 
 /*[clinic input]
@@ -16723,21 +16745,25 @@ os_DirEntry_stat_impl(DirEntry *self, PyTypeObject *defining_class,
         return DirEntry_get_lstat(defining_class, self);
     }
 
-    if (!self->stat) {
-        int result = os_DirEntry_is_symlink_impl(self, defining_class);
-        if (result == -1) {
-            return NULL;
-        }
-        if (result) {
-            PyObject *module = PyType_GetModule(defining_class);
-            self->stat = DirEntry_fetch_stat(module, self, 1);
-        }
-        else {
-            self->stat = DirEntry_get_lstat(defining_class, self);
-        }
+    PyObject *stat = FT_ATOMIC_LOAD_PTR_ACQUIRE(self->stat);
+    if (stat) {
+        return Py_NewRef(stat);
     }
 
-    return Py_XNewRef(self->stat);
+    int result = os_DirEntry_is_symlink_impl(self, defining_class);
+    if (result == -1) {
+        return NULL;
+    }
+
+    if (result) {
+        PyObject *module = PyType_GetModule(defining_class);
+        stat = DirEntry_fetch_stat(module, self, 1);
+    }
+    else {
+        stat = DirEntry_get_lstat(defining_class, self);
+    }
+
+    return DirEntry_cache_stat(&self->stat, stat);
 }
 
 /* Set exception and return -1 on error, 0 for False, 1 for True */

@@ -5544,6 +5544,47 @@ class ScandirThreadingTest(unittest.TestCase):
 
             self.assertEqual(sorted(results), expected)
 
+    def check_shared_entry_stat(self, entries, **kwargs):
+        # Threads racing to fill the cache must all get the cached object:
+        # a different one means a cached result was overwritten and leaked.
+        nthreads = 4
+        barrier = threading.Barrier(nthreads, timeout=support.SHORT_TIMEOUT)
+        results = []
+
+        def worker():
+            local = []
+            results.append(local)
+            for entry in entries:
+                barrier.wait()
+                local.append(entry.stat(**kwargs))
+
+        threading_helper.run_concurrently(worker, nthreads)
+
+        for entry, *stats in zip(entries, *results, strict=True):
+            cached = entry.stat(**kwargs)
+            for st in stats:
+                self.assertIs(st, cached)
+
+    def test_shared_entry_stat(self):
+        # gh-73069
+        for follow_symlinks in True, False:
+            with self.subTest(follow_symlinks=follow_symlinks):
+                with os.scandir(self.dir) as it:
+                    entries = list(it)
+                self.check_shared_entry_stat(
+                    entries, follow_symlinks=follow_symlinks)
+
+    @os_helper.skip_unless_symlink
+    def test_shared_symlink_entry_stat(self):
+        # gh-73069
+        links = os.path.join(self.dir, "links")
+        os.mkdir(links)
+        for name in self.names:
+            os.symlink(os.path.join(self.dir, name), os.path.join(links, name))
+        with os.scandir(links) as it:
+            entries = list(it)
+        self.check_shared_entry_stat(entries)
+
 
 class TestPEP519(unittest.TestCase):
 

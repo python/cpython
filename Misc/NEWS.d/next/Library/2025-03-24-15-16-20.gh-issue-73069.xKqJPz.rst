@@ -1,0 +1,3 @@
+Fix a reference leak, and a data race on the :term:`free-threaded build`,
+when :meth:`os.DirEntry.stat` is called on the same entry from multiple
+threads concurrently.
