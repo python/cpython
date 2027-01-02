@@ -5315,6 +5315,32 @@ class MiscTest(unittest.TestCase):
         with self.assertRaises(TypeError):
             _suggestions._generate_suggestions(MyList(), "")
 
+    @cpython_only
+    def test_suggestions_python_fallback(self):
+        # The pure Python search must only run without the C extension.
+        class A:
+            hovercraft = None
+
+        def suggest(name):
+            try:
+                getattr(A(), name)
+            except AttributeError as exc:
+                return traceback._compute_suggestion_error(
+                    exc, exc.__traceback__, name)
+
+        with unittest.mock.patch.object(
+            traceback, '_levenshtein_distance',
+            wraps=traceback._levenshtein_distance
+        ) as python_search:
+            self.assertEqual(suggest('hovercrft'), 'hovercraft')
+            self.assertIsNone(suggest('eels'))
+            python_search.assert_not_called()
+
+            with support.swap_item(sys.modules, '_suggestions', None):
+                self.assertEqual(suggest('hovercrft'), 'hovercraft')
+                self.assertIsNone(suggest('eels'))
+            python_search.assert_called()
+
     def test_no_site_package_flavour(self):
         code = """import boo"""
         _, _, stderr = assert_python_failure('-S', '-c', code)
