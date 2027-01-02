@@ -283,7 +283,7 @@ class _PlistParser:
 
     def end_integer(self):
         raw = self.get_data()
-        if raw.startswith('0x') or raw.startswith('0X'):
+        if raw.lstrip('+-').startswith(('0x', '0X')):
             self.add_object(int(raw, 16))
         else:
             self.add_object(int(raw))

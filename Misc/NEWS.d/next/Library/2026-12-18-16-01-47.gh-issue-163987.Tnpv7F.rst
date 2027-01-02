@@ -1,0 +1,2 @@
+Fix :meth:`plistlib.loads` to accept signed hexadecimal integers in XML
+plists, matching the behavior of ``plutil``.
