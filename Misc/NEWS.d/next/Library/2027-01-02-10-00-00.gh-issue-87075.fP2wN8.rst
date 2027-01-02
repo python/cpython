@@ -1,0 +1,2 @@
+Improve the performance of parsing email headers containing many malformed
+MIME parameters.
