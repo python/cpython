@@ -961,11 +961,13 @@ class EventLoopTestsMixin:
 
         unique_hosts = set(hosts)
 
+        sock = test_utils.mock_nonblocking_socket(family=family)
+        mock_sock.socket.return_value = sock
         if family == socket.AF_INET:
-            mock_sock.socket().getsockbyname.side_effect = [
+            sock.getsockname.side_effect = [
                 (host, 80) for host in unique_hosts]
         else:
-            mock_sock.socket().getsockbyname.side_effect = [
+            sock.getsockname.side_effect = [
                 (host, 80, 0, 0) for host in unique_hosts]
         self.loop.getaddrinfo = getaddrinfo_task
         self.loop._start_serving = mock.Mock()
@@ -973,7 +975,7 @@ class EventLoopTestsMixin:
         f = self.loop.create_server(lambda: MyProto(self.loop), hosts, 80)
         server = self.loop.run_until_complete(f)
         self.addCleanup(server.close)
-        server_hosts = {sock.getsockbyname()[0] for sock in server.sockets}
+        server_hosts = {sock.getsockname()[0] for sock in server.sockets}
         self.assertEqual(server_hosts, unique_hosts)
 
     def test_create_server_multiple_hosts_ipv4(self):
