@@ -1026,6 +1026,17 @@ result_err:
     return NULL;
 }
 
+static int
+process_interpreter_for_async_stack_trace(
+    RemoteUnwinderObject *self,
+    uintptr_t interpreter_addr,
+    void *context)
+{
+    // Process all threads
+    return iterate_threads(self, interpreter_addr,
+                           process_thread_for_async_stack_trace, context);
+}
+
 /*[clinic input]
 @permit_long_summary
 @critical_section
@@ -1113,9 +1124,6 @@ _remote_debugging_RemoteUnwinder_get_async_stack_trace_impl(RemoteUnwinderObject
     if (ensure_async_debug_offsets(self) < 0) {
         return NULL;
     }
-    if (refresh_generation_caches_for_interpreter(self, self->interpreter_addr) < 0) {
-        return NULL;
-    }
 
     PyObject *result = PyList_New(0);
     if (result == NULL) {
@@ -1123,9 +1131,9 @@ _remote_debugging_RemoteUnwinder_get_async_stack_trace_impl(RemoteUnwinderObject
         return NULL;
     }
 
-    // Process all threads
-    if (iterate_threads(self, self->interpreter_addr,
-                        process_thread_for_async_stack_trace, result) < 0) {
+    // gh-158968: Running tasks live in every interpreter, not only the one at the list head
+    if (iterate_unwinder_interpreters(self, process_interpreter_for_async_stack_trace,
+                                      result) < 0) {
         goto result_err;
     }
 

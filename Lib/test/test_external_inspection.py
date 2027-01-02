@@ -485,6 +485,17 @@ sock.connect(('localhost', {port}))
         }
 
 
+def _running_task_in_subinterpreter(ready, release):
+    """Keep an asyncio task running in a subinterpreter until released."""
+    import asyncio
+
+    async def sub_worker():
+        ready.put(None)
+        release.get()
+
+    asyncio.run(sub_worker())
+
+
 # ============================================================================
 # Test classes
 # ============================================================================
@@ -597,14 +608,17 @@ class TestSelfStackTrace(RemoteInspectionTestBase):
     @skip_if_not_supported
     @requires_subinterpreters
     @bigmemtest(size=256, memuse=8 * 2**20, dry_run=False)
-    def test_all_awaited_by_interpreter_limit(self, limit):
+    def test_async_interpreter_limit(self, limit):
         for _ in range(limit - 1):
             self.addCleanup(interpreters.create().close)
         RemoteUnwinder(os.getpid()).get_all_awaited_by()
+        RemoteUnwinder(os.getpid()).get_async_stack_trace()
 
         self.addCleanup(interpreters.create().close)
         with self.assertRaisesRegex(RuntimeError, "Interpreter list exceeds"):
             RemoteUnwinder(os.getpid()).get_all_awaited_by()
+        with self.assertRaisesRegex(RuntimeError, "Interpreter list exceeds"):
+            RemoteUnwinder(os.getpid()).get_async_stack_trace()
 
     @skip_if_not_supported
     def test_recursive_coroutine_stack_is_not_truncated(self):
@@ -621,6 +635,34 @@ class TestSelfStackTrace(RemoteInspectionTestBase):
             ]
 
         self.assertEqual(asyncio.run(rec(3)), ["rec"] * 4)
+
+    @skip_if_not_supported
+    @requires_subinterpreters
+    def test_async_stack_trace_covers_every_interpreter(self):
+        # gh-158968
+        ready = interpreters.create_queue()
+        release = interpreters.create_queue()
+
+        async def main():
+            with InterpreterPoolExecutor() as pool:
+                try:
+                    asyncio.get_running_loop().run_in_executor(
+                        pool, _running_task_in_subinterpreter, ready, release)
+                    ready.get(timeout=SHORT_TIMEOUT)
+                    return [
+                        frame.funcname.rpartition(".")[2]
+                        for info in RemoteUnwinder(
+                            os.getpid()).get_async_stack_trace()
+                        for task in info.awaited_by
+                        for coro in task.coroutine_stack
+                        for frame in coro.call_stack
+                    ]
+                finally:
+                    release.put(None)
+
+        names = asyncio.run(main())
+        self.assertIn("sub_worker", names)
+        self.assertIn("main", names)
 
     def test_future_waiter_has_empty_stack(self):
         async def main():
