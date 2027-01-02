@@ -106,6 +106,40 @@ exit:
 
 #if defined(MS_WIN32)
 
+PyDoc_STRVAR(_ctypes__set_catch_native_exceptions__doc__,
+"_set_catch_native_exceptions($module, enabled, /)\n"
+"--\n"
+"\n"
+"Set whether native exceptions in foreign functions are caught.\n"
+"\n"
+"If disabled, they are left to the debugger or the operating system.");
+
+#define _CTYPES__SET_CATCH_NATIVE_EXCEPTIONS_METHODDEF    \
+    {"_set_catch_native_exceptions", (PyCFunction)_ctypes__set_catch_native_exceptions, METH_O, _ctypes__set_catch_native_exceptions__doc__},
+
+static PyObject *
+_ctypes__set_catch_native_exceptions_impl(PyObject *module, int enabled);
+
+static PyObject *
+_ctypes__set_catch_native_exceptions(PyObject *module, PyObject *arg)
+{
+    PyObject *return_value = NULL;
+    int enabled;
+
+    enabled = PyObject_IsTrue(arg);
+    if (enabled < 0) {
+        goto exit;
+    }
+    return_value = _ctypes__set_catch_native_exceptions_impl(module, enabled);
+
+exit:
+    return return_value;
+}
+
+#endif /* defined(MS_WIN32) */
+
+#if defined(MS_WIN32)
+
 PyDoc_STRVAR(_ctypes__check_HRESULT__doc__,
 "_check_HRESULT($module, hresult, /)\n"
 "--\n"
@@ -737,6 +771,10 @@ PyDoc_STRVAR(_ctypes_buffer_info__doc__,
     #define _CTYPES_SET_LAST_ERROR_METHODDEF
 #endif /* !defined(_CTYPES_SET_LAST_ERROR_METHODDEF) */
 
+#ifndef _CTYPES__SET_CATCH_NATIVE_EXCEPTIONS_METHODDEF
+    #define _CTYPES__SET_CATCH_NATIVE_EXCEPTIONS_METHODDEF
+#endif /* !defined(_CTYPES__SET_CATCH_NATIVE_EXCEPTIONS_METHODDEF) */
+
 #ifndef _CTYPES__CHECK_HRESULT_METHODDEF
     #define _CTYPES__CHECK_HRESULT_METHODDEF
 #endif /* !defined(_CTYPES__CHECK_HRESULT_METHODDEF) */
@@ -776,4 +814,4 @@ PyDoc_STRVAR(_ctypes_buffer_info__doc__,
 #ifndef _CTYPES_DLLIST_METHODDEF
     #define _CTYPES_DLLIST_METHODDEF
 #endif /* !defined(_CTYPES_DLLIST_METHODDEF) */
-/*[clinic end generated code: output=30c160c7d1fe4547 input=a9049054013a1b77]*/
+/*[clinic end generated code: output=85d174da0bbce5a2 input=a9049054013a1b77]*/

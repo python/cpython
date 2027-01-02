@@ -6652,6 +6652,9 @@ _ctypes_mod_exec(PyObject *mod)
     _ctypes_init_fielddesc();
 
     ctypes_state *st = get_module_state(mod);
+#ifdef MS_WIN32
+    st->catch_native_exceptions = 1;
+#endif
     st->_unpickle = PyObject_GetAttrString(mod, "_unpickle");
     if (st->_unpickle == NULL) {
         return -1;

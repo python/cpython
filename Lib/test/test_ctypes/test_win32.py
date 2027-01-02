@@ -7,7 +7,7 @@ import unittest
 from ctypes import (CDLL, Structure, POINTER, pointer, sizeof, byref,
                     c_void_p, c_char, c_int, c_long)
 from test import support
-from test.support import import_helper
+from test.support import import_helper, script_helper
 from ._support import Py_TPFLAGS_DISALLOW_INSTANTIATION, Py_TPFLAGS_IMMUTABLETYPE
 
 
@@ -25,6 +25,30 @@ class FunctionCallTestCase(unittest.TestCase):
             # that access violations are trapped and raise an
             # exception.
             self.assertRaises(OSError, kernel32.GetModuleHandleA, 32)
+
+    @unittest.skipUnless('MSC' in sys.version, "SEH only supported by MSC")
+    @unittest.skipIf(sys.executable.lower().endswith('_d.exe'),
+                     "SEH not enabled in debug builds")
+    def test_set_catch_native_exceptions(self):
+        code = """if True:
+            import _ctypes
+            import ctypes
+            from test.support import SuppressCrashReport
+
+            func = ctypes.windll.kernel32.GetModuleHandleA
+            _ctypes._set_catch_native_exceptions(False)
+            _ctypes._set_catch_native_exceptions(True)
+            try:
+                func(32)
+            except OSError:
+                print("caught", flush=True)
+            _ctypes._set_catch_native_exceptions(False)
+            with SuppressCrashReport():
+                func(32)
+        """
+        rc, out, _ = script_helper.assert_python_failure("-c", code)
+        self.assertEqual(rc, 0xC0000005)  # STATUS_ACCESS_VIOLATION
+        self.assertEqual(out.strip(), b"caught")
 
     def test_noargs(self):
         # This is a special case on win32 x64
