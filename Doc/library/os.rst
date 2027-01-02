@@ -5251,7 +5251,14 @@ written in Python, such as a mail server's external command delivery program.
    Windows: The :const:`signal.CTRL_C_EVENT` and
    :const:`signal.CTRL_BREAK_EVENT` signals are special signals which can
    only be sent to console processes which share a common console window,
-   e.g., some subprocesses. Any other value for *sig* will cause the process
+   e.g., some subprocesses.
+   For these signals, *pid* is a process group ID
+   (``0`` means all processes attached to the console),
+   and the target processes receive them as :const:`signal.SIGINT`
+   and :const:`signal.SIGBREAK` respectively.
+   Processes created with :const:`subprocess.CREATE_NEW_PROCESS_GROUP`
+   and their child processes start with :const:`!CTRL_C_EVENT` ignored.
+   Any other value for *sig* will cause the process
    to be unconditionally killed by the TerminateProcess API, and the exit code
    will be set to *sig*.
 
