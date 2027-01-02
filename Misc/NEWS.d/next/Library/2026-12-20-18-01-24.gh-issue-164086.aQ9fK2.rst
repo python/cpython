@@ -1,0 +1,2 @@
+Fix :func:`email.utils.getaddresses` rejecting a valid address list ending
+in a comma in strict mode.

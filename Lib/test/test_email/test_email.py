@@ -3406,6 +3406,25 @@ Foo
            [('Al Person', 'aperson@dom.ain'),
             ('Bud Person', 'bperson@dom.ain')])
 
+    def test_getaddresses_trailing_comma(self):
+        alice = ('', 'alice@example.com')
+        bob = ('', 'bob@example.com')
+        empty = ('', '')
+        for fields, expected in (
+            (['alice@example.com,'], [alice]),
+            (['alice@example.com', 'bob@example.com,'], [alice, bob]),
+            (['alice@example.com,', 'bob@example.com'], [alice, empty, bob]),
+            (['alice@example.com, '], [alice, empty]),
+        ):
+            with self.subTest(fields=fields):
+                self.assertEqual(utils.getaddresses(fields), expected)
+
+        # A trailing comma must not hide a missing separator.
+        self.assertEqual(
+            utils.getaddresses(['alice@example.com <bob@example.com>,']),
+            [empty],
+        )
+
     def test_getaddresses_comma_in_name(self):
         """GH-106669 regression test."""
         self.assertEqual(
