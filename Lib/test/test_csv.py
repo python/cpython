@@ -527,6 +527,22 @@ class Test_Csv(unittest.TestCase):
             self._read_test(['1,2'], [], quoting=csv.QUOTE_NONNUMERIC,
                             converter=float)
 
+    def test_read_converter_reentrant(self):
+        # The converter must not crash the reader by advancing it.
+        for lines in ['1,2', '3,4'], ['1,2']:
+            def converter(index, field):
+                if index == 1:
+                    try:
+                        next(reader)
+                    except StopIteration:
+                        pass
+                return field
+            reader = csv.reader(lines, quoting=csv.QUOTE_NONNUMERIC,
+                                converter=converter)
+            with self.subTest(lines=lines):
+                with self.assertRaisesRegex(csv.Error, 'advanced the reader'):
+                    next(reader)
+
     def test_write_formatter(self):
         def formatter(index, value):
             calls.append((index, value))
