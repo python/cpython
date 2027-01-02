@@ -1617,6 +1617,11 @@ Socket Objects
       :exc:`InterruptedError` exception if the connection is interrupted by a
       signal (or the exception raised by the signal handler).
 
+      On Linux, if the listen backlog of an :const:`AF_UNIX` stream socket
+      is full, the method raises :exc:`BlockingIOError` immediately
+      even if the socket has a timeout.
+      On other platforms, it raises :exc:`ConnectionRefusedError` in this case.
+
       .. audit-event:: socket.connect self,address socket.socket.connect
 
       .. versionchanged:: 3.5
