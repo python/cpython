@@ -696,10 +696,10 @@ class PosixTester(unittest.TestCase):
                          'test needs follow_symlinks support in os.stat()')
     def test_stat_fd_zero_follow_symlinks(self):
         with self.assertRaisesRegex(ValueError,
-                'cannot use fd and follow_symlinks together'):
+                'cannot use fd and follow_symlinks=False together'):
             posix.stat(0, follow_symlinks=False)
         with self.assertRaisesRegex(ValueError,
-                'cannot use fd and follow_symlinks together'):
+                'cannot use fd and follow_symlinks=False together'):
             posix.stat(1, follow_symlinks=False)
 
     def check_statlike_path(self, func):
