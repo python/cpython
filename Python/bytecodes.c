@@ -707,7 +707,7 @@ dummy_func(
             if (d == NULL) {
                 ERROR_NO_POP();
             }
-            res = PyStackRef_FromPyObjectSteal(d);
+            res = PyStackRef_FromPyObjectStealMortal(d);
             l = left;
             r = right;
             INPUTS_DEAD();
@@ -727,7 +727,7 @@ dummy_func(
             if (d == NULL) {
                 ERROR_NO_POP();
             }
-            res = PyStackRef_FromPyObjectSteal(d);
+            res = PyStackRef_FromPyObjectStealMortal(d);
             l = left;
             r = right;
             INPUTS_DEAD();
@@ -747,7 +747,7 @@ dummy_func(
             if (d == NULL) {
                 ERROR_NO_POP();
             }
-            res = PyStackRef_FromPyObjectSteal(d);
+            res = PyStackRef_FromPyObjectStealMortal(d);
             l = left;
             r = right;
             INPUTS_DEAD();

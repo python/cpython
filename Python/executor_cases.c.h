@@ -4478,7 +4478,7 @@
                 SET_CURRENT_CACHED_VALUES(0);
                 JUMP_TO_ERROR();
             }
-            res = PyStackRef_FromPyObjectSteal(d);
+            res = PyStackRef_FromPyObjectStealMortal(d);
             l = left;
             r = right;
             _tos_cache2 = r;
@@ -4518,7 +4518,7 @@
                 SET_CURRENT_CACHED_VALUES(0);
                 JUMP_TO_ERROR();
             }
-            res = PyStackRef_FromPyObjectSteal(d);
+            res = PyStackRef_FromPyObjectStealMortal(d);
             l = left;
             r = right;
             _tos_cache2 = r;
@@ -4560,7 +4560,7 @@
                 SET_CURRENT_CACHED_VALUES(0);
                 JUMP_TO_ERROR();
             }
-            res = PyStackRef_FromPyObjectSteal(d);
+            res = PyStackRef_FromPyObjectStealMortal(d);
             l = left;
             r = right;
             _tos_cache2 = r;
@@ -4594,7 +4594,7 @@
                 SET_CURRENT_CACHED_VALUES(0);
                 JUMP_TO_ERROR();
             }
-            res = PyStackRef_FromPyObjectSteal(d);
+            res = PyStackRef_FromPyObjectStealMortal(d);
             l = left;
             r = right;
             _tos_cache2 = r;
@@ -4634,7 +4634,7 @@
                 SET_CURRENT_CACHED_VALUES(0);
                 JUMP_TO_ERROR();
             }
-            res = PyStackRef_FromPyObjectSteal(d);
+            res = PyStackRef_FromPyObjectStealMortal(d);
             l = left;
             r = right;
             _tos_cache2 = r;
@@ -4676,7 +4676,7 @@
                 SET_CURRENT_CACHED_VALUES(0);
                 JUMP_TO_ERROR();
             }
-            res = PyStackRef_FromPyObjectSteal(d);
+            res = PyStackRef_FromPyObjectStealMortal(d);
             l = left;
             r = right;
             _tos_cache2 = r;
@@ -4710,7 +4710,7 @@
                 SET_CURRENT_CACHED_VALUES(0);
                 JUMP_TO_ERROR();
             }
-            res = PyStackRef_FromPyObjectSteal(d);
+            res = PyStackRef_FromPyObjectStealMortal(d);
             l = left;
             r = right;
             _tos_cache2 = r;
@@ -4750,7 +4750,7 @@
                 SET_CURRENT_CACHED_VALUES(0);
                 JUMP_TO_ERROR();
             }
-            res = PyStackRef_FromPyObjectSteal(d);
+            res = PyStackRef_FromPyObjectStealMortal(d);
             l = left;
             r = right;
             _tos_cache2 = r;
@@ -4792,7 +4792,7 @@
                 SET_CURRENT_CACHED_VALUES(0);
                 JUMP_TO_ERROR();
             }
-            res = PyStackRef_FromPyObjectSteal(d);
+            res = PyStackRef_FromPyObjectStealMortal(d);
             l = left;
             r = right;
             _tos_cache2 = r;
