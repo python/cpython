@@ -1,0 +1,1 @@
+Support bracketed paste in isearch mode in the new :term:`REPL` (:mod:`!_pyrepl`).
