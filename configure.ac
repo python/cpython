@@ -368,6 +368,15 @@ then
 	*-*-darwin*)
 		ac_sys_system=Darwin
 		;;
+	*-*-freebsd*)
+		ac_sys_system=FreeBSD
+		;;
+	*-*-netbsd*)
+		ac_sys_system=NetBSD
+		;;
+	*-*-openbsd*)
+		ac_sys_system=OpenBSD
+		;;
 	*-gnu)
 		ac_sys_system=GNU
 		;;
@@ -891,7 +900,7 @@ if test "$cross_compiling" = yes; then
 			_host_ident=$host_cpu
 		esac
 		;;
-	*-gnu)
+	*-gnu | *-*-freebsd* | *-*-netbsd* | *-*-openbsd*)
 		_host_ident=$host_cpu
 		;;
 	*-*-cygwin*)

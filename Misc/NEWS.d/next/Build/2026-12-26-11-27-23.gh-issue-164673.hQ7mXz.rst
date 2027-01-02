@@ -1,0 +1,1 @@
+Allow cross-compiling Python for FreeBSD, NetBSD and OpenBSD.
