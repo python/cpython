@@ -899,46 +899,52 @@ teedataobject_traverse(PyObject *op, visitproc visit, void * arg)
 }
 
 static void
-teedataobject_safe_decref(PyObject *obj)
+teedataobject_dealloc(PyObject *op)
 {
-    while (obj && _PyObject_IsUniquelyReferenced(obj)) {
-        teedataobject *tmp = teedataobject_CAST(obj);
-        PyObject *nextlink;
-        Py_BEGIN_CRITICAL_SECTION(obj);
-        nextlink = tmp->nextlink;
-        tmp->nextlink = NULL;
-        Py_END_CRITICAL_SECTION();
-        Py_SETREF(obj, nextlink);
+    teedataobject *tdo = teedataobject_CAST(op);
+    while (tdo != NULL) {
+        PyTypeObject *tp = Py_TYPE(tdo);
+        PyObject_GC_UnTrack(tdo);
+        Py_CLEAR(tdo->it);
+        for (int i = 0; i < tdo->numread; i++) {
+            Py_CLEAR(tdo->values[i]);
+        }
+        PyObject *next = tdo->nextlink;
+        assert(next == NULL || Py_IS_TYPE(next, tp));
+        tdo->nextlink = NULL;
+        PyObject_GC_Del(tdo);
+        if (next != NULL && _Py_DecRefNoDealloc(next)) {
+            Py_DECREF(tp);
+            tdo = teedataobject_CAST(next);
+        }
+        else {
+            Py_DECREF(tp);
+            break;
+        }
     }
-    Py_XDECREF(obj);
 }
 
 static int
 teedataobject_clear(PyObject *op)
 {
-    int i;
     PyObject *tmp;
     teedataobject *tdo = teedataobject_CAST(op);
 
     Py_BEGIN_CRITICAL_SECTION(op);
     Py_CLEAR(tdo->it);
-    for (i=0 ; i<tdo->numread ; i++)
+    for (int i = 0; i < tdo->numread; i++) {
         Py_CLEAR(tdo->values[i]);
+    }
     tmp = tdo->nextlink;
     tdo->nextlink = NULL;
     Py_END_CRITICAL_SECTION();
-    teedataobject_safe_decref(tmp);
+    if (tmp != NULL) {
+        assert(Py_IS_TYPE(tmp, Py_TYPE(op)));
+        if (_Py_DecRefNoDealloc(tmp)) {
+            teedataobject_dealloc(tmp);
+        }
+    }
     return 0;
-}
-
-static void
-teedataobject_dealloc(PyObject *op)
-{
-    PyTypeObject *tp = Py_TYPE(op);
-    PyObject_GC_UnTrack(op);
-    (void)teedataobject_clear(op);
-    PyObject_GC_Del(op);
-    Py_DECREF(tp);
 }
 
 /*[clinic input]

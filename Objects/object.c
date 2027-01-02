@@ -371,10 +371,11 @@ is_dead(PyObject *o)
 }
 # endif
 
-// Decrement the shared reference count of an object. Return 1 if the object
-// is dead and should be deallocated, 0 otherwise.
+// Decrement the shared reference count of an object without calling
+// _Py_Dealloc(). Return 1 if the object reached refcount 0 and should be
+// deallocated, 0 otherwise.
 static int
-_Py_DecRefSharedIsDead(PyObject *o, const char *filename, int lineno)
+_Py_DecRefSharedNoDealloc(PyObject *o, const char *filename, int lineno)
 {
     // Should we queue the object for the owning thread to merge?
     int should_queue;
@@ -411,7 +412,7 @@ _Py_DecRefSharedIsDead(PyObject *o, const char *filename, int lineno)
 #ifdef Py_REF_DEBUG
         _Py_IncRefTotal(_PyThreadState_GET());
 #endif
-        _Py_brc_queue_object(o);
+        return _Py_brc_queue_object(o);
     }
     else if (new_shared == _Py_REF_MERGED) {
         // refcount is zero AND merged
@@ -420,10 +421,24 @@ _Py_DecRefSharedIsDead(PyObject *o, const char *filename, int lineno)
     return 0;
 }
 
+int
+_Py_DecRefSharedQueuedNoDealloc(PyObject *op)
+{
+    if (_Py_IsImmortal(op)) {
+        _Py_DECREF_IMMORTAL_STAT_INC();
+        return 0;
+    }
+    _Py_DECREF_STAT_INC();
+#ifdef Py_REF_DEBUG
+    _Py_DECREF_DecRefTotal();
+#endif
+    return _Py_DecRefSharedNoDealloc(op, __FILE__, __LINE__);
+}
+
 void
 _Py_DecRefSharedDebug(PyObject *o, const char *filename, int lineno)
 {
-    if (_Py_DecRefSharedIsDead(o, filename, lineno)) {
+    if (_Py_DecRefSharedNoDealloc(o, filename, lineno)) {
         _Py_Dealloc(o);
     }
 }
@@ -434,16 +449,15 @@ _Py_DecRefShared(PyObject *o)
     _Py_DecRefSharedDebug(o, NULL, 0);
 }
 
-void
-_Py_MergeZeroLocalRefcount(PyObject *op)
+static int
+merge_zero_local_refcount_no_dealloc(PyObject *op)
 {
     assert(op->ob_ref_local == 0);
 
     Py_ssize_t shared = _Py_atomic_load_ssize_acquire(&op->ob_ref_shared);
     if (shared == 0) {
         // Fast-path: shared refcount is zero (including flags)
-        _Py_Dealloc(op);
-        return;
+        return 1;
     }
 
     // gh-121794: This must be before the store to `ob_ref_shared` (gh-119999),
@@ -458,9 +472,14 @@ _Py_MergeZeroLocalRefcount(PyObject *op)
     } while (!_Py_atomic_compare_exchange_ssize(&op->ob_ref_shared,
                                                 &shared, new_shared));
 
-    if (new_shared == _Py_REF_MERGED) {
-        // i.e., the shared refcount is zero (only the flags are set) so we
-        // deallocate the object.
+    // If the shared refcount is zero (only the flags are set), the object is dead.
+    return new_shared == _Py_REF_MERGED;
+}
+
+void
+_Py_MergeZeroLocalRefcount(PyObject *op)
+{
+    if (merge_zero_local_refcount_no_dealloc(op)) {
         _Py_Dealloc(op);
     }
 }
@@ -518,7 +537,7 @@ _PyObject_ResurrectEndSlow(PyObject *op)
         }
         return 1;
     }
-    int is_dead = _Py_DecRefSharedIsDead(op, NULL, 0);
+    int is_dead = _Py_DecRefSharedNoDealloc(op, NULL, 0);
     if (is_dead) {
 #ifdef Py_TRACE_REFS
         _Py_ForgetReference(op);
@@ -3441,6 +3460,68 @@ _Py_Dealloc(PyObject *op)
 #endif
     // GC objects (trashcan), reftracer set, or debug builds.
     py_dealloc(op);
+}
+
+/* Decrement op's reference count without calling _Py_Dealloc() and return 1
+ * if it reached 0 (after running reference-tracking and reftracer destroy
+ * hooks so the caller can run tp_dealloc iteratively in O(1) C stack). */
+int
+_Py_DecRefNoDealloc(PyObject *op)
+{
+#if defined(Py_GIL_DISABLED)
+    uint32_t local = _Py_atomic_load_uint32_relaxed(&op->ob_ref_local);
+    if (local == _Py_IMMORTAL_REFCNT_LOCAL) {
+        _Py_DECREF_IMMORTAL_STAT_INC();
+        return 0;
+    }
+    _Py_DECREF_STAT_INC();
+#  ifdef Py_REF_DEBUG
+    _Py_DECREF_DecRefTotal();
+#  endif
+    int is_dead = 0;
+    if (_Py_IsOwnedByCurrentThread(op)) {
+#  ifdef Py_REF_DEBUG
+        if (local == 0) {
+            _Py_NegativeRefcount(__FILE__, __LINE__, op);
+        }
+#  endif
+        local--;
+        _Py_atomic_store_uint32_relaxed(&op->ob_ref_local, local);
+        if (local == 0) {
+            is_dead = merge_zero_local_refcount_no_dealloc(op);
+        }
+    }
+    else {
+        is_dead = _Py_DecRefSharedNoDealloc(op, __FILE__, __LINE__);
+    }
+#else  /* !Py_GIL_DISABLED */
+#  ifdef Py_REF_DEBUG
+#    if SIZEOF_VOID_P > 4
+    if (op->ob_refcnt_full <= 0 || op->ob_refcnt > (((uint32_t)-1) - (1<<20))) {
+#    else
+    if (op->ob_refcnt <= 0) {
+#    endif
+        _Py_NegativeRefcount(__FILE__, __LINE__, op);
+    }
+#  endif
+    if (_Py_IsImmortal(op)) {
+        _Py_DECREF_IMMORTAL_STAT_INC();
+        return 0;
+    }
+    _Py_DECREF_STAT_INC();
+#  ifdef Py_REF_DEBUG
+    _Py_DECREF_DecRefTotal();
+#  endif
+    int is_dead = (--op->ob_refcnt == 0);
+#endif
+    if (!is_dead) {
+        return 0;
+    }
+#ifdef Py_TRACE_REFS
+    _Py_ForgetReference(op);
+#endif
+    _PyReftracerTrack(op, PyRefTracer_DESTROY);
+    return 1;
 }
 
 

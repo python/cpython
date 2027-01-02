@@ -1,0 +1,3 @@
+Fix segmentation faults when deallocating deep traceback and frame chains
+under constrained virtual memory by making ``tb_dealloc`` and
+``frame_dealloc`` iterative in O(1) C stack space.

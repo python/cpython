@@ -236,10 +236,20 @@ static void
 tb_dealloc(PyObject *op)
 {
     PyTracebackObject *tb = _PyTracebackObject_CAST(op);
-    PyObject_GC_UnTrack(tb);
-    Py_XDECREF(tb->tb_next);
-    Py_XDECREF(tb->tb_frame);
-    _Py_FREELIST_FREE(tracebacks, tb, PyObject_GC_Del);
+    while (tb != NULL) {
+        PyObject_GC_UnTrack(tb);
+        PyTracebackObject *next = tb->tb_next;
+        assert(next == NULL || PyTraceBack_Check(next));
+        tb->tb_next = NULL;
+        Py_CLEAR(tb->tb_frame);
+        _Py_FREELIST_FREE(tracebacks, tb, PyObject_GC_Del);
+        if (next != NULL && _Py_DecRefNoDealloc((PyObject *)next)) {
+            tb = next;
+        }
+        else {
+            break;
+        }
+    }
 }
 
 static int

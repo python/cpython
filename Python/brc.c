@@ -61,18 +61,26 @@ merge_queued_refcounts(_PyObjectStack *stack)
 
 // Release the queue's reference to each merged object. This may run
 // destructors, so the bucket mutex must not be held.
-static void
-decref_merged_objects(_PyObjectStack *stack)
+static int
+decref_merged_objects(_PyObjectStack *stack, PyObject *target)
 {
+    PyObject *found_target = NULL;
     PyObject *ob;
     while ((ob = _PyObjectStack_Pop(stack)) != NULL) {
-        Py_DECREF(ob);
+        if (ob == target) {
+            assert(found_target == NULL);
+            found_target = ob;
+        }
+        else {
+            Py_DECREF(ob);
+        }
     }
+    return found_target != NULL ? _Py_DecRefSharedQueuedNoDealloc(found_target) : 0;
 }
 
 // Enqueue an object to be merged by the owning thread. This steals a
-// reference to the object.
-void
+// reference to the object and returns 1 if it reached refcount 0 synchronously.
+int
 _Py_brc_queue_object(PyObject *ob)
 {
     PyInterpreterState *interp = _PyInterpreterState_GET();
@@ -81,8 +89,7 @@ _Py_brc_queue_object(PyObject *ob)
     if (ob_tid == 0) {
         // The owning thread may have concurrently decided to merge the
         // refcount fields.
-        Py_DECREF(ob);
-        return;
+        return _Py_DecRefSharedQueuedNoDealloc(ob);
     }
 
     struct _brc_bucket *bucket = get_bucket(interp, ob_tid);
@@ -94,10 +101,7 @@ _Py_brc_queue_object(PyObject *ob)
         // merging because we've stolen a reference.
         Py_ssize_t refcount = _Py_ExplicitMergeRefcount(ob, -1);
         PyMutex_Unlock(&bucket->mutex);
-        if (refcount == 0) {
-            _Py_Dealloc(ob);
-        }
-        return;
+        return refcount == 0;
     }
 
     if (_PyObjectStack_Push(&tstate->brc.objects_to_merge, ob) < 0) {
@@ -109,10 +113,7 @@ _Py_brc_queue_object(PyObject *ob)
         Py_ssize_t refcount = _Py_ExplicitMergeRefcount(ob, -1);
         _PyEval_StartTheWorld(interp);
 
-        if (refcount == 0) {
-            _Py_Dealloc(ob);
-        }
-        return;
+        return refcount == 0;
     }
 
     if (_PyThreadState_TrySuspendDetached(&tstate->base)) {
@@ -127,14 +128,14 @@ _Py_brc_queue_object(PyObject *ob)
         _PyThreadState_ResumeDetached(&tstate->base);
         PyMutex_Unlock(&bucket->mutex);
 
-        decref_merged_objects(&merged);
-        return;
+        return decref_merged_objects(&merged, ob);
     }
 
     // Notify owning thread
     _Py_set_eval_breaker_bit(&tstate->base, _PY_EVAL_EXPLICIT_MERGE_BIT);
 
     PyMutex_Unlock(&bucket->mutex);
+    return 0;
 }
 
 static void

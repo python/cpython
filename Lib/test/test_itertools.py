@@ -15,6 +15,7 @@ from functools import partial, reduce
 import sys
 import struct
 import threading
+import textwrap
 import gc
 
 maxsize = support.MAX_Py_ssize_t
@@ -1346,6 +1347,90 @@ class TestBasicOps(unittest.TestCase):
         except:
             del forward, backward
             raise
+
+    @threading_helper.requires_working_threading()
+    def test_tee_del_backward_cross_thread(self):
+        def worker(holder):
+            forward, backward = tee(repeat(None, 57 * 30_000))
+            any(forward)
+            holder.append(backward)
+
+        # Teardown after the creating thread exits.
+        holder = []
+        t = threading.Thread(target=worker, args=(holder,))
+        t.start()
+        t.join()
+        holder.clear()
+
+        # Teardown while the creating thread is detached waiting on an event.
+        ready = threading.Event()
+        done = threading.Event()
+        holder = []
+
+        def detached_worker():
+            worker(holder)
+            ready.set()
+            done.wait()
+
+        t = threading.Thread(target=detached_worker)
+        t.start()
+        try:
+            ready.wait()
+            holder.clear()
+        finally:
+            done.set()
+            t.join()
+
+        # Reference cycle teardown via tp_clear across threads.
+        holder = []
+        t = threading.Thread(target=worker, args=(holder,))
+        t.start()
+        t.join()
+        cyc = [holder.pop()]
+        cyc.append(cyc)
+        del cyc
+        support.gc_collect()
+
+    @support.skip_if_pgo_task
+    @support.requires_subprocess()
+    @unittest.skipUnless(sys.platform == "linux",
+                         "tests Linux RLIMIT_AS stack-page exhaustion")
+    @support.skip_if_sanitizer("RLIMIT_AS is incompatible with sanitizers",
+                               address=True, memory=True, thread=True)
+    @threading_helper.requires_working_threading()
+    def test_tee_del_backward_cross_thread_rlimit_as(self):
+        # Cross-thread teardown of a deep tee chain must stay O(1) in C stack
+        # even under tight RLIMIT_AS where stack-page faults trigger SIGSEGV.
+        script = textwrap.dedent("""
+            import itertools
+            import resource
+            import threading
+
+            def worker(holder):
+                forward, backward = itertools.tee(
+                    itertools.repeat(None, 57 * 30_000)
+                )
+                any(forward)
+                holder.append(backward)
+
+            holder = []
+            t = threading.Thread(target=worker, args=(holder,))
+            t.start()
+            t.join()
+            soft, hard = resource.getrlimit(resource.RLIMIT_AS)
+            limit = 256 * 1024 * 1024
+            if soft != resource.RLIM_INFINITY:
+                limit = min(limit, soft)
+            resource.setrlimit(resource.RLIMIT_AS, (limit, hard))
+            try:
+                holder.clear()
+            finally:
+                resource.setrlimit(resource.RLIMIT_AS, (soft, hard))
+            print("OK")
+        """)
+        rc, out, err = script_helper.assert_python_ok("-c", script)
+        self.assertEqual(rc, 0)
+        self.assertEqual(out.strip(), b"OK")
 
     def test_tee_reenter(self):
         class I:
