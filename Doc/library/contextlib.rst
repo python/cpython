@@ -1048,21 +1048,21 @@ were added::
     >>> from contextlib import ExitStack
     >>> stack = ExitStack()
     >>> with stack:
-    ...     stack.callback(print, "Callback: from first context")
+    ...     _ = stack.callback(print, "Callback: from first context")
     ...     print("Leaving first context")
     ...
     Leaving first context
     Callback: from first context
     >>> with stack:
-    ...     stack.callback(print, "Callback: from second context")
+    ...     _ = stack.callback(print, "Callback: from second context")
     ...     print("Leaving second context")
     ...
     Leaving second context
     Callback: from second context
     >>> with stack:
-    ...     stack.callback(print, "Callback: from outer context")
+    ...     _ = stack.callback(print, "Callback: from outer context")
     ...     with stack:
-    ...         stack.callback(print, "Callback: from inner context")
+    ...         _ = stack.callback(print, "Callback: from inner context")
     ...         print("Leaving inner context")
     ...     print("Leaving outer context")
     ...
@@ -1081,9 +1081,9 @@ instance avoids that problem::
 
     >>> from contextlib import ExitStack
     >>> with ExitStack() as outer_stack:
-    ...     outer_stack.callback(print, "Callback: from outer context")
+    ...     _ = outer_stack.callback(print, "Callback: from outer context")
     ...     with ExitStack() as inner_stack:
-    ...         inner_stack.callback(print, "Callback: from inner context")
+    ...         _ = inner_stack.callback(print, "Callback: from inner context")
     ...         print("Leaving inner context")
     ...     print("Leaving outer context")
     ...
