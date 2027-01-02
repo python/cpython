@@ -1004,6 +1004,22 @@ class SpecSignatureTest(unittest.TestCase):
         self.assertRaises(TypeError, mock, 1, 2, 3, c=4)
 
 
+    def test_autospec_preserves_function_module(self):
+        def f(): pass
+        async def g(): pass
+
+        for func in (f, g):
+            with self.subTest(func=func):
+                mock = create_autospec(func)
+                self.assertEqual(mock.__module__, func.__module__)
+
+
+    def test_autospec_method_without_module(self):
+        method = types.MethodType(list.append, [])
+        mock = create_autospec(method)
+        self.assertIsNone(mock.__module__)
+
+
     def test_spec_function_no_name(self):
         func = lambda: 'nope'
         mock = create_autospec(func)
