@@ -1176,6 +1176,9 @@ analyze_block(PySTEntryObject *ste, PyObject *bound, PyObject *free,
     int success = 0;
     Py_ssize_t i, pos = 0;
 
+    if (Py_EnterRecursiveCall(" during compilation")) {
+        return 0;
+    }
     local = PySet_New(NULL);  /* collect new names bound in block */
     if (!local)
         goto error;
@@ -1372,6 +1375,7 @@ analyze_block(PySTEntryObject *ste, PyObject *bound, PyObject *free,
     Py_XDECREF(newglobal);
     Py_XDECREF(newfree);
     Py_XDECREF(inlined_cells);
+    Py_LeaveRecursiveCall();
     if (!success)
         assert(PyErr_Occurred());
     return success;

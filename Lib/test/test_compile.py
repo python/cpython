@@ -867,6 +867,30 @@ class TestSpecifics(unittest.TestCase):
         # check_limit("a", " if a else a")
         # check_limit("if a: pass", "\nelif a: pass", mode="exec")
 
+    @support.cpython_only
+    @unittest.skipIf(support.is_wasi, "exhausts limited stack on WASI")
+    @unittest.skipIf(sys.platform == "win32",
+                     "small thread stack is not reliable on Windows")
+    @support.skip_if_sanitizer("parser aborts on small stack", ub=True)
+    @support.run_with_limited_c_stack(500_000, size=256 * 1024)
+    @support.skip_emscripten_stack_overflow()
+    def test_nested_lambda_small_stack(self):
+        # Symbol table analysis recurses over nested scopes.  Compiling
+        # deeply nested lambdas in a thread with a small stack should
+        # raise RecursionError instead of crashing.
+        compile("lambda: " * 100 + "1", '<test>', 'eval')
+        # The exact depth depends on frame sizes, so scan for the
+        # RecursionError band before the parser limit.
+        for depth in range(200, 3000, 50):
+            try:
+                compile("lambda: " * depth + "1", '<test>', 'eval')
+            except RecursionError:
+                break
+            except MemoryError:
+                self.skipTest("parser limit reached before recursion limit")
+        else:
+            self.fail("no RecursionError for nested lambdas")
+
     def test_null_terminated(self):
         # The source code is null-terminated internally, but bytes-like
         # objects are accepted, which could be not terminated.
