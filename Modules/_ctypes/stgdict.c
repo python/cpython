@@ -456,7 +456,11 @@ PyCStructUnionType_update_stginfo(PyObject *type, PyObject *fields, int isStruct
 /*
  * The value of MAX_STRUCT_SIZE depends on the platform Python is running on.
  */
-#if defined(__aarch64__) || defined(__arm__) || defined(_M_ARM64) || defined(__sparc__)
+#if defined(_AIX)
+   /* libffi recomputes the size of aggregates from their elements,
+      so the real element types are needed for larger structures too. */
+#  define MAX_STRUCT_SIZE 65536
+#elif defined(__aarch64__) || defined(__arm__) || defined(_M_ARM64) || defined(__sparc__)
 #  define MAX_STRUCT_SIZE 32
 #elif defined(__powerpc64__)
 #  define MAX_STRUCT_SIZE 64
