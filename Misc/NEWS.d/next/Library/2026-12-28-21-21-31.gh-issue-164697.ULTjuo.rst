@@ -1,0 +1,3 @@
+Propagate :exc:`OverflowError` when ``file.fileno()`` returns an integer
+outside the C ``int`` range in :mod:`faulthandler`, instead of overwriting
+it with :exc:`RuntimeError`.
