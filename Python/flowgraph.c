@@ -2986,6 +2986,13 @@ optimize_load_fast(cfg_builder *g)
             int opcode = instr->i_opcode;
             int oparg = instr->i_oparg;
             assert(opcode != EXTENDED_ARG);
+            if (instr->i_except != NULL) {
+                // Exception handlers are only reachable through the
+                // exception edges once the SETUP_* pseudo-instructions
+                // have been converted, so make sure we analyze them too.
+                basicblock *handler = instr->i_except;
+                load_fast_push_block(&sp, handler, handler->b_startdepth);
+            }
             switch (opcode) {
                 // Opcodes that load and store locals
                 case DELETE_FAST: {
@@ -3160,7 +3167,10 @@ optimize_load_fast(cfg_builder *g)
                 default: {
                     int num_popped = _PyOpcode_num_popped(opcode, oparg);
                     int num_pushed = _PyOpcode_num_pushed(opcode, oparg);
-                    if (HAS_TARGET(instr->i_opcode)) {
+                    // The target of END_ASYNC_FOR is only used for
+                    // monitoring, it is not a jump (see
+                    // calculate_stackdepth()).
+                    if (HAS_TARGET(instr->i_opcode) && opcode != END_ASYNC_FOR) {
                         load_fast_push_block(&sp, instr->i_target, refs.size - num_popped + num_pushed);
                     }
                     if (!IS_BLOCK_PUSH_OPCODE(instr->i_opcode)) {
