@@ -464,19 +464,24 @@ class UnparseTestCase(ASTTestCase):
         self.check_ast_roundtrip(with_two_items)
 
     def test_with_tuple(self):
-        # See gh-165331
+        # See https://github.com/python/cpython/issues/165331.
         for source in (
-            "with (a, b): pass",
-            "with ((a, b)): pass",
-            "with ((a,)): pass",
-            "with ((*a, b)): pass",
+            "with a: pass",
+            "with (a): pass",
+            "with a as x: pass",
             "with (): pass",
-            "with ((a, b)) as c: pass",
-            "with ((a, b)), c: pass",
+            "with () as x: pass",
+            "with (a, b): pass",
+            "with ((a,)): pass",
+            "with ((a, b)): pass",
+            "with ((*a, b)): pass",
+            "with ((a, b)) as x: pass",
             "with c, (a, b): pass",
+            "with ((a, b)), c: pass",
         ):
-            self.check_ast_roundtrip(source)
-            self.check_ast_roundtrip(f"async def f():\n    async {source}")
+            with self.subTest(source=source):
+                self.check_ast_roundtrip(source)
+                self.check_ast_roundtrip(f"async def f():\n    async {source}")
 
     def test_dict_unpacking_in_dict(self):
         # See issue 26489
