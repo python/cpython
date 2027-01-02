@@ -829,7 +829,9 @@ def getfqdn(name=''):
 
     An empty argument is interpreted as meaning the local host.
 
-    First the hostname returned by gethostbyaddr() is checked, then
+    For the local host, the canonical name returned by getaddrinfo()
+    for the hostname from gethostname() is checked first.
+    Then the hostname returned by gethostbyaddr() is checked, then
     possibly existing aliases. In case no FQDN is available and `name`
     was given, it is returned unchanged. If `name` was empty, '0.0.0.0' or '::',
     hostname from gethostname() is returned.
@@ -837,17 +839,26 @@ def getfqdn(name=''):
     name = name.strip()
     if not name or name in ('0.0.0.0', '::'):
         name = gethostname()
+        try:
+            canonname = getaddrinfo(name, None, 0, 0, 0, AI_CANONNAME)[0][3]
+        except error:
+            pass
+        else:
+            if '.' in canonname:
+                return canonname
     try:
         hostname, aliases, ipaddrs = gethostbyaddr(name)
     except error:
         pass
     else:
         aliases.insert(0, hostname)
-        for name in aliases:
-            if '.' in name:
+        for alias in aliases:
+            if '.' in alias:
+                name = alias
                 break
         else:
-            name = hostname
+            if '.' not in name or name in ipaddrs:
+                name = hostname
     return name
 
 
