@@ -149,7 +149,7 @@
                 if (d == NULL) {
                     JUMP_TO_LABEL(error);
                 }
-                res = PyStackRef_FromPyObjectSteal(d);
+                res = PyStackRef_FromPyObjectStealMortal(d);
                 l = left;
                 r = right;
             }
@@ -543,7 +543,7 @@
                 if (d == NULL) {
                     JUMP_TO_LABEL(error);
                 }
-                res = PyStackRef_FromPyObjectSteal(d);
+                res = PyStackRef_FromPyObjectStealMortal(d);
                 l = left;
                 r = right;
             }
@@ -1315,7 +1315,7 @@
                 if (d == NULL) {
                     JUMP_TO_LABEL(error);
                 }
-                res = PyStackRef_FromPyObjectSteal(d);
+                res = PyStackRef_FromPyObjectStealMortal(d);
                 l = left;
                 r = right;
             }
