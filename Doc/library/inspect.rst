@@ -787,6 +787,13 @@ Retrieving source code
    Try to guess which module an object was defined in. Return ``None``
    if the module cannot be determined.
 
+   .. versionchanged:: 3.16
+      For frames and tracebacks, :func:`getmodule` can now identify a
+      module in :data:`sys.modules` by its global namespace when the
+      frame's source filename exactly matches the module's
+      :attr:`~module.__file__`. Bytecode filenames and bare code objects
+      still use filename-based lookup.
+
 
 .. function:: getsourcefile(object)
 

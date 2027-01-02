@@ -920,8 +920,13 @@ class TestRetrievingSourceCode(GetSourceBase):
         # See bpo-45406
         def _getabsfile(obj, _filename):
             raise FileNotFoundError('bad file')
+        # Use unregistered globals to exercise the filename fallback.
+        # Equal filenames on registered frames need no normalization.
+        namespace = {}
+        exec('import sys\nframe = sys._getframe()', namespace)
+        self.addCleanup(namespace.pop, 'frame', None)
         with unittest.mock.patch('inspect.getabsfile', _getabsfile):
-            f = inspect.currentframe()
+            f = namespace['frame']
             self.assertIsNone(inspect.getmodule(f))
             inspect.getouterframes(f)  # smoke test
 
@@ -1045,6 +1050,196 @@ class TestRetrievingSourceCode(GetSourceBase):
             nonlocal __firstlineno__
         self.assertRaises(OSError, inspect.getsource, C)
 
+class TestGetmoduleFrameOwner(unittest.TestCase):
+    def setUp(self):
+        self.enterContext(unittest.mock.patch.object(inspect, 'modulesbyfile', {}))
+        self.enterContext(unittest.mock.patch.object(inspect, '_filesbymodname', {}))
+        self.directory = self.enterContext(tempfile.TemporaryDirectory())
+        self.filename = os.path.join(self.directory, 'owner.py')
+        self.module = types.ModuleType('_inspect_frame_owner')
+        self.module.__file__ = self.filename
+        self.enterContext(unittest.mock.patch.dict(
+            sys.modules, {self.module.__name__: self.module}))
+
+    def capture(self, namespace=None, filename=None):
+        if namespace is None:
+            namespace = self.module.__dict__
+        exec(compile("import sys\nframe = sys._getframe()\n"
+                     "try: 1 / 0\n"
+                     "except ZeroDivisionError as error:\n"
+                     "    traceback = error.__traceback__\n",
+                     filename or self.filename, 'exec'), namespace)
+        self.addCleanup(namespace.pop, 'frame', None)
+        self.addCleanup(namespace.pop, 'traceback', None)
+        return namespace['frame'], namespace['traceback']
+
+    def test_registered_owner_without_registry_scan(self):
+        self.module.__getattr__ = self.fail
+        frame, traceback = self.capture()
+        class NoScanDict(dict):
+            def copy(self):
+                raise AssertionError('registered frame scanned sys.modules')
+        with unittest.mock.patch.object(sys, 'modules', NoScanDict(sys.modules)):
+            for object in (frame, traceback):
+                with self.subTest(object=type(object)):
+                    inspect.modulesbyfile.clear()
+                    inspect._filesbymodname.clear()
+                    self.assertIs(inspect.getmodule(object), self.module)
+                    self.assertIs(inspect.getmodule(object, self.filename),
+                                  self.module)
+
+    def test_filename_collision_keeps_globals_owner(self):
+        frame, traceback = self.capture()
+        other = types.ModuleType('_inspect_frame_collision')
+        other.__file__ = self.filename
+        with unittest.mock.patch.dict(sys.modules, {other.__name__: other}):
+            other_frame, other_traceback = self.capture(other.__dict__)
+            for obj in (frame, traceback):
+                self.assertIs(inspect.getmodule(obj), self.module)
+            for obj in (other_frame, other_traceback):
+                self.assertIs(inspect.getmodule(obj), other)
+
+            # Frame lookups do not populate the filename cache
+            # used for bare code objects.
+            self.assertEqual(inspect.modulesbyfile, {})
+            self.assertEqual(inspect._filesbymodname, {})
+            self.assertIsNone(inspect.getmodule(
+                compile('pass', '<inspect-unrelated-miss>', 'exec')))
+            self.assertIs(inspect.getmodule(frame.f_code), other)
+            for obj in (frame, traceback):
+                self.assertIs(inspect.getmodule(obj), self.module)
+
+            alias = os.path.join(self.directory, '.', 'owner.py')
+            for obj in self.capture(filename=alias):
+                self.assertIs(inspect.getmodule(obj), other)
+
+    def test_equal_filenames_avoid_path_normalization(self):
+        frame, traceback = self.capture()
+        with unittest.mock.patch.object(
+                inspect, 'getabsfile',
+                side_effect=AssertionError('equal filenames were normalized')):
+            for obj in (frame, traceback):
+                self.assertIs(inspect.getmodule(obj), self.module)
+                self.assertIs(inspect.getmodule(obj, self.filename),
+                              self.module)
+
+    def test_globals_dict_subclass_does_not_call_get_override(self):
+        class Globals(dict):
+            def get(self, key, default=None):
+                raise AssertionError('globals.get override was called')
+
+        namespace = Globals(__name__=self.module.__name__)
+        frame, traceback = self.capture(namespace)
+        for obj in (frame, traceback):
+            self.assertIs(inspect.getmodule(obj), self.module)
+
+    def test_code_filename_subclass_uses_existing_fallback(self):
+        class Filename(str):
+            def __ne__(self, other):
+                raise AssertionError('unexpected filename comparison')
+
+        filename = Filename(self.filename)
+        frame, traceback = self.capture()
+        for obj in (frame, traceback):
+            self.assertIs(inspect.getmodule(obj, filename), self.module)
+        for obj in self.capture(filename=filename):
+            self.assertIs(inspect.getmodule(obj), self.module)
+        self.module.__file__ = filename
+        for obj in (frame, traceback):
+            self.assertIs(inspect.getmodule(obj), self.module)
+
+    def test_unregistered_namespace_uses_filename_fallback(self):
+        for namespace in ({}, {'__name__': self.module.__name__},
+                          {'__file__': self.filename},
+                          {'__file__': self.filename, '__name__': []},
+                          {'__file__': self.filename, '__name__': '_missing'}):
+            with self.subTest(namespace=namespace.copy()):
+                for obj in self.capture(namespace):
+                    self.assertIs(inspect.getmodule(obj), self.module)
+
+    def test_cached_filename_takes_precedence_when_supplied(self):
+        frame, traceback = self.capture()
+        other = types.ModuleType('_inspect_frame_cached')
+        other.__file__ = self.filename
+        with unittest.mock.patch.dict(sys.modules, {other.__name__: other}):
+            # A registry scan may normalize the case of the cache key.
+            inspect.modulesbyfile[self.filename] = other.__name__
+            for object in (frame, traceback):
+                self.assertIs(inspect.getmodule(object), self.module)
+                self.assertIs(inspect.getmodule(object, self.filename), other)
+
+    def test_module_subclass_skips_globals_check(self):
+        class Module(types.ModuleType):
+            @property
+            def __dict__(self):
+                raise AssertionError('module __dict__ was accessed')
+
+        frame, traceback = self.capture()
+        self.module.__class__ = Module
+        for obj in (frame, traceback):
+            self.assertIs(inspect.getmodule(obj), self.module)
+
+    def test_different_origin_uses_filename_fallback(self):
+        other = types.ModuleType('_inspect_frame_source')
+        other.__file__ = self.filename + '.other'
+        with unittest.mock.patch.dict(sys.modules, {other.__name__: other}):
+            frame, traceback = self.capture(filename=other.__file__)
+            for object in (frame, traceback):
+                self.assertIs(inspect.getmodule(object), other)
+
+    def test_explicit_filename_override(self):
+        frame, traceback = self.capture()
+        other = types.ModuleType('_inspect_frame_override')
+        other.__file__ = self.filename + '.other'
+        with unittest.mock.patch.dict(sys.modules, {other.__name__: other}):
+            for object in (frame, traceback):
+                self.assertIs(inspect.getmodule(object, other.__file__), other)
+
+    def test_fileless_module_falls_back(self):
+        del self.module.__file__
+        frame, traceback = self.capture()
+        for object in (frame, traceback):
+            self.assertIsNone(inspect.getmodule(object))
+
+    def test_same_name_replacement_does_not_claim_old_frame(self):
+        frame, traceback = self.capture()
+        replacement = types.ModuleType(self.module.__name__)
+        replacement.__file__ = self.filename + '.replacement'
+        sys.modules[replacement.__name__] = replacement
+        for object in (frame, traceback):
+            self.assertIsNone(inspect.getmodule(object))
+
+    def test_sourceless_import(self):
+        import py_compile
+        source = os.path.join(self.directory, 'sourceless.py')
+        bytecode = source + 'c'
+        with open(source, 'w') as file:
+            file.write('import sys\ndef capture(): return sys._getframe()\n')
+        py_compile.compile(source, cfile=bytecode, doraise=True)
+        os.remove(source)
+        spec = importlib.util.spec_from_file_location('_inspect_sourceless', bytecode)
+        module = importlib.util.module_from_spec(spec)
+        with unittest.mock.patch.dict(sys.modules, {spec.name: module}):
+            spec.loader.exec_module(module)
+            frame = module.capture()
+            try:
+                self.assertIs(inspect.getmodule(frame), module)
+                self.assertIs(inspect.getmodule(module.capture.__code__), module)
+            finally:
+                del frame
+
+    def test_bytecode_filename_with_available_source(self):
+        with open(self.filename, 'w'):
+            pass
+        self.module.__file__ = self.filename + 'c'
+        frame, traceback = self.capture(filename=self.module.__file__)
+        for object in (frame, traceback, frame.f_code):
+            self.assertIs(inspect.getmodule(object), self.module)
+            # An explicit bytecode filename bypasses source normalization
+            # on the query side in the existing implementation.
+            self.assertIsNone(inspect.getmodule(object, self.module.__file__))
+
+
 class TestGetsourceStdlib(unittest.TestCase):
     # Test Python implementations of the stdlib modules
 
@@ -1085,6 +1280,7 @@ class TestGetsourceStdlib(unittest.TestCase):
             lines, lineno = inspect.getsourcelines(decimal.Decimal)
         self.assertEqual(lines[0], 'class Decimal(object):\n')
         self.assertEqual(src.splitlines(True), lines)
+
 
 class TestGetsourceInteractive(unittest.TestCase):
     @support.force_not_colorized
