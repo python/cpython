@@ -3036,6 +3036,8 @@ class _PdbServer(Pdb):
         self._sockfile = sockfile
         self._command_name_cache = []
         self._write_failed = False
+        # The local debugger to restore after detaching.
+        self._local_pdb = None
         if signal_server:
             # Only started by the top level _PdbServer, not recursive ones.
             self._start_signal_listener(signal_server)
@@ -3277,7 +3279,7 @@ class _PdbServer(Pdb):
         self.quitting = False
         if self._owns_sockfile:
             # Don't try to reuse this instance, it's not valid anymore.
-            Pdb._last_pdb_instance = None
+            Pdb._last_pdb_instance = self._local_pdb
             try:
                 self._sockfile.close()
             except OSError:
@@ -3744,6 +3746,7 @@ def _connect(
             f"\nLocal pdb module's protocol version: {attach_ver}"
         )
     else:
+        remote_pdb._local_pdb = last_pdb
         remote_pdb.set_trace(frame=frame, commands=commands.splitlines())
 
 
