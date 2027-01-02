@@ -1747,6 +1747,29 @@ class IDNACodecTest(unittest.TestCase):
                 self.assertEqual(exc.start, expected.start)
                 self.assertEqual(exc.end, expected.end)
 
+    def test_label_separator_in_nameprep_output(self):
+        from encodings.idna import ToUnicode
+        # gh-65302: the NFKC step of nameprep can map a character onto a label
+        # separator, which would turn one label into two and name a different
+        # host than the caller wrote.
+        for name in ("169\u2024254\u2024169\u2024254",
+                     "example.c\N{HORIZONTAL ELLIPSIS}",
+                     "exam\N{SMALL FULL STOP}ple.org",
+                     "x\N{TWO DOT LEADER}y.org",
+                     "\N{ONE DOT LEADER}\N{SNAKE}.org"):
+            with self.subTest(name=name):
+                with self.assertRaisesRegex(UnicodeEncodeError,
+                                            "label separator"):
+                    name.encode("idna")
+        with self.assertRaisesRegex(UnicodeEncodeError, "label separator"):
+            ToUnicode("169\u2024254")
+
+        # The separators of RFC 3490 section 3.1 still separate labels
+        self.assertEqual("x\N{FULLWIDTH FULL STOP}y".encode("idna"), b"x.y")
+        self.assertEqual("x\N{IDEOGRAPHIC FULL STOP}y".encode("idna"), b"x.y")
+        self.assertEqual(
+            "x\N{HALFWIDTH IDEOGRAPHIC FULL STOP}y".encode("idna"), b"x.y")
+
     def test_builtin_decode_length_limit(self):
         with self.assertRaisesRegex(UnicodeDecodeError, "too long"):
             (b"xn--016c"+b"a"*1100).decode("idna")

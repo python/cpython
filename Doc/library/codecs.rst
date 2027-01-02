@@ -1714,10 +1714,18 @@ functions can be used directly if desired.
    Convert a label to ASCII, as specified in :rfc:`3490`. ``UseSTD3ASCIIRules`` is
    assumed to be false.
 
+   Raise :exc:`UnicodeEncodeError` if the nameprep step maps a character of
+   *label* onto one of the separator characters defined in
+   :rfc:`section 3.1 of RFC 3490 <3490#section-3.1>`, since the result would
+   then be more than one label.
+
 
 .. function:: ToUnicode(label)
 
    Convert a label to Unicode, as specified in :rfc:`3490`.
+
+   Raise :exc:`UnicodeEncodeError` under the same condition as
+   :func:`ToASCII`.
 
 
 :mod:`!encodings.mbcs` --- Windows ANSI codepage
