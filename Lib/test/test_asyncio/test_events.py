@@ -825,9 +825,7 @@ class EventLoopTestsMixin:
         with socket.socket() as sock:
             sock.bind(('127.0.0.1', 0))
             port = sock.getsockname()[1]
-            if support.is_apple:
-                # Apple platforms drop connections to a bound but
-                # non-listening port, so connect() would only time out.
+            if test_utils.DROPS_CONNECTIONS_TO_BOUND_PORT:
                 sock.close()
             getaddrinfo_orig = self.loop.getaddrinfo
 
