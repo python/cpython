@@ -623,6 +623,12 @@ if hasattr(os, "fork"):
                 # Child process.
                 # This must never return, hence os._exit()!
                 status = 1
+                # A datagram request is a (data, socket) tuple, where the
+                # socket is the server socket.
+                if isinstance(request, socket.socket):
+                    listener = getattr(self, 'socket', None)
+                    if listener is not None and listener is not request:
+                        listener.close()
                 try:
                     self.finish_request(request, client_address)
                     status = 0

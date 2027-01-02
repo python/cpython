@@ -514,6 +514,21 @@ class MiscTestCase(unittest.TestCase):
         self.assertLess(len(server._threads), 10)
         server.server_close()
 
+    @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
+    @requires_forking
+    def test_forking_child_closes_listening_socket(self):
+        # gh-49965: the child process must not keep the listening socket.
+        class Handler(socketserver.BaseRequestHandler):
+            def handle(self):
+                closed = self.server.socket.fileno() == -1
+                self.request.sendall(b'closed' if closed else b'open')
+
+        with socketserver.ForkingTCPServer((HOST, 0), Handler) as server:
+            with socket.create_connection(server.server_address) as s:
+                server.handle_request()
+                self.assertEqual(s.recv(10), b'closed')
+            self.assertNotEqual(server.socket.fileno(), -1)
+
 
 class TestModule(unittest.TestCase):
     def test_deprecated_module_attributes(self):
