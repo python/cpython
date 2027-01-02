@@ -1,0 +1,4 @@
+:mod:`shlex` :meth:`shlex.shlex.error_leader` now reports the line on which the
+most recently returned token starts, instead of the following line when the
+token is terminated by a newline. This makes the reported line consistent
+between POSIX and non-POSIX modes.

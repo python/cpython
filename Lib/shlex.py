@@ -45,6 +45,7 @@ class shlex:
         self.state = ' '
         self.pushback = deque()
         self.lineno = 1
+        self._token_lineno = None
         self.debug = 0
         self.token = ''
         self.filestack = deque()
@@ -77,10 +78,12 @@ class shlex:
         "Push an input source onto the lexer's input source stack."
         if isinstance(newstream, str):
             newstream = StringIO(newstream)
-        self.filestack.appendleft((self.infile, self.instream, self.lineno))
+        self.filestack.appendleft((self.infile, self.instream, self.lineno,
+                                   self._token_lineno))
         self.infile = newfile
         self.instream = newstream
         self.lineno = 1
+        self._token_lineno = None
         if self.debug:
             if newfile is not None:
                 print('shlex: pushing to file %s' % (self.infile,))
@@ -90,7 +93,8 @@ class shlex:
     def pop_source(self):
         "Pop the input source stack."
         self.instream.close()
-        (self.infile, self.instream, self.lineno) = self.filestack.popleft()
+        (self.infile, self.instream, self.lineno,
+         self._token_lineno) = self.filestack.popleft()
         if self.debug:
             print('shlex: popping to %s, line %d' \
                   % (self.instream, self.lineno))
@@ -130,6 +134,7 @@ class shlex:
 
     def read_token(self):
         quoted = False
+        token_lineno = None
         escapedstate = ' '
         while True:
             if self.punctuation_chars and self._pushback_chars:
@@ -141,6 +146,11 @@ class shlex:
             if self.debug >= 3:
                 print("shlex: in state %r I see character: %r" % (self.state,
                                                                   nextchar))
+            if (token_lineno is None and self.state == ' '
+                    and not self.token and not quoted
+                    and nextchar and nextchar not in self.whitespace
+                    and nextchar not in self.commenters):
+                token_lineno = self.lineno
             if self.state is None:
                 self.token = ''        # past end of file
                 break
@@ -265,6 +275,8 @@ class shlex:
                         continue
         result = self.token
         self.token = ''
+        if token_lineno is not None:
+            self._token_lineno = token_lineno
         if self.posix and not quoted and result == '':
             result = None
         if self.debug > 1:
@@ -289,7 +301,9 @@ class shlex:
         if infile is None:
             infile = self.infile
         if lineno is None:
-            lineno = self.lineno
+            lineno = self._token_lineno
+            if lineno is None:
+                lineno = self.lineno
         return "\"%s\", line %d: " % (infile, lineno)
 
     def __iter__(self):
