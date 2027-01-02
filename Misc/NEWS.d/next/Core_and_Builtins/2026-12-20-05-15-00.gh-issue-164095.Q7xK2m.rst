@@ -1,0 +1,5 @@
+Fix a bug in free-threaded builds where ``PyThreadState_Clear()`` could
+disable the freelists of the current thread instead of clearing the freelists
+of the passed thread state.  This could cause a slowdown after ``os.fork()``
+with a live thread and leak objects cached in the deleted thread state's
+freelists.
