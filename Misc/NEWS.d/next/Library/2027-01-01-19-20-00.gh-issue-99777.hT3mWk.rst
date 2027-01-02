@@ -1,0 +1,4 @@
+Fix :class:`http.server.BaseHTTPRequestHandler` hiding a :exc:`TimeoutError`
+raised in a :meth:`!do_\*` method if the handler does not set a timeout.
+The error is now passed to the server's
+:meth:`~socketserver.BaseServer.handle_error` method.
