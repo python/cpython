@@ -362,9 +362,14 @@ class ModuleCompleter:
         last_word = line.split(" ")[-1]
         if not last_word:
             return completion
+        if last_word.startswith("."):
+            offset = 0
+        else:  # Only match the start of module parts
+            last_word = f".{last_word}"
+            offset = 1
         index = completion.rfind(last_word)
         if index > 0:
-            return completion[index:]
+            return completion[index + offset:]
         return completion
 
 
