@@ -56,6 +56,7 @@ Python/bootstrap_hash.c	-	_Py_HashSecret_Initialized	-
 Python/pyhash.c	-	_Py_HashSecret	-
 
 ## thread-safe hashtable (internal locks)
+Python/lock.c	-	next_fair_time	-
 Python/parking_lot.c	-	buckets	-
 Python/pystate.c	-	state_freelists	-
 

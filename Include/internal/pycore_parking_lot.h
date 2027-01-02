@@ -62,6 +62,13 @@ _PyParkingLot_Park(const void *address, const void *expected,
                    size_t address_size, PyTime_t timeout_ns,
                    void *park_arg, int detach);
 
+// Like _PyParkingLot_Park(), but if `front` is true, the thread is queued
+// ahead of the threads already waiting on `address`.
+extern int
+_PyParkingLot_ParkEx(const void *address, const void *expected,
+                     size_t address_size, PyTime_t timeout_ns,
+                     void *park_arg, int detach, int front);
+
 // Callback for _PyParkingLot_Unpark:
 //
 // `arg` is the data of the same name provided to the _PyParkingLot_Unpark()

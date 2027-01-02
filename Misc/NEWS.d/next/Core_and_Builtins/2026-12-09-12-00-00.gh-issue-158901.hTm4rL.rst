@@ -1,0 +1,5 @@
+Fix a collapse in throughput of a contended :c:type:`PyMutex` on machines
+with many cores. Once a thread had waited for more than 1 ms, every unlock
+handed the lock directly to the next waiter. Handoffs are now rate limited
+by a per-lock timer, and a waiter that is woken up but fails to get the lock
+keeps its place at the front of the queue.
