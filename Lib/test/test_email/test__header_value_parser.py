@@ -7,6 +7,22 @@ from test.test_email import TestEmailBase, parameterize
 
 class TestTokens(TestEmailBase):
 
+    def test_all_defects(self):
+        parent = parser.TokenList()
+        child = parser.TokenList()
+        terminal = parser.ValueTerminal('x', 'atext')
+        parent.defects.append(errors.InvalidHeaderDefect('parent'))
+        child.defects.append(errors.InvalidHeaderDefect('child'))
+        terminal.defects.append(errors.InvalidHeaderDefect('terminal'))
+        child.append(terminal)
+        parent.extend([child, parser.TokenList(), terminal])
+
+        expected = parent.defects + child.defects + terminal.defects * 2
+        self.assertEqual(parent.all_defects, expected)
+        self.assertEqual(parent.all_defects, expected)
+        self.assertEqual(len(parent.defects), 1)
+        self.assertEqual(len(child.defects), 1)
+
     # EWWhiteSpaceTerminal
 
     def test_EWWhiteSpaceTerminal(self):
@@ -3048,6 +3064,13 @@ class TestParser(TestParserMixin, TestEmailBase):
 
 @parameterize
 class Test_parse_mime_parameters(TestParserMixin, TestEmailBase):
+
+    def test_many_empty_parameters(self):
+        mime_parameters = parser.parse_mime_parameters(
+            ';' * 1000 + ' filename=abc.py')
+        self.assertEqual(list(mime_parameters.params), [('filename', 'abc.py')])
+        self.assertDefectsEqual(mime_parameters.all_defects,
+                                [errors.InvalidHeaderDefect] * 1000)
 
     def mime_parameters_as_value(self,
                                  value,
