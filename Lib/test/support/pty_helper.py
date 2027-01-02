@@ -12,8 +12,17 @@ from test.support.import_helper import import_module
 
 def run_pty(script, input=b"dummy input\r", env=None):
     pty = import_module('pty')
+    termios = import_module('termios')
     output = bytearray()
     [master, slave] = pty.openpty()
+    # The input can be written before the script disables the canonical mode.
+    # Disable it now, so that the terminal does not interpret control
+    # characters, for example \x08, by itself.
+    attrs = termios.tcgetattr(slave)
+    attrs[3] &= ~termios.ICANON
+    attrs[6][termios.VMIN] = 1
+    attrs[6][termios.VTIME] = 0
+    termios.tcsetattr(slave, termios.TCSANOW, attrs)
     args = (sys.executable, '-c', script)
 
     # Isolate readline from personal init files by setting INPUTRC
