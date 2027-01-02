@@ -172,7 +172,7 @@ typedef struct page_cache_entry {
 typedef struct {
     uintptr_t remote_page_base;
     mach_vm_address_t local_page_base;
-    uint64_t access_seq;
+    uint64_t last_sample;
     int valid;
     uint32_t probe_countdown;
     uint64_t map_objid;
@@ -182,7 +182,7 @@ typedef struct {
 typedef struct {
     alias_page_entry_t pages[MAX_ALIAS_PAGES];
     mach_vm_address_t region_base;
-    uint64_t access_seq;
+    uint64_t sample_id;
     uint32_t probe_mask;
     int initialized;
     int disabled;
@@ -1722,21 +1722,19 @@ static alias_page_entry_t *
 alias_alloc_entry(proc_handle_t *handle)
 {
     alias_read_cache_t *cache = &handle->alias;
-    alias_page_entry_t *oldest = NULL;
+    alias_page_entry_t *unused = NULL;
 
     for (int i = 0; i < MAX_ALIAS_PAGES; i++) {
         alias_page_entry_t *entry = &cache->pages[i];
         if (!entry->valid) {
             return entry;
         }
-        if (oldest == NULL || entry->access_seq < oldest->access_seq) {
-            oldest = entry;
+        // Only reuse pages skipped by the previous and current samples.
+        if (cache->sample_id - entry->last_sample > 1) {
+            unused = entry;
         }
     }
-
-    assert(oldest != NULL);
-    alias_invalidate_entry(oldest);
-    return oldest;
+    return unused;
 }
 
 static kern_return_t
@@ -1785,6 +1783,9 @@ alias_remap_page(proc_handle_t *handle,
 {
     alias_read_cache_t *cache = &handle->alias;
     alias_page_entry_t *entry = alias_alloc_entry(handle);
+    if (entry == NULL) {
+        return -1;
+    }
     kern_return_t kr = alias_map_readonly_page(handle, page_base, entry);
 
     if (kr != KERN_SUCCESS) {
@@ -1798,7 +1799,7 @@ alias_remap_page(proc_handle_t *handle,
     }
 
     entry->remote_page_base = page_base;
-    entry->access_seq = ++cache->access_seq;
+    entry->last_sample = cache->sample_id;
     entry->probe_countdown = cache->probe_mask + 1;
     entry->valid = 1;
 
@@ -1841,7 +1842,7 @@ alias_lookup_page(proc_handle_t *handle,
                             "alias page recycled under sample");
             return -1;
         }
-        entry->access_seq = ++cache->access_seq;
+        entry->last_sample = cache->sample_id;
         *entry_out = entry;
         return 0;
     }

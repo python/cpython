@@ -773,6 +773,7 @@ _remote_debugging_RemoteUnwinder_get_stack_trace_impl(RemoteUnwinderObject *self
 
 #if defined(__APPLE__) && TARGET_OS_OSX
     int sampled_thread = 0;
+    self->handle.alias.sample_id++;
 #endif
 
     // Iterate over all interpreters
