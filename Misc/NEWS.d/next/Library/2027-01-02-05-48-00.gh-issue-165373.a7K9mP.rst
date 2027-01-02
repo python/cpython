@@ -1,4 +1,4 @@
-Fix :meth:`configparser.BasicInterpolation.before_set` and
-:meth:`configparser.ExtendedInterpolation.before_set` to report the true
-offset in the original value on invalid interpolation syntax and accept
-valid references to option names containing ``%%`` or ``$$``.
+Fix ``before_set()`` in :class:`configparser.BasicInterpolation` and
+:class:`configparser.ExtendedInterpolation` to report the true offset in the
+original value on invalid interpolation syntax and accept valid references to
+option names containing ``%%`` or ``$$``.
