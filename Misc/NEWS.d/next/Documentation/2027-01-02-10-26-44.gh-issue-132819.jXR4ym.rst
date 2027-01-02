@@ -1,0 +1,2 @@
+Clarify how :meth:`socket.socket.connect` behaves when a signal interrupts a
+connection attempt.
