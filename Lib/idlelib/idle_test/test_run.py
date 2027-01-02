@@ -1,8 +1,10 @@
 "Test run, coverage 54%."
 
 from idlelib import run
+import bdb
 import io
 import pickle
+import queue
 import signal
 import sys
 import threading
@@ -35,13 +37,41 @@ class ExceptionTest(unittest.TestCase):
             except UnhashableException:
                 with captured_stderr() as output:
                     with mock.patch.object(run, 'cleanup_traceback') as ct:
-                        ct.side_effect = lambda t, e: t
+                        ct.side_effect = lambda t, s, e: t
                         run.print_exception()
 
         tb = output.getvalue().strip().splitlines()
         self.assertEqual(11, len(tb))
         self.assertIn('UnhashableException: ex2', tb[3])
         self.assertIn('UnhashableException: ex1', tb[10])
+
+    def test_cleanup_traceback(self):
+        # gh-68440: only IDLE's own frames should be removed.
+        exclude_end = {run.__file__, run.rpc.__file__, run.debugger_r.__file__}
+        exclude_start = exclude_end | {bdb.__file__}
+        def cleanup(files):
+            tb = [(fn, 1, 'f', 'x') for fn in files]
+            with mock.patch.dict(run.rpc.objecttable, {'exec': mock.Mock()}):
+                run.cleanup_traceback(tb, exclude_start, exclude_end)
+            return [fn for fn, *_ in tb]
+
+        run_py = run.__file__
+        rpc_py = run.rpc.__file__
+        debugger_r_py = run.debugger_r.__file__
+        bdb_py = bdb.__file__
+        user = ['<pyshell#0>', 'mod.py']
+        self.assertEqual(cleanup([run_py, rpc_py, *user]), user)
+        self.assertEqual(cleanup([run_py, *user, run_py, rpc_py]), user)
+        tail = [queue.__file__, threading.__file__, 'rpc.py', 'run.py']
+        self.assertEqual(cleanup([run_py, *user, *tail]), user + tail)
+        # bdb frames are only removed at the beginning, where they come
+        # from the IDLE debugger.  At the end, they are where the exception
+        # was raised.
+        head = [run_py, debugger_r_py, bdb_py]
+        tail = [bdb_py, bdb_py]
+        self.assertEqual(cleanup([*head, *user]), user)
+        self.assertEqual(cleanup([run_py, *user, *tail]), user + tail)
+        self.assertEqual(cleanup([*head, *user, *tail]), user + tail)
 
     data = (('1/0', ZeroDivisionError, "division by zero\n"),
             ('abc', NameError, "name 'abc' is not defined. "
@@ -67,7 +97,7 @@ class ExceptionTest(unittest.TestCase):
 
     @force_not_colorized
     @mock.patch.object(run, 'cleanup_traceback',
-                       new_callable=lambda: (lambda t, e: None))
+                       new_callable=lambda: (lambda t, s, e: None))
     def test_get_multiple_message(self, mock):
         d = self.data
         data2 = ((d[0], d[1]),
@@ -97,7 +127,7 @@ class ExceptionTest(unittest.TestCase):
         """Call run.print_exception() and return its stderr output."""
         with captured_stderr() as output:
             with mock.patch.object(run, 'cleanup_traceback') as ct:
-                ct.side_effect = lambda t, e: t
+                ct.side_effect = lambda t, s, e: t
                 run.print_exception()
         return output.getvalue()
 

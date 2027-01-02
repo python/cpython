@@ -4,6 +4,7 @@ Simplified: pyshell.ModifiedInterpreter spawns a subprocess with
 f'''{sys.executable} -c "__import__('idlelib.run').run.main()"'''
 '.run' is needed because __import__ returns idlelib, not idlelib.run.
 """
+import bdb
 import functools
 import io
 import linecache
@@ -256,8 +257,11 @@ def print_exception():
     sys.last_type, sys.last_value, sys.last_traceback = excinfo
     sys.last_exc = val
     seen = set()
-    exclude = ("run.py", "rpc.py", "threading.py", "queue.py",
-               "debugger_r.py", "bdb.py")
+    # Hide frames of IDLE modules at the beginning and the end of tracebacks.
+    # Frames of bdb at the beginning come from the IDLE debugger.
+    # At the end they are where the exception was raised.
+    exclude_end = {__file__, rpc.__file__, debugger_r.__file__}
+    exclude_start = exclude_end | {bdb.__file__}
     max_group_width = 15
     max_group_depth = 10
     group_depth = 0
@@ -277,7 +281,7 @@ def print_exception():
             else:
                 print(f"{prefix}| Exception Group Traceback (most recent call last):", file=efile)
             tbe = traceback.extract_tb(tb)
-            cleanup_traceback(tbe, exclude)
+            cleanup_traceback(tbe, exclude_start, exclude_end)
             for line in traceback.format_list(tbe):
                 for subline in line.rstrip().splitlines():
                     print(f"{prefix2}| {subline}", file=efile)
@@ -334,7 +338,7 @@ def print_exception():
             if tb:
                 print(f"{prefix2}Traceback (most recent call last):", file=efile)
                 tbe = traceback.extract_tb(tb)
-                cleanup_traceback(tbe, exclude)
+                cleanup_traceback(tbe, exclude_start, exclude_end)
                 if prefix:
                     for line in traceback.format_list(tbe):
                         for subline in line.rstrip().splitlines():
@@ -347,23 +351,17 @@ def print_exception():
 
     print_exc(typ, val, tb)
 
-def cleanup_traceback(tb, exclude):
+def cleanup_traceback(tb, exclude_start, exclude_end):
     "Remove excluded traces from beginning/end of tb; get cached lines"
     orig_tb = tb[:]
-    while tb:
-        for rpcfile in exclude:
-            if tb[0][0].count(rpcfile):
-                break    # found an exclude, break for: and delete tb[0]
-        else:
-            break        # no excludes, have left RPC code, break while:
-        del tb[0]
-    while tb:
-        for rpcfile in exclude:
-            if tb[-1][0].count(rpcfile):
-                break
-        else:
-            break
-        del tb[-1]
+    start = 0
+    while start < len(tb) and tb[start][0] in exclude_start:
+        start += 1
+    end = len(tb)
+    while end > start and tb[end - 1][0] in exclude_end:
+        end -= 1
+    del tb[end:]
+    del tb[:start]
     if len(tb) == 0:
         # exception was in IDLE internals, don't prune!
         tb[:] = orig_tb[:]

@@ -1,0 +1,4 @@
+IDLE no longer removes from tracebacks the frames of user modules whose file
+names end with the names of some IDLE modules (for example ``rpc.py`` or
+``rerun.py``), the frames of :mod:`queue` and :mod:`threading`, and the
+frames of :mod:`bdb` at the end of the traceback.
