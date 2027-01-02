@@ -1,0 +1,4 @@
+Optimize :c:func:`PyLong_AsNativeBytes` for small buffer sizes (up to 8 bytes),
+speeding up :c:func:`PyLong_AsNativeBytes`, :c:func:`PyLong_AsInt32`,
+:c:func:`PyLong_AsUInt32`, :c:func:`PyLong_AsInt64`, and
+:c:func:`PyLong_AsUInt64`.
