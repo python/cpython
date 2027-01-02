@@ -91,6 +91,11 @@ class _PaddedFile:
         self._length = len(prepend)
         self.file = f
         self._read = 0
+        # The gzip stream may start partway through the file.
+        try:
+            self._start = f.tell()
+        except (AttributeError, OSError):
+            self._start = 0
 
     def read(self, size):
         if self._read is None:
@@ -117,7 +122,7 @@ class _PaddedFile:
     def seek(self, off):
         self._read = None
         self._buffer = None
-        return self.file.seek(off)
+        return self.file.seek(self._start + off)
 
     def seekable(self):
         return True  # Allows fast-forwarding even in unseekable streams

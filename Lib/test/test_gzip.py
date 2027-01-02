@@ -304,6 +304,17 @@ class TestGzip(BaseTest):
                 self.assertEqual(line1[:amount], line2)
                 f.seek(newpos)  # positive seek
 
+    def test_seek_with_fileobj_offset(self):
+        prefix = b'header'
+        buf = io.BytesIO(prefix + gzip.compress(data1))
+        buf.seek(len(prefix))
+        with gzip.GzipFile(fileobj=buf, mode='rb') as f:
+            self.assertEqual(f.read(), data1)
+            self.assertEqual(f.seek(1), 1)
+            self.assertEqual(f.read(), data1[1:])
+            f.rewind()
+            self.assertEqual(f.read(), data1)
+
     def test_seek_whence(self):
         self.test_write()
         # Try seek(whence=1), read test
