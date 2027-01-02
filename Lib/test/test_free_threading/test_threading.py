@@ -27,6 +27,79 @@ class TestRlock(unittest.TestCase):
 
 
 class TestThreadState(unittest.TestCase):
+    @support.requires_subprocess()
+    def test_daemon_thread_at_shutdown(self):
+        # gh-162109: Leave the new daemon blocked in BRC registration.
+        script = textwrap.dedent(f"""
+            import _testinternalcapi
+            import faulthandler
+            import threading
+
+            faulthandler.dump_traceback_later(
+                {support.SHORT_TIMEOUT}, exit=True)
+            gate = _testinternalcapi.new_thread_gate()
+
+            def start():
+                _testinternalcapi.wait_thread_gate(gate)
+                threading.Thread(daemon=True).start()
+
+            # Thread.start() waits for the new thread to run Python code.
+            # Let a daemon do the waiting so the main thread can exit.
+            threading.Thread(target=start, daemon=True).start()
+            _testinternalcapi.start_thread_at_shutdown(gate)
+        """)
+        script_helper.assert_python_ok("-X", "gil=0", "-c", script)
+
+    @support.requires_subprocess()
+    def test_foreign_thread_at_shutdown(self):
+        script = textwrap.dedent(f"""
+            import _testinternalcapi
+            import faulthandler
+
+            faulthandler.dump_traceback_later(
+                {support.SHORT_TIMEOUT}, exit=True)
+            _testinternalcapi.start_thread_at_shutdown(None)
+        """)
+        script_helper.assert_python_ok("-X", "gil=0", "-c", script)
+
+    @support.requires_subprocess()
+    def test_foreign_thread_at_end_interpreter(self):
+        script = textwrap.dedent(f"""
+            import _testcapi
+            import faulthandler
+
+            faulthandler.dump_traceback_later(
+                {support.SHORT_TIMEOUT}, exit=True)
+            err = _testcapi.run_in_subinterp(
+                'import _testinternalcapi; '
+                '_testinternalcapi.start_thread_at_shutdown(None)')
+            if err:
+                raise RuntimeError(err)
+        """)
+        script_helper.assert_python_ok("-X", "gil=0", "-c", script)
+
+    @support.requires_fork()
+    @support.requires_subprocess()
+    def test_fork_during_thread_creation(self):
+        script = textwrap.dedent("""
+            import _testinternalcapi
+            import faulthandler
+            import os
+            from test import support
+
+            faulthandler.dump_traceback_later(support.SHORT_TIMEOUT, exit=True)
+            # The watchdog thread won't survive the fork.
+            os.register_at_fork(
+                before=faulthandler.cancel_dump_traceback_later)
+            pid = _testinternalcapi.fork_during_thread_creation(os.fork)
+            if pid:
+                support.wait_process(pid, exitcode=0,
+                                     timeout=support.SHORT_TIMEOUT)
+            # Allow the child to finalize normally.
+        """)
+        script_helper.assert_python_ok(
+            "-X", "gil=0", "-W", "ignore::DeprecationWarning", "-c", script)
+
     def test_stop_the_world(self):
         import _testinternalcapi
 

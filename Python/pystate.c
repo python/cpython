@@ -164,9 +164,9 @@ static void add_threadstate(PyInterpreterState *interp, PyThreadState *tstate,
 static void unlink_threadstate(PyThreadState **head, PyThreadState *tstate);
 
 // Bind the thread state to the current OS thread and publish it to the
-// interpreter's thread list.  Returns 0 without binding if the interpreter
-// started finalizing before the thread state could be bound.
-static int
+// interpreter's thread list.  If finalization got there first, leave the
+// state unbound.  The thread will hang when it tries to attach.
+static void
 bind_tstate(PyThreadState *tstate)
 {
     assert(tstate != NULL);
@@ -179,7 +179,7 @@ bind_tstate(PyThreadState *tstate)
     int state = _Py_atomic_load_int_relaxed(&tstate->state);
     if (state == _Py_THREAD_SHUTTING_DOWN) {
         HEAD_UNLOCK(&_PyRuntime);
-        return 0;
+        return;
     }
 
     assert(tstate_is_alive(tstate) && !tstate->_status.bound);
@@ -202,6 +202,10 @@ bind_tstate(PyThreadState *tstate)
     tstate_mimalloc_bind(tstate);
 
     tstate->_status.bound = 1;
+    // Finish updating _status before finalization can clear the thread state.
+    if (gilstate_get() == NULL) {
+        bind_gilstate_tstate(tstate);
+    }
 
     // Publish the thread state to the interpreter's thread list only now
     // that it is fully initialized, so that readers of the list never see
@@ -214,16 +218,6 @@ bind_tstate(PyThreadState *tstate)
     unlink_threadstate(&interp->threads.pending, tstate);
     add_threadstate(interp, tstate, interp->threads.head);
     HEAD_UNLOCK(&_PyRuntime);
-
-#ifdef Py_GIL_DISABLED
-    // Initialize biased reference counting inter-thread queue. Note that this
-    // needs to be initialized from the active thread.  HEAD_LOCK must not be
-    // held here: the bucket mutex can be handed off to a thread that is
-    // suspended by a stop-the-world pause before it re-attaches, and
-    // stopping or starting the world requires HEAD_LOCK.
-    _Py_brc_init_thread(tstate);
-#endif
-    return 1;
 }
 
 static void
@@ -1825,12 +1819,31 @@ new_threadstate(PyInterpreterState *interp, int whence)
         free_threadstate(tstate);
         return NULL;
     }
+    // Waiting for the QSBR mutex can detach the caller.  Don't let its
+    // interpreter shut it down while it may be handed the mutex, or it
+    // will hang on reattachment with the mutex held.  The caller may
+    // belong to a different interpreter from the new thread state.
+    PyThreadState *current = current_fast_get();
+    if (current != NULL) {
+        HEAD_LOCK(interp->runtime);
+        current->interp->threads_creating++;
+        HEAD_UNLOCK(interp->runtime);
+    }
     Py_ssize_t qsbr_idx = _Py_qsbr_reserve(interp);
+    if (qsbr_idx >= 0) {
+        _Py_qsbr_register(tstate, interp, qsbr_idx);
+    }
+    if (current != NULL) {
+        HEAD_LOCK(interp->runtime);
+        current->interp->threads_creating--;
+        HEAD_UNLOCK(interp->runtime);
+    }
     if (qsbr_idx < 0) {
         _Py_UnreserveTLBCIndex(interp, tlbc_idx);
         free_threadstate(tstate);
         return NULL;
     }
+    tstate->tlbc_index = tlbc_idx;
 #endif
 
     /* We serialize concurrent creation to protect global state. */
@@ -1847,19 +1860,53 @@ new_threadstate(PyInterpreterState *interp, int whence)
 
     HEAD_UNLOCK(interp->runtime);
 
-#ifdef Py_GIL_DISABLED
-    // Must be called with lock unlocked to avoid lock ordering deadlocks.
-    _Py_qsbr_register(tstate, interp, qsbr_idx);
-    tstate->tlbc_index = tlbc_idx;
-#endif
-
     return (PyThreadState *)tstate;
 }
 
 PyThreadState *
 PyThreadState_New(PyInterpreterState *interp)
 {
-    return _PyThreadState_NewBound(interp, _PyThreadState_WHENCE_UNKNOWN);
+    if (interp == NULL) {
+        Py_FatalError("PyThreadState_New: NULL interp");
+    }
+    PyThreadState *current = current_fast_get();
+    if (current != NULL && current->interp == interp) {
+        return _PyThreadState_NewBound(interp, _PyThreadState_WHENCE_UNKNOWN);
+    }
+
+    // Callers from outside this interpreter need protection even before
+    // allocating the thread state and its TLBC and QSBR slots.
+    HEAD_LOCK(&_PyRuntime);
+    PyInterpreterState *i = _PyRuntime.interpreters.head;
+    while (i != NULL && i != interp) {
+        i = i->next;
+    }
+    // make_pre_finalization_calls() closes admission under the same lock.
+    if (i == NULL ||
+        _Py_atomic_load_uintptr(&i->finalization_guards) ==
+            _PyInterpreterGuard_GUARDS_NOT_ALLOWED)
+    {
+        // Never hang a thread attached to another interpreter.
+        if (current != NULL) {
+            HEAD_UNLOCK(&_PyRuntime);
+            return NULL;
+        }
+        // The finalizing thread itself may have temporarily detached.
+        unsigned long id = PyThread_get_thread_ident();
+        if (i == NULL || _PyInterpreterState_GetFinalizingID(i) != id) {
+            HEAD_UNLOCK(&_PyRuntime);
+            PyThread_hang_thread();
+        }
+    }
+    interp->threads_creating++;
+    HEAD_UNLOCK(&_PyRuntime);
+
+    PyThreadState *tstate = _PyThreadState_NewBound(
+        interp, _PyThreadState_WHENCE_UNKNOWN);
+    HEAD_LOCK(&_PyRuntime);
+    interp->threads_creating--;
+    HEAD_UNLOCK(&_PyRuntime);
+    return tstate;
 }
 
 PyThreadState *
@@ -1867,11 +1914,7 @@ _PyThreadState_NewBound(PyInterpreterState *interp, int whence)
 {
     PyThreadState *tstate = new_threadstate(interp, whence);
     if (tstate) {
-        // This makes sure there's a gilstate tstate bound
-        // as soon as possible.
-        if (bind_tstate(tstate) && gilstate_get() == NULL) {
-            bind_gilstate_tstate(tstate);
-        }
+        bind_tstate(tstate);
     }
     return tstate;
 }
@@ -2504,7 +2547,13 @@ _PyThreadState_Attach(PyThreadState *tstate)
             current_fast_clear(&_PyRuntime);
             continue;
         }
-        _Py_qsbr_attach(((_PyThreadStateImpl *)tstate)->qsbr);
+        _Py_qsbr_attach(_tstate->qsbr);
+        // gh-162109: Register on first attachment, before this thread can
+        // create objects.  Stop-the-world now protects insertion into the
+        // biased reference counting table against finalization and fork.
+        if (_tstate->brc.tid == 0) {
+            _Py_brc_init_thread(tstate);
+        }
 #endif
         break;
     }
@@ -2964,16 +3013,7 @@ _PyThreadState_Bind(PyThreadState *tstate)
     // was called, tstate becomes a dangling pointer.
     assert(_PyThreadState_CheckConsistency(tstate));
 
-    // If the interpreter is already finalizing, the thread state is left
-    // unbound and the thread hangs once it tries to attach.
-    if (!bind_tstate(tstate)) {
-        return;
-    }
-    // This makes sure there's a gilstate tstate bound
-    // as soon as possible.
-    if (gilstate_get() == NULL) {
-        bind_gilstate_tstate(tstate);
-    }
+    bind_tstate(tstate);
 }
 
 #if defined(Py_GIL_DISABLED) && !defined(Py_LIMITED_API)
@@ -3273,7 +3313,6 @@ PyGILState_Ensure(void)
             Py_FatalError("Couldn't create thread-state for new thread");
         }
         bind_tstate(tcur);
-        bind_gilstate_tstate(tcur);
 
         /* This is our thread state!  We'll need to delete it in the
            matching call to PyGILState_Release(). */

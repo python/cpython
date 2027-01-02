@@ -802,6 +802,9 @@ PyOS_AfterFork_Child(void)
     _Py_qsbr_after_fork((_PyThreadStateImpl *)tstate);
 #endif
 
+    // Other threads creating thread states no longer exist in the child.
+    tstate->interp->threads_creating = 0;
+
     // Ideally we could guarantee tstate is running main.
     _PyInterpreterState_ReinitRunningMain(tstate);
 

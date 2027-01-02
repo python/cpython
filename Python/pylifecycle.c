@@ -2388,7 +2388,9 @@ make_pre_finalization_calls(PyThreadState *tstate, int subinterpreters)
                                     ? runtime_has_subinterpreters(interp->runtime)
                                     : 0;
         uintptr_t guards_expected = 0;
-        int should_continue = (interp_has_threads(interp)
+        int creating = interp->threads_creating != 0;
+        int should_continue = (creating
+                              || interp_has_threads(interp)
                               || interp_has_atexit_callbacks(interp)
                               || interp_has_pending_calls(interp)
                               || has_subinterpreters);
@@ -2406,6 +2408,12 @@ make_pre_finalization_calls(PyThreadState *tstate, int subinterpreters)
         HEAD_UNLOCK(interp->runtime);
         _PyEval_StartTheWorldAll(interp->runtime);
         PyMutex_Unlock(&interp->ceval.pending.mutex);
+        if (creating) {
+            // A creator waiting for the QSBR mutex may need to stop the
+            // world or reacquire the GIL before it can finish.
+            _PyThreadState_Detach(tstate);
+            _PyThreadState_Attach(tstate);
+        }
     }
     assert(PyMutex_IsLocked(&interp->ceval.pending.mutex));
     assert(_Py_atomic_load_uintptr(&interp->finalization_guards) == _PyInterpreterGuard_GUARDS_NOT_ALLOWED);

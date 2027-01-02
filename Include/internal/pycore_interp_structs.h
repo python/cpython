@@ -834,6 +834,8 @@ struct _is {
     /* Has been fully initialized via pylifecycle.c. */
     int _ready;
     int finalizing;
+    // Thread state creators that may be detached.  Protected by HEAD_LOCK.
+    int threads_creating;
 
     uintptr_t last_restart_version;
     struct pythreads {
