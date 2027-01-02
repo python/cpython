@@ -1,0 +1,3 @@
+Fix a :exc:`SystemError` for interactive input read through
+:c:func:`PyOS_Readline` that contains a bare carriage return, a regression
+from :gh:`153569`.

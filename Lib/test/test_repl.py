@@ -217,6 +217,19 @@ class TestInteractiveInterpreter(unittest.TestCase):
         self.assertEqual(p.returncode, 0)
         self.assertIn(">>> 3\n>>> ", output)
 
+    def test_bare_carriage_return(self):
+        # A bare CR ends a line, so the first input is a compound statement
+        # and the second holds two simple statements.
+        user_input = b"if 1:\r    print('in')\r\n\nx = 1\rprint(x)\r\n"
+        p = spawn_repl()
+        # Bypass Windows text-mode newline translation.
+        p.stdin.buffer.write(user_input)
+        output = kill_python(p)
+        self.assertEqual(p.returncode, 0)
+        self.assertNotIn("SystemError", output)
+        self.assertIn(">>> ... in\n", output)
+        self.assertIn("SyntaxError: multiple statements found", output)
+
     def test_close_stdin(self):
         user_input = dedent('''
             import os
