@@ -608,7 +608,8 @@ Move and draw
 
    Undo the last turtle action. Calling :func:`!undo` repeatedly undoes one
    action at a time. The number of actions that can be undone is set by the
-   size of the undo buffer, see :func:`setundobuffer`.
+   size of the undo buffer, see :func:`setundobuffer`. Calls made while the
+   turtle is still carrying out an action are ignored.
 
    .. doctest::
       :skipif: _tkinter is None
@@ -1594,6 +1595,9 @@ Special Turtle methods
 .. function:: undobufferentries()
 
    Return the number of entries in the undo buffer.
+
+   The number is 0 while the turtle is still carrying out an action, because
+   :func:`undo` is ignored until the action is finished.
 
    .. doctest::
       :skipif: _tkinter is None
