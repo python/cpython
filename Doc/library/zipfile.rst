@@ -542,11 +542,11 @@ ZipFile objects
       If set, it uses this value as the modification timestamp for the file
       written into the ZIP archive, instead of using the current time.
 
-.. method:: ZipFile.mkdir(zinfo_or_directory, mode=511)
+.. method:: ZipFile.mkdir(zinfo_or_directory_name, mode=511)
 
-   Create a directory inside the archive.  If *zinfo_or_directory* is a string,
-   a directory is created inside the archive with the mode that is specified in
-   the *mode* argument. If, however, *zinfo_or_directory* is
+   Create a directory inside the archive.  If *zinfo_or_directory_name* is a
+   string, a directory is created inside the archive with the mode that is
+   specified in the *mode* argument. If, however, *zinfo_or_directory_name* is
    a :class:`ZipInfo` instance then the *mode* argument is ignored.
 
    The archive must be opened with mode ``'w'``, ``'x'`` or ``'a'``.
