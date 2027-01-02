@@ -1084,6 +1084,28 @@ class ExceptionMonitoringTest(CheckEvents):
         ]
         self.assertEqual(events, expected)
 
+    # gh-163365
+    def test_genexp_iter_raises(self):
+        def f():
+            try:
+                (x for x in None)
+            except TypeError:
+                pass
+
+        recorders = (
+            ExceptionRecorder,
+            UnwindRecorder,
+            ExceptionHandledRecorder,
+        )
+        events = self.get_events(f, TEST_TOOL, recorders)
+        # The generator expression never started, so it reports
+        # neither a RAISE nor a PY_UNWIND event.
+        expected = [
+            ("raise", TypeError),
+            ("handled", TypeError),
+        ]
+        self.assertEqual(events, expected)
+
 class LineRecorder:
 
     event_type = E.LINE
