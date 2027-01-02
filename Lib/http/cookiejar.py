@@ -1123,6 +1123,9 @@ class DefaultCookiePolicy(CookiePolicy):
         return True
 
     def return_ok_version(self, cookie, request):
+        if cookie.version is None:
+            _debug("   cookie without version attribute")
+            return False
         if cookie.version < 0:
             _debug("   negative version attribute")
             return False
