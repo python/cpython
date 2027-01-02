@@ -209,7 +209,9 @@ _remote_debugging_RemoteUnwinder___init__(PyObject *self, PyObject *args, PyObje
         goto exit;
     }
 skip_optional_kwonly:
+    Py_BEGIN_CRITICAL_SECTION(self);
     return_value = _remote_debugging_RemoteUnwinder___init___impl((RemoteUnwinderObject *)self, pid, all_threads, only_active_thread, mode, debug, skip_non_matching_threads, native, gc, opcodes, cache_frames, stats);
+    Py_END_CRITICAL_SECTION();
 
 exit:
     return return_value;
@@ -1747,4 +1749,4 @@ skip_optional_kwonly:
 exit:
     return return_value;
 }
-/*[clinic end generated code: output=2be4cb3f27f6c8d8 input=a9049054013a1b77]*/
+/*[clinic end generated code: output=0691eb941dd06f26 input=a9049054013a1b77]*/
