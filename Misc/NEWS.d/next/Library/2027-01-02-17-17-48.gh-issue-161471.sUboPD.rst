@@ -1,0 +1,2 @@
+Fix crashes when indexing or accessing ``contents`` of a :mod:`ctypes`
+pointer type that has no ``_type_`` attribute.
