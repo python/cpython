@@ -360,6 +360,30 @@ class RequestHdrsTests(unittest.TestCase):
                 ("example.com", "/path"),
                 ("example.com", "/path/subpath")))
 
+    def test_password_manager_dot_segments(self):
+        mgr = urllib.request.HTTPPasswordMgr()
+        mgr.add_password(
+            "realm", "https://example.com/private/", "user", "password")
+
+        self.assertEqual(
+            mgr.find_user_password("realm", "https://example.com/private/data"),
+            ("user", "password"))
+        self.assertEqual(
+            mgr.find_user_password(
+                "realm", "https://example.com/private/./data"),
+            ("user", "password"))
+        self.assertEqual(
+            mgr.find_user_password(
+                "realm", "https://example.com/private/a/../data"),
+            ("user", "password"))
+        self.assertEqual(
+            mgr.find_user_password(
+                "realm", "https://example.com/private/../public/data"),
+            (None, None))
+        self.assertEqual(
+            mgr.find_user_password("realm", "https://example.com/private/.."),
+            (None, None))
+
 
 class MockOpener:
     addheaders = []
@@ -2465,6 +2489,8 @@ class HandlerTests(unittest.TestCase):
         self.assertTrue(pwd_manager.is_authenticated(request_url))
         self.assertTrue(pwd_manager.is_authenticated(request_url + '/nested'))
         self.assertFalse(pwd_manager.is_authenticated(request_url + 'plain'))
+        self.assertFalse(
+            pwd_manager.is_authenticated(request_url + '/../public'))
 
         opener = OpenerDirector()
         opener.add_handler(auth_prior_handler)
