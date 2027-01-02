@@ -151,7 +151,11 @@ The module defines the following:
    poll and never blocks.
 
    The return value is a triple of lists of objects that are ready: subsets of the
-   first three arguments.  When the time-out is reached without a file descriptor
+   first three arguments.
+   If the same file descriptor occurs several times in an iterable,
+   possibly via different objects,
+   all of them are included in the result when it is ready.
+   When the time-out is reached without a file descriptor
    becoming ready, three empty lists are returned.
 
    .. index::
@@ -164,6 +168,11 @@ The module defines the following:
    :func:`socket.socket`.  You may also define a :dfn:`wrapper` class yourself,
    as long as it has an appropriate :meth:`~io.IOBase.fileno` method (that
    really returns a file descriptor, not just a random integer).
+
+   Each iterable can contain at most :c:macro:`!FD_SETSIZE` objects,
+   and on Unix, file descriptors must be less than :c:macro:`!FD_SETSIZE`;
+   otherwise :exc:`ValueError` is raised.
+   On Unix, :func:`poll` and :mod:`selectors` do not have these limits.
 
    .. note::
 
