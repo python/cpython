@@ -1,0 +1,2 @@
+On Windows, prevent :func:`socket.socketpair` from hanging if the loopback
+connection fails asynchronously.

@@ -5627,6 +5627,29 @@ class PurePythonSocketPairTest(SocketPairTest):
         pass
 
 
+@unittest.skipUnless(sys.platform == "win32", "Windows socketpair fallback")
+class WindowsSocketPairTest(unittest.TestCase):
+
+    def test_connect_failure_before_accept(self):
+        # A connection to a bound but non-listening port can fail after
+        # connect() returns WSAEWOULDBLOCK. Never actually block in accept().
+        connect = socket.socket.connect
+        with socket.socket() as unused:
+            unused.bind((HOST, 0))
+
+            def refused(sock, address):
+                return connect(sock, unused.getsockname())
+
+            with (
+                mock.patch.object(socket.socket, "connect", refused),
+                mock.patch.object(socket.socket, "accept",
+                                  side_effect=AssertionError("accept called")),
+                self.assertRaises(ConnectionRefusedError) as cm,
+            ):
+                socket.socketpair()
+        self.assertEqual(cm.exception.winerror, errno.ECONNREFUSED)
+
+
 class NonBlockingTCPTests(ThreadedTCPSocketTest):
 
     def __init__(self, methodName='runTest'):
