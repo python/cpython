@@ -1,0 +1,3 @@
+Fix :meth:`asyncio.loop.sendfile` sending corrupted data to a slow peer over a
+non-TLS connection when :func:`os.sendfile` cannot be used, such as for an
+:class:`io.BytesIO`.

@@ -2,6 +2,7 @@
 
 import asyncio
 import errno
+import io
 import os
 import socket
 import sys
@@ -435,6 +436,22 @@ class SendfileMixin(SendfileBase):
         self.assertEqual(srv_proto.nbytes, len(self.DATA))
         self.assertEqual(srv_proto.data, self.DATA)
         self.assertEqual(self.file.tell(), len(self.DATA))
+
+    def test_sendfile_fallback_queued_data(self):
+        # gh-160321: blocks still queued in the transport were overwritten.
+        srv_proto, cli_proto = self.prepare_sendfile()
+        self.run_loop(srv_proto.connected)
+        data = bytes(range(251)) * 8192  # No two adjacent blocks are equal.
+        # Queue everything that the socket does not accept.
+        cli_proto.transport.set_write_buffer_limits(high=len(data))
+        srv_proto.transport.pause_reading()
+        ret = self.run_loop(
+            self.loop.sendfile(cli_proto.transport, io.BytesIO(data)))
+        srv_proto.transport.resume_reading()
+        cli_proto.transport.close()
+        self.run_loop(srv_proto.done)
+        self.assertEqual(ret, len(data))
+        self.assertEqual(srv_proto.data, data)
 
     def test_sendfile_force_unsupported_native(self):
         if sys.platform == 'win32':
