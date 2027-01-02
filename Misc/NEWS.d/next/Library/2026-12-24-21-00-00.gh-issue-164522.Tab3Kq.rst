@@ -1,0 +1,3 @@
+Fix tab completion in the :term:`REPL` so that it no longer evaluates
+:func:`functools.cached_property` and other non-callable descriptors.
+Patch by Miodrag Obradovic.

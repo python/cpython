@@ -14,8 +14,9 @@ lazy from _colorize import Theme
 
 def safe_getattr(obj: object, name: str) -> object:
     # Mirror rlcompleter's safeguards so completion does not
-    # call properties or reify lazy module attributes.
-    if isinstance(getattr(type(obj), name, None), property):
+    # evaluate descriptors or reify lazy module attributes.
+    class_attr = getattr(type(obj), name, None)
+    if hasattr(class_attr, '__get__') and not callable(class_attr):
         return None
     if (isinstance(obj, types.ModuleType)
         and isinstance(obj.__dict__.get(name), types.LazyImportType)
