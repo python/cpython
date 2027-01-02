@@ -180,8 +180,7 @@ class TimeoutExpired(SubprocessError):
         self.stderr = stderr
 
     def __str__(self):
-        return ("Command '%s' timed out after %s seconds" %
-                (self.cmd, self.timeout))
+        return f"Command {self.cmd!r} timed out after {self.timeout} seconds"
 
     @property
     def stdout(self):
@@ -1041,7 +1040,9 @@ class Popen:
         # called from multiple threads at once.  After acquiring the lock,
         # code must re-check self.returncode to see if another thread just
         # finished a waitpid() call.
-        self._waitpid_lock = threading.Lock()
+        # It is reentrant because a signal handler can call poll() or wait()
+        # while the interrupted code holds the lock.
+        self._waitpid_lock = threading.RLock()
 
         self._input = None
         self._communication_started = False
@@ -2255,6 +2256,8 @@ class Popen:
             """All callers to this function MUST hold self._waitpid_lock."""
             # This method is called (indirectly) by __del__, so it cannot
             # refer to anything outside of its local scope.
+            if self.returncode is not None:
+                return  # Already set by wait() in a signal handler.
             if _del_safe.WIFSTOPPED(sts):
                 self.returncode = -_del_safe.WSTOPSIG(sts)
             else:
@@ -2273,6 +2276,10 @@ class Popen:
                 # lock while blocking, so poll() can safely wait for it
                 # (gh-127050).  __del__ (_deadstate is not None) never blocks.
                 blocking = _deadstate is None and _CAN_WAIT_NOWAIT
+                if self._waitpid_lock._is_owned():
+                    # Called from a signal handler which interrupted
+                    # poll() or wait() in the same thread (gh-165043).
+                    return None
                 if not self._waitpid_lock.acquire(blocking):
                     # Something else is busy calling waitpid.  Don't allow two
                     # at once.  We know nothing yet.
@@ -2292,7 +2299,8 @@ class Popen:
                         # disabled for our process.  This child is dead, we
                         # can't get the status.
                         # http://bugs.python.org/issue15756
-                        self.returncode = 0
+                        if self.returncode is None:
+                            self.returncode = 0
                 finally:
                     self._waitpid_lock.release()
             return self.returncode
@@ -2397,8 +2405,6 @@ class Popen:
                 return self.returncode
 
             if timeout is not None:
-                if timeout < 0:
-                    raise TimeoutExpired(self.args, timeout)
                 started = _time()
                 endtime = started + timeout
 

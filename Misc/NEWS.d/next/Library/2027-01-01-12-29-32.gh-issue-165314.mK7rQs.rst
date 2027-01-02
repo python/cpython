@@ -1,0 +1,2 @@
+Fix ``readline(size)`` of the file handle returned by
+:func:`unittest.mock.mock_open`: it now honours *size*.

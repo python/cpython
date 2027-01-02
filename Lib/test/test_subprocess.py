@@ -2227,6 +2227,64 @@ class POSIXProcessTestCase(BaseTestCase):
             t.join()
         self.assertEqual(p.returncode, 0)
 
+    @unittest.skipUnless(hasattr(os, 'waitid') and hasattr(os, 'WNOWAIT'),
+                         'need os.waitid() and os.WNOWAIT')
+    def test_zero_or_negative_timeout_after_exit(self):
+        def exited_process():
+            p = subprocess.Popen(ZERO_RETURN_CMD)
+            os.waitid(os.P_PID, p.pid, os.WEXITED | os.WNOWAIT)
+            return p
+
+        for timeout in 0, -1:
+            with self.subTest(timeout=timeout):
+                with exited_process() as p:
+                    self.assertEqual(p.wait(timeout=timeout), 0)
+                with exited_process() as p:
+                    self.assertEqual(p.communicate(timeout=timeout),
+                                     (None, None))
+                    self.assertEqual(p.returncode, 0)
+
+    def test_wait_negative_timeout_still_running(self):
+        with subprocess.Popen([sys.executable, "-c", "input()"],
+                              stdin=subprocess.PIPE) as p:
+            with self.assertRaises(subprocess.TimeoutExpired) as cm:
+                p.wait(timeout=-1)
+            self.assertEqual(cm.exception.timeout, -1)
+            p.communicate(b"\n")
+
+    def test_poll_and_wait_in_signal_handler(self):
+        # gh-165043: poll() and wait() can be called from a signal handler
+        # which interrupts them when they hold the lock.
+        real_waitpid = os.waitpid
+
+        def waitpid(pid, options):
+            nonlocal interrupt
+            if interrupt:
+                interrupt = False
+                signal.raise_signal(signal.SIGUSR1)
+            return real_waitpid(pid, options)
+
+        def handler(signum, frame):
+            nonlocal result
+            result = getattr(p, method)()
+
+        old_handler = signal.signal(signal.SIGUSR1, handler)
+        self.addCleanup(signal.signal, signal.SIGUSR1, old_handler)
+        for interrupted, args in [('poll', ()), ('wait', ()),
+                                  ('wait', (support.LONG_TIMEOUT,))]:
+            for method, expected in ('poll', None), ('wait', 7):
+                with self.subTest(interrupted=interrupted, args=args,
+                                  method=method):
+                    interrupt = True
+                    result = 'not called'
+                    p = subprocess.Popen([sys.executable, '-c',
+                                          'raise SystemExit(7)'])
+                    with (mock.patch('subprocess.os.waitpid', waitpid),
+                          mock.patch('subprocess._del_safe.waitpid', waitpid)):
+                        getattr(p, interrupted)(*args)
+                    self.assertEqual(result, expected)
+                    self.assertEqual(p.wait(), 7)
+
     def _get_chdir_exception(self):
         try:
             os.chdir(self._nonexistent_dir)
@@ -3656,8 +3714,11 @@ class POSIXProcessTestCase(BaseTestCase):
 
             for fds_to_keep in (
                 (-1, 2, 3, 4, 5),  # Negative number.
+                (-1 << 100,),  # Negative overflow.
                 ('str', 4),  # Not an int.
+                (18, 23, 42, 2**31),  # Exceeds INT_MAX on 64-bit.
                 (18, 23, 42, 2**63),  # Out of range.
+                (1 << 100,),  # Large overflow.
                 (5, 4),  # Not sorted.
                 (6, 7, 7, 8),  # Duplicate.
                 (BadInt(1), BadInt(2)),
@@ -3674,9 +3735,18 @@ class POSIXProcessTestCase(BaseTestCase):
                         None, None, None, -1,
                         None)
                 self.assertIn('fds_to_keep', str(c.exception))
+                self.assertIsNone(c.exception.__context__)
         finally:
             if not gc_enabled:
                 gc.disable()
+
+    def test_pass_fds_out_of_range(self):
+        for pass_fds in ((-1,), (-1 << 100,), (1 << 31,), (1 << 100,)):
+            with self.subTest(pass_fds=pass_fds):
+                with self.assertRaises(ValueError) as c:
+                    subprocess.Popen(ZERO_RETURN_CMD, pass_fds=pass_fds)
+                self.assertIn('fds_to_keep', str(c.exception))
+                self.assertIsNone(c.exception.__context__)
 
     def test_communicate_BrokenPipeError_stdin_close(self):
         # By not setting stdout or stderr or a timeout we force the fast path

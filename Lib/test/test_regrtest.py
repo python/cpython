@@ -516,7 +516,7 @@ class ParseArgsTestCase(unittest.TestCase):
         args = ['--fast-ci', '--python', 'python -X dev']
         use_resources = dict.fromkeys(cmdline.ALL_RESOURCES)
         del use_resources['cpu']
-        regrtest = self.check_ci_mode(args, use_resources, rerun=False)
+        regrtest = self.check_ci_mode(args, use_resources)
         self.assertEqual(regrtest.timeout, 10 * 60)
         self.assertEqual(regrtest.python_cmd, ('python', '-X', 'dev'))
 
@@ -1029,8 +1029,8 @@ class ProgramsTestCase(BaseTestCase):
 
     @unittest.skipUnless(sys.platform == 'win32', 'Windows only')
     def test_pcbuild_rt(self):
-        # PCbuild\rt.bat
-        script = os.path.join(ROOT_DIR, r'PCbuild\rt.bat')
+        # Platforms\Windows\rt.bat
+        script = os.path.join(ROOT_DIR, r'Platforms\Windows\rt.bat')
         if not os.path.isfile(script):
             self.skipTest(f'File "{script}" does not exist')
         rt_args = ["-q"]             # Quick, don't run tests twice
@@ -1623,6 +1623,25 @@ class ArgsTestCase(BaseTestCase):
         subset = ['test_method1', 'test_method3']
         self.assertEqual(methods, subset)
 
+    def test_large_matchfile(self):
+        code = textwrap.dedent("""
+            import unittest
+
+            class Tests(unittest.TestCase):
+                def test_selected(self):
+                    pass
+                def test_other(self):
+                    pass
+        """)
+        testname = self.create_test(code=code)
+        filename = os.path.join(self.tmptestdir, 'matches.txt')
+        with open(filename, 'w', encoding='utf-8') as file:
+            # Use full test IDs to avoid compiling a large regular expression.
+            file.write(('test_missing.Tests.' + 'x' * 80 + '\n') * 2000)
+            file.write(f'{testname}.Tests.test_selected\n')
+        output = self.run_tests('-j2', '-v', '--matchfile', filename, testname)
+        self.assertEqual(self.parse_methods(output), ['test_selected'])
+
     def test_env_changed(self):
         code = textwrap.dedent("""
             import unittest
@@ -1746,6 +1765,37 @@ class ArgsTestCase(BaseTestCase):
                                               success=True),
                                   stats=TestStats(3, 1))
         os_helper.unlink(marker_filename)
+
+    def test_rerun_python_command(self):
+        # gh-94052: Failed tests are re-run with the custom Python command
+        marker_filename = os.path.abspath("regrtest_marker_filename")
+        self.addCleanup(os_helper.unlink, marker_filename)
+        self.assertFalse(os.path.exists(marker_filename))
+
+        code = textwrap.dedent(f"""
+            import os.path
+            import sys
+            import unittest
+
+            marker_filename = {marker_filename!r}
+
+            class Tests(unittest.TestCase):
+                def test_fail_once(self):
+                    self.assertTrue(sys.flags.dev_mode)
+                    if not os.path.exists(marker_filename):
+                        open(marker_filename, "w").close()
+                        self.fail("bug")
+        """)
+        testname = self.create_test(code=code)
+
+        python_cmd = shlex.join([sys.executable, '-X', 'dev'])
+        output = self.run_tests("--python", python_cmd, "-j1", "--rerun",
+                                testname, exitcode=0)
+        self.check_executed_tests(output, [testname],
+                                  rerun=Rerun(testname,
+                                              match="test_fail_once",
+                                              success=True),
+                                  stats=TestStats(2, 1), parallel=True)
 
     def test_rerun_setup_class_hook_failure(self):
         # FAILURE then FAILURE
@@ -2352,6 +2402,26 @@ class ArgsTestCase(BaseTestCase):
     def test_random_seed_workers(self):
         self._check_random_seed(run_workers=True)
 
+    def test_tempdir(self):
+        # The working directory of tests is created in the --tempdir
+        # directory, also in worker processes.
+        code = textwrap.dedent("""
+            import os
+            import unittest
+
+            class Tests(unittest.TestCase):
+                def test_cwd(self):
+                    print(f"cwd parent={os.path.dirname(os.getcwd())!a}")
+        """)
+        testname = self.create_test(code=code)
+        with os_helper.temp_dir() as tmp_dir:
+            tmp_dir = os.path.realpath(tmp_dir)
+            for args in [], ['-j1']:
+                with self.subTest(args=args):
+                    output = self.run_tests('--tempdir', tmp_dir, '-v',
+                                            *args, testname)
+                    self.assertIn(f"cwd parent={tmp_dir!a}", output)
+
     def test_python_command(self):
         code = textwrap.dedent(r"""
             import sys
@@ -2639,6 +2709,41 @@ class ArgsTestCase(BaseTestCase):
         self.assertGreater(float(testcase.get('time')), 0)
         for out in testcase.iter('system-out'):
             self.assertEqual(out.text, r"abc \x1b def")
+
+    def test_xml_subtest(self):
+        # gh-126237: failed subtests are reported in the XML output
+        code = textwrap.dedent(r"""
+            import unittest
+
+            class SubTests(unittest.TestCase):
+                def test_subtests(self):
+                    for x in range(3):
+                        with self.subTest(x=x):
+                            if x == 1:
+                                self.fail('failed')
+                            if x == 2:
+                                raise ValueError('error')
+        """)
+        testname = self.create_test(code=code)
+        filename = os_helper.TESTFN
+        self.addCleanup(os_helper.unlink, filename)
+
+        self.run_tests(testname, "--junit-xml", filename,
+                       exitcode=EXITCODE_BAD_TEST)
+        with open(filename, encoding="utf8") as fp:
+            testsuite = ElementTree.fromstring(fp.read())
+        testcases = list(testsuite[0])
+        self.assertEqual(len(testcases), 2)
+        name = f'{testname}.SubTests.test_subtests'
+        self.assertEqual(testcases[0].get('name'), f'{name} (x=1)')
+        self.assertEqual(testcases[0].find('failure').get('type'),
+                         'AssertionError')
+        self.assertEqual(testcases[1].get('name'), f'{name} (x=2)')
+        self.assertEqual(testcases[1].find('error').get('type'),
+                         'ValueError')
+        for testcase in testcases:
+            self.assertEqual(testcase.get('status'), 'run')
+            self.assertEqual(testcase.get('result'), 'completed')
 
     def test_nonascii(self):
         code = textwrap.dedent(r"""

@@ -8,6 +8,9 @@ Python topic guides cover specific areas in depth.
 They provide documentation that's more detailed than the
 Python Library Reference.
 
+These have been modeled on HOWTO guides from other projects,
+and were previously called HOWTO documents.
+
 .. toctree::
    :maxdepth: 1
    :hidden:

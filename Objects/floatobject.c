@@ -122,16 +122,24 @@ PyFloat_GetInfo(void)
     return floatinfo;
 }
 
+static Py_NO_INLINE PyObject *
+float_from_double_slow(double fval)
+{
+    PyFloatObject *op = PyObject_Malloc(sizeof(PyFloatObject));
+    if (!op) {
+        return PyErr_NoMemory();
+    }
+    _PyObject_Init((PyObject*)op, &PyFloat_Type);
+    op->ob_fval = fval;
+    return (PyObject *) op;
+}
+
 PyObject *
 PyFloat_FromDouble(double fval)
 {
     PyFloatObject *op = _Py_FREELIST_POP(PyFloatObject, floats);
     if (op == NULL) {
-        op = PyObject_Malloc(sizeof(PyFloatObject));
-        if (!op) {
-            return PyErr_NoMemory();
-        }
-        _PyObject_Init((PyObject*)op, &PyFloat_Type);
+        return float_from_double_slow(fval);
     }
     op->ob_fval = fval;
     return (PyObject *) op;

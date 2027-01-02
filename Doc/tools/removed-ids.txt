@@ -176,3 +176,6 @@ c-api/object.html: c.Py_CONSTANT_ONE
 c-api/object.html: c.Py_CONSTANT_TRUE
 c-api/object.html: c.Py_CONSTANT_ZERO
 
+# Renamed sections in library/asyncio-threading (gh-164624)
+library/asyncio-threading.html: asyncio-and-free-threaded-python
+library/asyncio-threading.html: using-asyncio-with-threads

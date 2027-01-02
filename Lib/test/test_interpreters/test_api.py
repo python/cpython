@@ -928,6 +928,20 @@ class TestInterpreterPrepareMain(TestBase):
             with self.assertRaisesRegex(ExecutionFailed, 'NameError'):
                 self.run_from_capi(interpid, 'spam')
 
+    def test_invalid_shared_key(self):
+        # See https://github.com/python/cpython/issues/163848
+        class BadKey(str):
+            def __hash__(self):
+                return 1
+
+            def __eq__(self, other):
+                return False
+
+        interp = interpreters.create()
+        msg = 'changed or has inconsistent hash'
+        with self.assertRaisesRegex(ValueError, msg):
+            interp.prepare_main({BadKey('spam'): 1})
+
 
 class TestInterpreterExec(TestBase):
 

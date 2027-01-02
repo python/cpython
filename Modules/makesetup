@@ -251,7 +251,7 @@ sed -e 's/[ 	]*#.*//' -e '/^[ 	]*$/d' |
 		# MODULE_<NAME>_* variables are keyed by the registration name with
 		# dots replaced by underscores (math.integer -> MODULE_MATH_INTEGER,
 		# math.__init__ -> MODULE_MATH).
-		mods_upper=`echo $regmods | tr 'a-z' 'A-Z' | tr '.' '_'`
+		mods_upper=`echo $regmods | tr '[a-z]' '[A-Z]' | tr '.' '_'`
 		if test -z "$cpps" -a -z "$libs"; then
 			cpps="\$(MODULE_${mods_upper}_CFLAGS)"
 			libs="\$(MODULE_${mods_upper}_LDFLAGS)"

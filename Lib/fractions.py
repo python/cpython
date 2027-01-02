@@ -234,7 +234,10 @@ class Fraction(numbers.Rational):
         Fraction(147, 100)
 
         """
-        self = super(Fraction, cls).__new__(cls)
+        if cls is Fraction:
+            self = object.__new__(cls)
+        else:
+            self = super(Fraction, cls).__new__(cls)
 
         if denominator is None:
             if type(numerator) is int:
@@ -363,7 +366,10 @@ class Fraction(numbers.Rational):
         The ratio of integers should be in lowest terms and the denominator
         should be positive.
         """
-        obj = super(Fraction, cls).__new__(cls)
+        if cls is Fraction:
+            obj = object.__new__(cls)
+        else:
+            obj = super(Fraction, cls).__new__(cls)
         obj._numerator = numerator
         obj._denominator = denominator
         return obj

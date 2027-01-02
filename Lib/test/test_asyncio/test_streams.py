@@ -1,7 +1,6 @@
 """Tests for streams.py."""
 
 import gc
-import queue
 import pickle
 import socket
 import struct
@@ -601,6 +600,20 @@ class StreamTests(test_utils.TestCase):
             ValueError, self.loop.run_until_complete, stream.readuntil())
         self.assertEqual(b'line\n', stream._buffer)
 
+    def test_exception_read_buffered_data(self):
+        # read() must raise the exception set while it waits for data
+        async def main():
+            stream = asyncio.StreamReader()
+            stream.feed_data(b'first')
+            task = asyncio.create_task(stream.read())
+            await asyncio.sleep(0)
+            stream.feed_data(b'second')
+            stream.set_exception(ValueError())
+            with self.assertRaises(ValueError):
+                await task
+
+        self.loop.run_until_complete(main())
+
     def test_exception_waiter(self):
         stream = asyncio.StreamReader(loop=self.loop)
 
@@ -872,6 +885,39 @@ class StreamTests(test_utils.TestCase):
         self.assertEqual(messages, [])
 
     @unittest.skipIf(ssl is None, 'No ssl module')
+    def test_start_tls_buffered_data_client(self):
+
+        async def server_handler(client_reader, client_writer):
+            client_writer.write(b"injected\n")
+            await client_writer.drain()
+            await client_reader.read()
+            client_writer.close()
+            await client_writer.wait_closed()
+
+        async def client(addr):
+            reader, writer = await asyncio.open_connection(*addr)
+            await reader._wait_for_data('test_start_tls_buffered_data_client')
+            self.assertTrue(reader._buffer)
+            with self.assertRaises(ssl.SSLError):
+                await writer.start_tls(test_utils.simple_client_sslcontext())
+            self.assertFalse(reader._buffer)
+            writer.close()
+
+        async def run_test():
+            server = await asyncio.start_server(
+                server_handler, socket_helper.HOSTv4, 0)
+            server_addr = server.sockets[0].getsockname()
+
+            await client(server_addr)
+            server.close()
+            await server.wait_closed()
+
+        messages = []
+        self.loop.set_exception_handler(lambda loop, ctx: messages.append(ctx))
+        self.loop.run_until_complete(run_test())
+        self.assertEqual(messages, [])
+
+    @unittest.skipIf(ssl is None, 'No ssl module')
     def test_start_tls_connection_lost_during_handshake(self):
         # The protocol must get connection_lost() when the connection is
         # lost while the start_tls() handshake is in progress, so that
@@ -1024,13 +1070,21 @@ class StreamTests(test_utils.TestCase):
 
         messages = []
         self.loop.set_exception_handler(lambda loop, ctx: messages.append(ctx))
-        q = queue.Queue()
+
+        # Create the listening socket in the main thread, so that a failure
+        # is reported instead of blocking forever.  "localhost" can have
+        # no IPv4 address, for example on an IPv6-only host.
+        family = socket.AF_INET
+        infos = socket.getaddrinfo('localhost', 0, type=socket.SOCK_STREAM)
+        if not any(info[0] == socket.AF_INET for info in infos):
+            family = infos[0][0]
+        sock = socket.create_server(('localhost', 0), family=family)
+        self.addCleanup(sock.close)
+        addr = sock.getsockname()[:2]
 
         def server():
             # Runs in a separate thread.
-            with socket.create_server(('localhost', 0)) as sock:
-                addr = sock.getsockname()
-                q.put(addr)
+            with sock:
                 clt, _ = sock.accept()
                 clt.close()
 
@@ -1041,11 +1095,10 @@ class StreamTests(test_utils.TestCase):
                 writer.write(b"foo\n")
                 await writer.drain()
 
-        # Start the server thread and wait for it to be listening.
+        # Start the server thread.
         thread = threading.Thread(target=server)
         thread.daemon = True
         thread.start()
-        addr = q.get()
 
         # Should not be stuck in an infinite loop.
         with self.assertRaises((ConnectionResetError, ConnectionAbortedError,

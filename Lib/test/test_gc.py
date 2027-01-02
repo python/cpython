@@ -1726,6 +1726,34 @@ class PythonFinalizationTests(unittest.TestCase):
         assert_python_ok("-c", code)
 
 
+class MutationInsideCycleGCTests(unittest.TestCase):
+    def setUp(self):
+        was_enabled = gc.isenabled()
+        gc.enable()
+        if not was_enabled:
+            self.addCleanup(gc.disable)
+
+    @gc_threshold(10, 0, 0)
+    def test_mutation_inside_cyclegc(self):
+        # Cyclic GC is deferred to eval-breaker points rather than running
+        # synchronously inside container allocations like list slicing.
+        class A:
+            pass
+
+        def callback(x):
+            del lst[:]
+
+        keepalive = []
+        for i in range(100):
+            lst = [str(i)]
+            a = A()
+            a.cycle = a
+            keepalive.append(weakref.ref(a, callback))
+            del a
+            while lst:
+                keepalive.append(lst[:])
+
+
 def setUpModule():
     global enabled, debug
     enabled = gc.isenabled()

@@ -1,0 +1,4 @@
+Fix :meth:`socket.socket.recv`, :meth:`socket.socket.recvfrom` and
+:meth:`socket.socket.recvmsg` for the :data:`!socket.MSG_TRUNC` flag: if the
+datagram is larger than *bufsize*, the returned data is truncated to *bufsize*
+bytes.

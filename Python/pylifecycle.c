@@ -250,7 +250,7 @@ typedef struct _CandidateLocale {
     const char *locale_name; /* The locale to try as a coercion target */
 } _LocaleCoercionTarget;
 
-static _LocaleCoercionTarget _TARGET_LOCALES[] = {
+static const _LocaleCoercionTarget _TARGET_LOCALES[] = {
     {"C.UTF-8"},
     {"C.utf8"},
     {"UTF-8"},
@@ -818,6 +818,10 @@ pycore_init_types(PyInterpreterState *interp)
     status = _PyContext_Init(interp);
     if (_PyStatus_EXCEPTION(status)) {
         return status;
+    }
+
+    if (_Py_IsMainInterpreter(interp)) {
+        _PyXI_InitTypesMain();
     }
 
     status = _PyXI_InitTypes(interp);

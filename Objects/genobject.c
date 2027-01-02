@@ -1620,11 +1620,18 @@ PyCoro_New(PyFrameObject *f, PyObject *name, PyObject *qualname)
 /* ========= Asynchronous Generators ========= */
 
 
-typedef enum {
-    AWAITABLE_STATE_INIT,   /* new awaitable, has not yet been iterated */
-    AWAITABLE_STATE_ITER,   /* being iterated */
-    AWAITABLE_STATE_CLOSED, /* closed */
-} AwaitableState;
+static PyObject *
+async_gen_awaitable_state(int8_t state)
+{
+    static PyObject *const state_strings[] = {
+        [AWAITABLE_STATE_INIT] = &_Py_ID(AGA_CREATED),
+        [AWAITABLE_STATE_ITER] = &_Py_ID(AGA_RUNNING),
+        [AWAITABLE_STATE_CLOSED] = &_Py_ID(AGA_CLOSED),
+    };
+
+    assert(state >= 0 && (size_t)state < Py_ARRAY_LENGTH(state_strings));
+    return state_strings[state];
+}
 
 #ifdef Py_GIL_DISABLED
 static bool
@@ -1665,33 +1672,8 @@ async_gen_try_claim_running(PyAsyncGenObject *agen)
 }
 
 
-typedef struct PyAsyncGenASend {
-    PyObject_HEAD
-    PyAsyncGenObject *ags_gen;
-
-    /* Can be NULL, when in the __anext__() mode
-       (equivalent of "asend(None)") */
-    PyObject *ags_sendval;
-
-    int8_t ags_state;
-} PyAsyncGenASend;
-
 #define _PyAsyncGenASend_CAST(op) \
     _Py_CAST(PyAsyncGenASend*, (op))
-
-
-typedef struct PyAsyncGenAThrow {
-    PyObject_HEAD
-    PyAsyncGenObject *agt_gen;
-
-    /* Can be NULL, when in the "aclose()" mode
-       (equivalent of "athrow(GeneratorExit)") */
-    PyObject *agt_typ;
-    PyObject *agt_tb;
-    PyObject *agt_val;
-
-    int8_t agt_state;
-} PyAsyncGenAThrow;
 
 
 typedef struct _PyAsyncGenWrappedValue {
@@ -2203,6 +2185,20 @@ async_gen_asend_finalize(PyObject *self)
     }
 }
 
+static PyObject *
+async_gen_asend_getstate(PyObject *self, void *Py_UNUSED(ignored))
+{
+    PyAsyncGenASend *o = _PyAsyncGenASend_CAST(self);
+    int8_t state = FT_ATOMIC_LOAD_INT8_RELAXED(o->ags_state);
+    return async_gen_awaitable_state(state);
+}
+
+static PyGetSetDef async_gen_asend_getsetlist[] = {
+    {"aga_state", async_gen_asend_getstate, NULL,
+     PyDoc_STR("state of the async generator awaitable")},
+    {NULL}
+};
+
 static PyMemberDef async_gen_asend_memberlist[] = {
     {"aga_gen", Py_T_OBJECT_EX, offsetof(PyAsyncGenASend, ags_gen), Py_READONLY},
     {NULL}      /* Sentinel */
@@ -2253,7 +2249,7 @@ PyTypeObject _PyAsyncGenASend_Type = {
     async_gen_asend_iternext,                   /* tp_iternext */
     async_gen_asend_methods,                    /* tp_methods */
     async_gen_asend_memberlist,                 /* tp_members */
-    0,                                          /* tp_getset */
+    async_gen_asend_getsetlist,                 /* tp_getset */
     0,                                          /* tp_base */
     0,                                          /* tp_dict */
     0,                                          /* tp_descr_get */
@@ -2671,6 +2667,20 @@ async_gen_athrow_finalize(PyObject *op)
     }
 }
 
+static PyObject *
+async_gen_athrow_getstate(PyObject *self, void *Py_UNUSED(ignored))
+{
+    PyAsyncGenAThrow *o = _PyAsyncGenAThrow_CAST(self);
+    int8_t state = FT_ATOMIC_LOAD_INT8_RELAXED(o->agt_state);
+    return async_gen_awaitable_state(state);
+}
+
+static PyGetSetDef async_gen_athrow_getsetlist[] = {
+    {"aga_state", async_gen_athrow_getstate, NULL,
+     PyDoc_STR("state of the async generator awaitable")},
+    {NULL}
+};
+
 static PyMemberDef async_gen_athrow_memberlist[] = {
     {"aga_gen", Py_T_OBJECT_EX, offsetof(PyAsyncGenAThrow, agt_gen), Py_READONLY},
     {NULL}      /* Sentinel */
@@ -2724,7 +2734,7 @@ PyTypeObject _PyAsyncGenAThrow_Type = {
     async_gen_athrow_iternext,                  /* tp_iternext */
     async_gen_athrow_methods,                   /* tp_methods */
     async_gen_athrow_memberlist,                /* tp_members */
-    0,                                          /* tp_getset */
+    async_gen_athrow_getsetlist,                /* tp_getset */
     0,                                          /* tp_base */
     0,                                          /* tp_dict */
     0,                                          /* tp_descr_get */

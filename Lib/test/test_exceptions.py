@@ -1428,6 +1428,87 @@ class ExceptionTests(unittest.TestCase):
         for klass in klasses:
             self.assertEqual(str(klass.__new__(klass)), "")
 
+    def test_unicode_error_args(self):
+        # args keeps the objects as given, even if they are converted
+        # for the start, end and object attributes.
+        class Index:
+            def __index__(self):
+                return 1
+
+        start, end = False, Index()
+        data = bytearray(b'x')
+        for klass, args in [
+            (UnicodeEncodeError, ('utf-8', 'x', start, end, 'reason')),
+            (UnicodeDecodeError, ('utf-8', data, start, end, 'reason')),
+            (UnicodeTranslateError, ('x', start, end, 'reason')),
+        ]:
+            class Subclass(klass):
+                pass
+
+            for cls in klass, Subclass:
+                with self.subTest(cls=cls, base=klass):
+                    exc = cls(*args)
+                    self.assertEqual(len(exc.args), len(args))
+                    for actual, expected in zip(exc.args, args):
+                        self.assertIs(actual, expected)
+                    self.assertIs(type(exc.start), int)
+                    self.assertEqual(exc.start, 0)
+                    self.assertEqual(exc.end, 1)
+                    if klass is UnicodeDecodeError:
+                        self.assertIs(type(exc.object), bytes)
+                        self.assertEqual(exc.object, b'x')
+
+    def test_unicode_error_failed_reinit(self):
+        # A failed __init__() call leaves the exception unchanged.
+        too_large = sys.maxsize + 1
+        for klass, args, bad_args in [
+            (UnicodeEncodeError, ('utf-8', 'x', 0, 1, 'reason'), [
+                ('ascii',),
+                ('ascii', b'y', 2, 3, 'new'),
+                ('ascii', 'y', '2', 3, 'new'),
+                ('ascii', 'y', 2, too_large, 'new'),
+            ]),
+            (UnicodeDecodeError, ('utf-8', b'x', 0, 1, 'reason'), [
+                ('ascii',),
+                ('ascii', 'y', 2, 3, 'new'),
+                ('ascii', b'y', '2', 3, 'new'),
+                ('ascii', b'y', 2, too_large, 'new'),
+            ]),
+            (UnicodeTranslateError, ('x', 0, 1, 'reason'), [
+                ('y',),
+                (b'y', 2, 3, 'new'),
+                ('y', '2', 3, 'new'),
+                ('y', 2, too_large, 'new'),
+            ]),
+        ]:
+            for bad in bad_args:
+                with self.subTest(klass=klass, bad=bad):
+                    exc = klass(*args)
+                    with self.assertRaises((TypeError, OverflowError)):
+                        exc.__init__(*bad)
+                    self.assertEqual(exc.args, args)
+                    if klass is not UnicodeTranslateError:
+                        self.assertEqual(exc.encoding, 'utf-8')
+                    self.assertEqual(exc.object, args[-4])
+                    self.assertEqual(exc.start, 0)
+                    self.assertEqual(exc.end, 1)
+                    self.assertEqual(exc.reason, 'reason')
+
+    def test_unicode_error_no_keywords(self):
+        for klass, args in [
+            (UnicodeEncodeError, ('utf-8', 'x', 0, 1)),
+            (UnicodeDecodeError, ('utf-8', b'x', 0, 1)),
+            (UnicodeTranslateError, ('x', 0, 1)),
+        ]:
+            class Subclass(klass):
+                pass
+
+            for cls in klass, Subclass:
+                with self.subTest(cls=cls, base=klass):
+                    with self.assertRaisesRegex(TypeError,
+                                                'takes no keyword arguments'):
+                        cls(*args, reason='reason')
+
     def test_unicode_error_str_does_not_crash(self):
         # Test that str(UnicodeError(...)) does not crash.
         # See https://github.com/python/cpython/issues/123378.

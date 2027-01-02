@@ -30,6 +30,6 @@ To update the LLVM release artifact for Windows builds, follow these steps:
     - Upload both platform-specific assets to the same release.
 
 ### Other notes
-- You must make sure that the name of the artifact matches exactly what is expected in `Tools/jit/_llvm.py` and `PCbuild/get_externals.py`.
+- You must make sure that the name of the artifact matches exactly what is expected in `Tools/jit/_llvm.py` and `Platforms/Windows/get_externals.bat`.
 - The artifact filename must include the architecture suffix (e.g. `llvm-21.1.4.0-x64.tar.xz`, `llvm-21.1.4.0-ARM64.tar.xz`).
 - You must have permissions to create releases in the `cpython-bin-deps` repository. If you don't have permissions, you should contact one of the organization admins.

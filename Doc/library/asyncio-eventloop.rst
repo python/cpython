@@ -510,8 +510,8 @@ Creating futures and tasks
       *name* is no longer passed to task factories. *context* is no longer passed
       to task factories if it is ``None``.
 
-      .. versionchanged:: 3.14
-         *name* and *context* are now unconditionally passed on to task factories again.
+   .. versionchanged:: 3.14
+      *name* and *context* are now unconditionally passed on to task factories again.
 
 .. method:: loop.get_task_factory()
 
@@ -651,17 +651,6 @@ Opening network connections
 
       Added the *happy_eyeballs_delay* and *interleave* parameters.
 
-      Happy Eyeballs Algorithm: Success with Dual-Stack Hosts.
-      When a server's IPv4 path and protocol are working, but the server's
-      IPv6 path and protocol are not working, a dual-stack client
-      application experiences significant connection delay compared to an
-      IPv4-only client.  This is undesirable because it causes the
-      dual-stack client to have a worse user experience.  This document
-      specifies requirements for algorithms that reduce this user-visible
-      delay and provides an algorithm.
-
-      For more information: https://datatracker.ietf.org/doc/html/rfc6555
-
    .. versionchanged:: 3.11
 
       Added the *ssl_shutdown_timeout* parameter.
@@ -696,7 +685,8 @@ Opening network connections
 
    The socket family can be either :py:const:`~socket.AF_INET`,
    :py:const:`~socket.AF_INET6`, or :py:const:`~socket.AF_UNIX`,
-   depending on *host* (or the *family* argument, if provided).
+   depending on *local_addr* and *remote_addr* (or the *family* argument,
+   if provided).
 
    The socket type will be :py:const:`~socket.SOCK_DGRAM`.
 
@@ -722,7 +712,7 @@ Opening network connections
      *remote_port* are looked up using :meth:`getaddrinfo`.
 
    * *family*, *proto*, *flags* are the optional address family, protocol
-     and flags to be passed through to :meth:`getaddrinfo` for *host*
+     and flags to be passed through to :meth:`getaddrinfo` for address
      resolution. If given, these should all be integers from the
      corresponding :mod:`socket` module constants.
 
@@ -889,10 +879,6 @@ Creating network servers
    * *keep_alive* set to ``True`` keeps connections active by enabling the
      periodic transmission of messages.
 
-   .. versionchanged:: 3.13
-
-      Added the *keep_alive* parameter.
-
    * *ssl_handshake_timeout* is (for a TLS server) the time in seconds to wait
      for the TLS handshake to complete before aborting the connection.
      ``60.0`` seconds if ``None`` (default).
@@ -925,6 +911,10 @@ Creating network servers
 
       Added the *ssl_shutdown_timeout* parameter.
 
+   .. versionchanged:: 3.13
+
+      Added the *keep_alive* parameter.
+
    .. versionchanged:: 3.16
       An *ssl_handshake_timeout* or *ssl_shutdown_timeout* that is not a
       positive number, :data:`~math.nan` included, is rejected when the
@@ -933,8 +923,9 @@ Creating network servers
    .. seealso::
 
       The :func:`start_server` function is a higher-level alternative API
-      that returns a pair of :class:`StreamReader` and :class:`StreamWriter`
-      that can be used in an async/await code.
+      that calls a callback with a pair of :class:`StreamReader` and
+      :class:`StreamWriter` for each client connection, which can be used
+      in async/await code.
 
 
 .. method:: loop.create_unix_server(protocol_factory, path=None, \
@@ -1397,6 +1388,13 @@ Working with pipes
    With :class:`SelectorEventLoop` event loop, the *pipe* is set to
    non-blocking mode.
 
+   .. note::
+
+      The transport closes *pipe* on end-of-file, even for files that can
+      be read again afterwards, such as a terminal after :kbd:`Ctrl-D`.
+      To keep reading, call :meth:`!connect_read_pipe` again with a
+      duplicate of the file (see :func:`os.dup`).
+
 .. method:: loop.connect_write_pipe(protocol_factory, pipe)
    :async:
 
@@ -1477,6 +1475,8 @@ Unix signals
 
    Like :func:`signal.signal`, this function must be invoked in the main
    thread.
+
+   .. availability:: Unix.
 
 .. method:: loop.remove_signal_handler(sig)
 
@@ -1921,8 +1921,8 @@ Do not instantiate the :class:`Server` class directly.
 
    .. method:: close()
 
-      Stop serving: close listening sockets and set the :attr:`sockets`
-      attribute to ``None``.
+      Stop serving: close listening sockets, after which the
+      :attr:`sockets` attribute is empty.
 
       The sockets that represent existing incoming client connections
       are left open.
@@ -2026,8 +2026,8 @@ Do not instantiate the :class:`Server` class directly.
 
    .. attribute:: sockets
 
-      List of socket-like objects, ``asyncio.trsock.TransportSocket``, which
-      the server is listening on.
+      Tuple of socket-like objects, ``asyncio.trsock.TransportSocket``, which
+      the server is listening on.  It is empty if the server is closed.
 
       .. versionchanged:: 3.7
          Prior to Python 3.7 ``Server.sockets`` used to return an
@@ -2256,21 +2256,23 @@ using the :meth:`loop.add_signal_handler` method::
     import os
     import signal
 
-    def ask_exit(signame, loop):
-        print("got signal %s: exit" % signame)
-        loop.stop()
+    def ask_exit(signame, stop):
+        print(f"got signal {signame}: exit")
+        stop.set()
 
     async def main():
         loop = asyncio.get_running_loop()
+        stop = asyncio.Event()
 
         for signame in {'SIGINT', 'SIGTERM'}:
             loop.add_signal_handler(
                 getattr(signal, signame),
-                functools.partial(ask_exit, signame, loop))
+                functools.partial(ask_exit, signame, stop))
 
-        await asyncio.sleep(3600)
+        # Wait until one of the signals is received.
+        await stop.wait()
 
-    print("Event loop running for 1 hour, press Ctrl+C to interrupt.")
+    print("Event loop running, press Ctrl+C to interrupt.")
     print(f"pid {os.getpid()}: send SIGINT or SIGTERM to exit.")
 
     asyncio.run(main())

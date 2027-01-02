@@ -1,0 +1,2 @@
+Fix :class:`collections.OrderedDict` raising an incorrect :exc:`KeyError`
+when the missing key is a tuple, ``None`` or a :exc:`KeyError` instance.

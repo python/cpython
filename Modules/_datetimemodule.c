@@ -1030,7 +1030,7 @@ parse_hh_mm_ss_ff(const char *tstr, const char *tstr_end, int *hour,
         return -3;
     }
 
-    static int correction[] = {
+    static const int correction[] = {
         100000, 10000, 1000, 100, 10
     };
 

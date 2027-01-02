@@ -269,8 +269,8 @@ class StrTest(string_tests.StringLikeTest,
 
     def test_find_adaptive_widths(self):
         # The adaptive path in Objects/stringlib/fastsearch.h needs a haystack
-        # of at least 2500 characters and a needle of at least a third of it,
-        # and it is compiled once per character width. Exercise all four.
+        # of at least 2500 characters and a needle of at least a third of it.
+        # ASCII and Latin-1 strings share the same search code.
         cases = [
             ('ascii', 'a', 'b', 'c'),
             ('latin1', '\xe9', '\xea', '\xeb'),
@@ -1368,6 +1368,11 @@ class StrTest(string_tests.StringLikeTest,
         self.assertRaises(ValueError, "{0..foo}".format, 0)
         self.assertRaises(ValueError, "{0[0}".format, 0)
         self.assertRaises(ValueError, "{0[0:foo}".format, 0)
+        for fmt in "{[}", "{0[}", "{0[0}", "{0[0:foo}", "{0.a[}":
+            with self.subTest(fmt=fmt):
+                with self.assertRaisesRegex(ValueError,
+                        r"expected '\]' before end of string"):
+                    fmt.format([0])
         self.assertRaises(KeyError,   "{c]}".format)
         self.assertRaises(ValueError, "{{ {{{0}}".format, 0)
         self.assertRaises(ValueError, "{0}}".format, 0)

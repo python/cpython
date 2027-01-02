@@ -48,7 +48,7 @@ OPENSSL_OLD_VERSIONS = [
 OPENSSL_RECENT_VERSIONS = [
     "3.5.10",
     "4.0.4",
-    # See make_ssl_data.py for notes on adding a new version.
+    # Also add new versions to .github/workflows/build.yml.
 ]
 
 LIBRESSL_OLD_VERSIONS = [
@@ -184,6 +184,8 @@ class AbstractBuilder:
     module_files = (
         os.path.join(PYTHONROOT, "Modules/_ssl.c"),
         os.path.join(PYTHONROOT, "Modules/_hashopenssl.c"),
+        # regenerate Modules/_ssl_data.h
+        os.path.join(PYTHONROOT, "Tools/ssl/make_ssl_data.py"),
     )
     module_libs = ("_ssl", "_hashlib")
 
@@ -387,7 +389,12 @@ class AbstractBuilder:
         env["LD_RUN_PATH"] = self.lib_dir
 
         log.info("Rebuilding Python modules")
-        cmd = ["make", "sharedmods", "checksharedmods"]
+        cmd = [
+            "make",
+            f"OPENSSL_INCLUDE_DIR={self.include_dir}",
+            "sharedmods",
+            "checksharedmods",
+        ]
         self._subprocess_call(cmd, env=env)
         self.check_imports()
 

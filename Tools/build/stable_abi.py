@@ -189,7 +189,7 @@ def generator(var_name, default_path):
     return _decorator
 
 
-@generator("python3dll", 'PC/python3dll.c')
+@generator("python3dll", 'Platforms/Windows/python3dll.c')
 def gen_python3dll(manifest, args, outfile):
     """Generate/check the source for the Windows stable ABI library"""
     write = partial(print, file=outfile)

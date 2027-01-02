@@ -1146,5 +1146,22 @@ class TestCAPI(unittest.TestCase):
         assert_python_ok("-c", code)
 
 
+class TestThreads(unittest.TestCase):
+    @threading_helper.requires_working_threading()
+    @support.skip_if_sanitizer('gh-131566: race when setting allocator', thread=True)
+    def test_concurrent_start_stop(self):
+        # gh-126315: concurrent start() and stop() must not crash
+        import threading
+        self.addCleanup(tracemalloc.stop)
+        def toggle():
+            for _ in range(100):
+                tracemalloc.start()
+                tracemalloc.stop()
+        threads = [threading.Thread(target=toggle) for _ in range(4)]
+        with threading_helper.start_threads(threads):
+            pass
+        self.assertFalse(tracemalloc.is_tracing())
+
+
 if __name__ == "__main__":
     unittest.main()

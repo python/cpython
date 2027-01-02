@@ -955,15 +955,6 @@ make_bloom_mask(int kind, const void* ptr, Py_ssize_t len)
 
 #define STRINGLIB_GET_EMPTY() _PyUnicode_GetEmpty()
 
-#include "stringlib/asciilib.h"
-#include "stringlib/fastsearch.h"
-#include "stringlib/partition.h"
-#include "stringlib/split.h"
-#include "stringlib/count.h"
-#include "stringlib/find.h"
-#include "stringlib/find_max_char.h"
-#include "stringlib/undef.h"
-
 #include "stringlib/ucs1lib.h"
 #include "stringlib/fastsearch.h"
 #include "stringlib/partition.h"
@@ -973,6 +964,13 @@ make_bloom_mask(int kind, const void* ptr, Py_ssize_t len)
 #include "stringlib/replace.h"
 #include "stringlib/repr.h"
 #include "stringlib/find_max_char.h"
+#include "stringlib/undef.h"
+
+/* ASCII split and partition use ucs1lib_fastsearch for searching
+   and _PyUnicode_FromASCII to create substrings. */
+#include "stringlib/asciilib.h"
+#include "stringlib/partition.h"
+#include "stringlib/split.h"
 #include "stringlib/undef.h"
 
 #include "stringlib/ucs2lib.h"
@@ -4577,7 +4575,7 @@ unicode_decode_call_errorhandler_writer(
  *     everything else (i.e. +\~ and non-printing codes 0-8 11-12 14-31 127)
  */
 
-static
+static const
 char utf7_category[128] = {
 /* nul soh stx etx eot enq ack bel bs  ht  nl  vt  np  cr  so  si  */
     3,  3,  3,  3,  3,  3,  3,  3,  3,  2,  2,  3,  3,  2,  3,  3,
@@ -5149,30 +5147,6 @@ utf8_count_codepoints(const unsigned char *s, const unsigned char *end)
 static Py_ssize_t
 ascii_decode(const char *start, const char *end, Py_UCS1 *dest)
 {
-#if SIZEOF_SIZE_T <= SIZEOF_VOID_P
-    if (_Py_IS_ALIGNED(start, ALIGNOF_SIZE_T)
-        && _Py_IS_ALIGNED(dest, ALIGNOF_SIZE_T))
-    {
-        /* Fast path, see in STRINGLIB(utf8_decode) for
-           an explanation. */
-        const char *p = start;
-        Py_UCS1 *q = dest;
-        while (p + SIZEOF_SIZE_T <= end) {
-            size_t value = *(const size_t *) p;
-            if (value & ASCII_CHAR_MASK)
-                break;
-            *((size_t *)q) = value;
-            p += SIZEOF_SIZE_T;
-            q += SIZEOF_SIZE_T;
-        }
-        while (p < end) {
-            if ((unsigned char)*p & 0x80)
-                break;
-            *q++ = *p++;
-        }
-        return p - start;
-    }
-#endif
     Py_ssize_t pos = find_first_nonascii((const unsigned char*)start,
                                          (const unsigned char*)end);
     memcpy(dest, start, pos);
@@ -10113,10 +10087,7 @@ any_find_slice(PyObject* s1, PyObject* s2,
     if (direction > 0) {
         switch (kind1) {
         case PyUnicode_1BYTE_KIND:
-            if (PyUnicode_IS_ASCII(s1) && PyUnicode_IS_ASCII(s2))
-                result = asciilib_find_slice(buf1, len1, buf2, len2, start, end);
-            else
-                result = ucs1lib_find_slice(buf1, len1, buf2, len2, start, end);
+            result = ucs1lib_find_slice(buf1, len1, buf2, len2, start, end);
             break;
         case PyUnicode_2BYTE_KIND:
             result = ucs2lib_find_slice(buf1, len1, buf2, len2, start, end);
@@ -10131,10 +10102,7 @@ any_find_slice(PyObject* s1, PyObject* s2,
     else {
         switch (kind1) {
         case PyUnicode_1BYTE_KIND:
-            if (PyUnicode_IS_ASCII(s1) && PyUnicode_IS_ASCII(s2))
-                result = asciilib_rfind_slice(buf1, len1, buf2, len2, start, end);
-            else
-                result = ucs1lib_rfind_slice(buf1, len1, buf2, len2, start, end);
+            result = ucs1lib_rfind_slice(buf1, len1, buf2, len2, start, end);
             break;
         case PyUnicode_2BYTE_KIND:
             result = ucs2lib_rfind_slice(buf1, len1, buf2, len2, start, end);
@@ -11016,15 +10984,12 @@ rsplit(PyObject *self,
 }
 
 static Py_ssize_t
-anylib_find(int kind, PyObject *str1, const void *buf1, Py_ssize_t len1,
-            PyObject *str2, const void *buf2, Py_ssize_t len2, Py_ssize_t offset)
+anylib_find(int kind, const void *buf1, Py_ssize_t len1,
+            const void *buf2, Py_ssize_t len2, Py_ssize_t offset)
 {
     switch (kind) {
     case PyUnicode_1BYTE_KIND:
-        if (PyUnicode_IS_ASCII(str1) && PyUnicode_IS_ASCII(str2))
-            return asciilib_find(buf1, len1, buf2, len2, offset);
-        else
-            return ucs1lib_find(buf1, len1, buf2, len2, offset);
+        return ucs1lib_find(buf1, len1, buf2, len2, offset);
     case PyUnicode_2BYTE_KIND:
         return ucs2lib_find(buf1, len1, buf2, len2, offset);
     case PyUnicode_4BYTE_KIND:
@@ -11034,8 +10999,8 @@ anylib_find(int kind, PyObject *str1, const void *buf1, Py_ssize_t len1,
 }
 
 static Py_ssize_t
-anylib_count(int kind, PyObject *sstr, const void* sbuf, Py_ssize_t slen,
-             PyObject *str1, const void *buf1, Py_ssize_t len1, Py_ssize_t maxcount)
+anylib_count(int kind, const void *sbuf, Py_ssize_t slen,
+             const void *buf1, Py_ssize_t len1, Py_ssize_t maxcount)
 {
     switch (kind) {
     case PyUnicode_1BYTE_KIND:
@@ -11145,7 +11110,7 @@ replace(PyObject *self, PyObject *str1,
                 if (!buf1) goto error;
                 release1 = 1;
             }
-            i = anylib_find(rkind, self, sbuf, slen, str1, buf1, len1, 0);
+            i = anylib_find(rkind, sbuf, slen, buf1, len1, 0);
             if (i < 0)
                 goto nothing;
             if (rkind > kind2) {
@@ -11184,9 +11149,8 @@ replace(PyObject *self, PyObject *str1,
             i += len1;
 
             while ( --maxcount > 0) {
-                i = anylib_find(rkind, self,
-                                sbuf+rkind*i, slen-i,
-                                str1, buf1, len1, i);
+                i = anylib_find(rkind, sbuf + rkind * i, slen - i,
+                                buf1, len1, i);
                 if (i == -1)
                     break;
                 memcpy(res + rkind * i,
@@ -11208,7 +11172,7 @@ replace(PyObject *self, PyObject *str1,
             if (!buf1) goto error;
             release1 = 1;
         }
-        n = anylib_count(rkind, self, sbuf, slen, str1, buf1, len1, maxcount);
+        n = anylib_count(rkind, sbuf, slen, buf1, len1, maxcount);
         if (n == 0)
             goto nothing;
         if (kind2 < rkind) {
@@ -11259,9 +11223,8 @@ replace(PyObject *self, PyObject *str1,
         if (len1 > 0) {
             while (n-- > 0) {
                 /* look for next match */
-                j = anylib_find(rkind, self,
-                                sbuf + rkind * i, slen-i,
-                                str1, buf1, len1, i);
+                j = anylib_find(rkind, sbuf + rkind * i, slen - i,
+                                buf1, len1, i);
                 if (j == -1)
                     break;
                 else if (j > i) {

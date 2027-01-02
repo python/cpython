@@ -661,6 +661,8 @@ class BaseHTTPRequestHandler(socketserver.StreamRequestHandler):
         before writing the output to stderr.
 
         """
+        if sys.stderr is None:
+            return
         message = (format % args).translate(self._control_char_table)
         t = _colorize.get_theme(tty_file=sys.stderr).http_server
 
@@ -821,7 +823,7 @@ class SimpleHTTPRequestHandler(BaseHTTPRequestHandler):
             return None
         try:
             f = open(path, 'rb')
-        except OSError:
+        except OSError, ValueError:
             self.send_error(HTTPStatus.NOT_FOUND, "File not found")
             return None
 

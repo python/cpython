@@ -1279,9 +1279,9 @@ inline_small_or_no_lineno_blocks(basicblock *entryblock) {
 }
 
 // Attempt to eliminate jumps to jumps by updating inst to jump to
-// target->i_target using the provided opcode. Return whether or not the
-// optimization was successful.
-static bool
+// target->i_target using the provided opcode. The new jump, if any, is
+// appended to bb. Return SUCCESS or ERROR.
+static int
 jump_thread(basicblock *bb, cfg_instr *inst, cfg_instr *target, int opcode)
 {
     assert(is_jump(inst));
@@ -1299,10 +1299,8 @@ jump_thread(basicblock *bb, cfg_instr *inst, cfg_instr *target, int opcode)
             basicblock_add_jump(
                 bb, opcode, target->i_target, target->i_loc,
                 target->i_except));
-
-        return true;
     }
-    return false;
+    return SUCCESS;
 }
 
 static int
@@ -2475,14 +2473,14 @@ optimize_basic_block(PyObject *const_cache, basicblock *bb, PyObject *consts,
             case POP_JUMP_IF_NONE:
                 switch (target->i_opcode) {
                     case JUMP:
-                        i -= jump_thread(bb, inst, target, inst->i_opcode);
+                        RETURN_IF_ERROR(jump_thread(bb, inst, target, inst->i_opcode));
                 }
                 break;
             case JUMP_IF_NONE:
                 switch (target->i_opcode) {
                     case JUMP:
                     case JUMP_IF_NONE:
-                        i -= jump_thread(bb, inst, target, JUMP_IF_NONE);
+                        RETURN_IF_ERROR(jump_thread(bb, inst, target, JUMP_IF_NONE));
                         continue;
                     case JUMP_IF_NOT_NONE:
                         // No need to check for loops here, a block's b_next
@@ -2497,7 +2495,7 @@ optimize_basic_block(PyObject *const_cache, basicblock *bb, PyObject *consts,
                 switch (target->i_opcode) {
                     case JUMP:
                     case JUMP_IF_NOT_NONE:
-                        i -= jump_thread(bb, inst, target, JUMP_IF_NOT_NONE);
+                        RETURN_IF_ERROR(jump_thread(bb, inst, target, JUMP_IF_NOT_NONE));
                         continue;
                     case JUMP_IF_NONE:
                         // No need to check for loops here, a block's b_next
@@ -2511,20 +2509,20 @@ optimize_basic_block(PyObject *const_cache, basicblock *bb, PyObject *consts,
             case POP_JUMP_IF_FALSE:
                 switch (target->i_opcode) {
                     case JUMP:
-                        i -= jump_thread(bb, inst, target, POP_JUMP_IF_FALSE);
+                        RETURN_IF_ERROR(jump_thread(bb, inst, target, POP_JUMP_IF_FALSE));
                 }
                 break;
             case POP_JUMP_IF_TRUE:
                 switch (target->i_opcode) {
                     case JUMP:
-                        i -= jump_thread(bb, inst, target, POP_JUMP_IF_TRUE);
+                        RETURN_IF_ERROR(jump_thread(bb, inst, target, POP_JUMP_IF_TRUE));
                 }
                 break;
             case JUMP_IF_FALSE:
                 switch (target->i_opcode) {
                     case JUMP:
                     case JUMP_IF_FALSE:
-                        i -= jump_thread(bb, inst, target, JUMP_IF_FALSE);
+                        RETURN_IF_ERROR(jump_thread(bb, inst, target, JUMP_IF_FALSE));
                         continue;
                     case JUMP_IF_TRUE:
                         // No need to check for loops here, a block's b_next
@@ -2539,7 +2537,7 @@ optimize_basic_block(PyObject *const_cache, basicblock *bb, PyObject *consts,
                 switch (target->i_opcode) {
                     case JUMP:
                     case JUMP_IF_TRUE:
-                        i -= jump_thread(bb, inst, target, JUMP_IF_TRUE);
+                        RETURN_IF_ERROR(jump_thread(bb, inst, target, JUMP_IF_TRUE));
                         continue;
                     case JUMP_IF_FALSE:
                         // No need to check for loops here, a block's b_next
@@ -2554,10 +2552,10 @@ optimize_basic_block(PyObject *const_cache, basicblock *bb, PyObject *consts,
             case JUMP_NO_INTERRUPT:
                 switch (target->i_opcode) {
                     case JUMP:
-                        i -= jump_thread(bb, inst, target, JUMP);
+                        RETURN_IF_ERROR(jump_thread(bb, inst, target, JUMP));
                         continue;
                     case JUMP_NO_INTERRUPT:
-                        i -= jump_thread(bb, inst, target, opcode);
+                        RETURN_IF_ERROR(jump_thread(bb, inst, target, opcode));
                         continue;
                 }
                 break;
@@ -2569,7 +2567,7 @@ optimize_basic_block(PyObject *const_cache, basicblock *bb, PyObject *consts,
                      * of FOR_ITER.
                      */
                     /*
-                    i -= jump_thread(bb, inst, target, FOR_ITER);
+                    RETURN_IF_ERROR(jump_thread(bb, inst, target, FOR_ITER));
                     */
                 }
                 break;

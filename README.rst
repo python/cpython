@@ -73,11 +73,11 @@ On macOS, there are additional configure and build options related
 to macOS framework and universal builds.  Refer to `Mac/README.rst
 <https://github.com/python/cpython/blob/main/Mac/README.rst>`_.
 
-On Windows, see `PCbuild/readme.txt
-<https://github.com/python/cpython/blob/main/PCbuild/readme.txt>`_.
+On Windows, see `Platforms/Windows/readme.txt
+<https://github.com/python/cpython/blob/main/Platforms/Windows/readme.txt>`_.
 
-To build Windows packages, see `PC/layout/README.md
-<https://github.com/python/cpython/blob/main/PC/layout/README.md>`_.
+To build Windows packages, see `Platforms/Windows/layout/README.md
+<https://github.com/python/cpython/blob/main/Platforms/Windows/layout/README.md>`_.
 
 If you wish, you can create a subdirectory and invoke configure from there.
 For example::
