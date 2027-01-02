@@ -484,6 +484,16 @@ class WindowsConsoleGetEventTests(TestCase):
         self.assertEqual(self.get_event([ir]), Event("key", "\n"))
         self.assertEqual(self.mock.call_count, 1)
 
+    def test_enter_alt(self):
+        for alt in (self.LEFT_ALT_PRESSED, self.RIGHT_ALT_PRESSED):
+            with self.subTest(alt=alt):
+                ir = self.get_input_record("\r", self.VK_RETURN, alt)
+                self.assertEqual(
+                    self.get_event([ir]), Event("key", "\033"))
+                self.assertEqual(
+                    self.console.get_event(), Event("key", "\n"))
+                self.assertEqual(self.mock.call_count, 1)
+
     def test_backspace(self):
         ir = self.get_input_record("\x08", self.VK_BACK)
         self.assertEqual(
@@ -597,7 +607,8 @@ class WindowsConsoleGetEventTests(TestCase):
     # virtual terminal tests
     # Note: wVirtualKeyCode, wVirtualScanCode and dwControlKeyState
     # are always zero in this case.
-    # "\r" and backspace are handled specially, everything else
+    # Backspace is handled specially, everything else
+    # (including "\r" which is converted to "\n" first)
     # is handled in "elif self.__vt_support:" in WindowsConsole.get_event().
     # Hence, only one regular key ("m") and a terminal sequence
     # are sufficient to test here, the real tests happen in test_eventqueue
@@ -606,8 +617,17 @@ class WindowsConsoleGetEventTests(TestCase):
     def test_enter_vt(self):
         ir = self.get_input_record("\r")
         self.assertEqual(self.get_event([ir], vt_support=True),
-                         Event("key", "\n"))
+                         Event("key", "\n", b"\n"))
         self.assertEqual(self.mock.call_count, 1)
+
+    def test_enter_alt_vt(self):
+        # Alt+Enter expands to ESC+CR in VT mode
+        irs = [self.get_input_record(x) for x in "\x1b\r"]
+        self.assertEqual(self.get_event(irs, vt_support=True),
+                         Event("key", "\x1b", b"\x1b"))
+        self.assertEqual(self.console.get_event(),
+                         Event("key", "\n", b"\n"))
+        self.assertEqual(self.mock.call_count, 2)
 
     def test_backspace_vt(self):
         ir = self.get_input_record("\x7f")
