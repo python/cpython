@@ -124,9 +124,9 @@ ConfigParser -- responsible for parsing a list of
         yes, on for True).  Returns False or True.
 
     items(section=_UNSET, raw=False, vars=None)
-        If section is given, return a list of tuples with (name, value) for
-        each option in the section. Otherwise, return a view of
-        (section_name, section_proxy) for each section, including DEFAULTSECT.
+        If section is given, return a list of (name, value) pairs for the
+        options in that section. Otherwise, return a view of
+        (section_name, section_proxy) pairs, including the default section.
 
     remove_section(section)
         Remove the given file section and all its options.
@@ -971,17 +971,13 @@ class RawConfigParser(MutableMapping):
     def items(self, section=_UNSET, raw=False, vars=None):
         """Return the items of the parser or of a section.
 
-        When `section` is not given, return an ItemsView of
-        (section_name, section_proxy) pairs, including DEFAULTSECT.
+        When `section` is not given, return a view of
+        (section_name, section_proxy) pairs, including the default section.
 
-        Otherwise, return a list of (name, value) tuples for each option in
-        the given section.  All % interpolations are expanded in the return
-        values, based on the defaults passed into the constructor, unless the
-        optional argument `raw` is true.  Additional substitutions may be
-        provided using the `vars` argument, which must be a dictionary whose
-        contents overrides any pre-existing defaults.
-
-        The section DEFAULT is special.
+        Otherwise, return a list of (name, value) pairs for the options in
+        the given section, including defaults.  Set `raw` to True to skip
+        interpolation.  The optional `vars` dictionary can override option
+        values and supply additional values for interpolation.
         """
         if section is _UNSET:
             return super().items()
