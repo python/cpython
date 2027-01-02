@@ -914,6 +914,21 @@ def _get_decompressor(compress_type):
             raise NotImplementedError("compression type %d" % (compress_type,))
 
 
+def _get_decompression_errors(compress_type):
+    # The exceptions a decompressor raises for corrupt input.  Only these are
+    # reported as BadZipFile; errors from the underlying file are not.
+    if compress_type == ZIP_DEFLATED:
+        return zlib.error
+    elif compress_type == ZIP_BZIP2:
+        # BZ2Decompressor reports invalid data as OSError.
+        return OSError
+    elif compress_type == ZIP_LZMA:
+        return lzma.LZMAError
+    elif compress_type == ZIP_ZSTANDARD:
+        return zstd.ZstdError
+    return ()
+
+
 class _SharedFile:
     def __init__(self, file, pos, close, lock, writing):
         self._file = file
@@ -1002,6 +1017,8 @@ class ZipExtFile(io.BufferedIOBase):
         self._left = zipinfo.file_size
 
         self._decompressor = _get_decompressor(self._compress_type)
+        self._decompression_errors = _get_decompression_errors(
+            self._compress_type)
 
         self._eof = False
         self._readbuffer = b''
@@ -1206,37 +1223,40 @@ class ZipExtFile(io.BufferedIOBase):
             else:
                 data = b''
 
-        if self._compress_type == ZIP_STORED:
-            self._eof = self._compress_left <= 0
-        elif self._compress_type == ZIP_DEFLATED:
-            n = max(n, self.MIN_READ_SIZE)
-            data = self._decompressor.decompress(data, n)
-            self._eof = (self._decompressor.eof or
-                         self._compress_left <= 0 and
-                         not self._decompressor.unconsumed_tail)
-            if self._eof:
-                data += self._decompressor.flush()
-        else:
-            # Bound the output of a single decompress() call (mirroring the
-            # DEFLATE path above) so that a small compressed member cannot
-            # expand into one unbounded read.
-            try:
-                data = self._decompressor.decompress(data, max(n, self.MIN_READ_SIZE))
-            except TypeError:
-                # See MonkeypatchedDecompressorTests in test_core.py
-                warnings._deprecated(
-                    'one-argument decompress()',
-                    'The decompress() method of '
-                    + type(self._decompressor).__name__
-                    + ' should take two arguments, data and max_length.'
-                    + ' One-argument calls will stop working before'
-                    + ' Python 3.21.',
-                    remove=(3, 21),
-                    stacklevel=4)
-                data = self._decompressor.decompress(data)
-            self._eof = (self._decompressor.eof or
-                         self._compress_left <= 0 and
-                         getattr(self._decompressor, "needs_input", True))
+        try:
+            if self._compress_type == ZIP_STORED:
+                self._eof = self._compress_left <= 0
+            elif self._compress_type == ZIP_DEFLATED:
+                n = max(n, self.MIN_READ_SIZE)
+                data = self._decompressor.decompress(data, n)
+                self._eof = (self._decompressor.eof or
+                             self._compress_left <= 0 and
+                             not self._decompressor.unconsumed_tail)
+                if self._eof:
+                    data += self._decompressor.flush()
+            else:
+                # Bound the output of a single decompress() call (mirroring
+                # the DEFLATE path above) so that a small compressed member
+                # cannot expand into one unbounded read.
+                try:
+                    data = self._decompressor.decompress(data, max(n, self.MIN_READ_SIZE))
+                except TypeError:
+                    # See MonkeypatchedDecompressorTests in test_core.py
+                    warnings._deprecated(
+                        'one-argument decompress()',
+                        'The decompress() method of '
+                        + type(self._decompressor).__name__
+                        + ' should take two arguments, data and max_length.'
+                        + ' One-argument calls will stop working before'
+                        + ' Python 3.21.',
+                        remove=(3, 21),
+                        stacklevel=4)
+                    data = self._decompressor.decompress(data)
+                self._eof = (self._decompressor.eof or
+                             self._compress_left <= 0 and
+                             getattr(self._decompressor, "needs_input", True))
+        except self._decompression_errors as e:
+            raise BadZipFile("Bad compressed data for file %r" % self.name) from e
 
         data = data[:self._left]
         self._left -= len(data)

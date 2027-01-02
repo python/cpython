@@ -1,0 +1,5 @@
+Reading a :mod:`zipfile` member whose compressed data is corrupt now raises
+:exc:`~zipfile.BadZipFile` instead of the decompressor's own exception
+(:exc:`zlib.error`, :exc:`OSError` for bzip2, :exc:`lzma.LZMAError` or
+:exc:`compression.zstd.ZstdError`), which is kept as ``__cause__``.
+:meth:`~zipfile.ZipFile.testzip` now reports such members.
