@@ -251,6 +251,20 @@ def _simple(p):
         return av[0] is None and _simple(av[-1])
     return op in _UNIT_CODES
 
+def _one_way(p):
+    # check if this subpattern can match in at most one way at any position
+    for op, av in p:
+        if op is SUBPATTERN:
+            _group, add_flags, del_flags, p1 = av
+            if add_flags or del_flags or not _one_way(p1):
+                return False
+        elif op is ATOMIC_GROUP:
+            if not _one_way(av):
+                return False
+        elif op not in _UNIT_CODES:
+            return False
+    return True
+
 def _generate_overlap_table(prefix):
     """
     Generate an overlap table for the following prefix.

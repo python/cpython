@@ -2890,6 +2890,58 @@ class ReTests(unittest.TestCase):
         self.assertTrue(re.fullmatch(r'(?:ab)?+c', 'abc'))
         self.assertTrue(re.fullmatch(r'(?:ab){1,3}+c', 'abc'))
 
+    def test_possessive_quantifiers_required_repetitions(self):
+        # x{m,n}+ is equivalent to (?>x{m,n}).  An earlier repetition can
+        # give characters back if a later required one would fail otherwise.
+        for body, quantifier, tail, string, expected in [
+            (r'(?:a+)', '{2}', '', 'aa', ('aa',)),
+            (r'(?:a+)', '{2,}', '', 'aaa', ('aaa',)),
+            (r'(?:a+)', '{2,3}', '', 'aaaa', ('aaaa',)),
+            (r'(?:a+)', '{3}', '', 'aa', None),
+            (r'(?:\d+,?)', '{2}', '', '12', ('12',)),
+            (r'(?:a|ab)', '{2}', 'c', 'abac', ('abac',)),
+            (r'(?:(?:a+){2}+b?)', '{2}', '', 'aabaa', ('aabaa',)),
+            # Capture groups.
+            (r'((a+))', '{2}', '', 'aaa', ('aaa', 'a', 'a')),
+            (r'((a+)(b)?)', '{2,}', '', 'aaba', ('aaba', 'a', 'a', 'b')),
+            (r'(a|(ab))', '{2}', 'c', 'abac', ('abac', 'a', 'ab')),
+            # The repeat as a whole does not give anything back.
+            (r'(?:a+)', '{2}', 'a', 'aaa', None),
+            (r'(?:a+)', '{2,}', 'a', 'aaaa', None),
+            (r'(?:a|ab)', '{2}', 'c', 'aabc', None),
+            # No required repetition before the last one.
+            (r'(?:a+)', '{0,2}', '', 'aa', ('aa',)),
+            (r'(?:a+)', '{1,2}', '', 'aa', ('aa',)),
+            (r'(?:a+)', '{1,2}', 'a', 'aa', None),
+            (r'(?:a|ab)', '{1,2}', 'c', 'abac', None),
+            # The body can match in only one way.
+            (r'(?:ab)', '{2}', '', 'abab', ('abab',)),
+            (r'(?:ab)', '{2,}', '', 'ababab', ('ababab',)),
+            (r'(?:ab)', '{2,3}', '', 'ababab', ('ababab',)),
+            (r'(?:ab)', '{2}', 'ab', 'ababab', ('ababab',)),
+            (r'(?:ab)', '{2,}', 'c', 'abababc', ('abababc',)),
+            (r'(?:ab)', '{2,}', 'ab', 'ababab', None),
+            (r'(?:ab)', '{2,3}', 'ab', 'ababab', None),
+            (r'(?:ab)', '{2,}', '', 'ab', None),
+            (r'(?:(a)(b))', '{2,}', '', 'abab', ('abab', 'a', 'b')),
+            (r'(?:([ab])c)', '{2}', 'a', 'acbca', ('acbca', 'b')),
+            (r'(?:[ab]c)', '{2,}', '', 'acbc', ('acbc',)),
+            # Single character.
+            (r'a', '{2}', 'a', 'aaa', ('aaa',)),
+            (r'[ab]', '{2,}', 'b', 'abb', None),
+        ]:
+            for pattern in (f'{body}{quantifier}+{tail}',
+                            f'(?>{body}{quantifier}){tail}'):
+                with self.subTest(pattern=pattern, string=string):
+                    m = re.fullmatch(pattern, string)
+                    self.assertEqual(m and (m[0], *m.groups()), expected)
+
+        for pattern in r'(?:aB){2,}+', r'(?>(?:aB){2,})':
+            with self.subTest(pattern=pattern):
+                self.assertTrue(re.fullmatch(pattern, 'AbaB', re.IGNORECASE))
+                self.assertIsNone(re.fullmatch(pattern + 'ab', 'AbaBab',
+                                               re.IGNORECASE))
+
     def test_findall_possessive_quantifiers(self):
         self.assertEqual(re.findall(r'a++', 'aab'), ['aa'])
         self.assertEqual(re.findall(r'a*+', 'aab'), ['aa', '', ''])
@@ -3154,6 +3206,10 @@ POSSESSIVE_REPEAT 0 1
 13: SUCCESS
 14. SUCCESS
 ''')
+
+    def test_possessive_repeat_required_repetitions(self):
+        self.assertIn(': POSSESSIVE_REPEAT ', get_debug_out(r'(?:ab){2,}+'))
+        self.assertNotIn(': POSSESSIVE_REPEAT ', get_debug_out(r'(?:a+){2}+'))
 
 
 class PatternReprTests(unittest.TestCase):
