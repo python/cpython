@@ -216,6 +216,11 @@ asyncio
   :class:`asyncio.Runner` class constructor.
   (Contributed by Andrew Svetlov in :gh:`128289`.)
 
+* Add :func:`asyncio.start_guest_run` to run asyncio cooperatively inside
+  a host event loop, such as a GUI toolkit's main loop, that owns the
+  thread.  See :ref:`asyncio-guest`.
+  (Contributed by Cong Zhang and David Lechner in :gh:`145342`.)
+
 * :class:`asyncio.ProactorEventLoop`, the default event loop on Windows, now
   supports :meth:`~asyncio.loop.add_reader`, :meth:`~asyncio.loop.remove_reader`,
   :meth:`~asyncio.loop.add_writer` and :meth:`~asyncio.loop.remove_writer`

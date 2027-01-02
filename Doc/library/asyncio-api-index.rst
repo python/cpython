@@ -24,6 +24,9 @@ await on multiple things with timeouts.
     * - :class:`Runner`
       - A context manager that simplifies multiple async function calls.
 
+    * - :func:`start_guest_run`
+      - Run a coroutine inside another event loop, such as a GUI toolkit's.
+
     * - :class:`Task`
       - Task object.
 

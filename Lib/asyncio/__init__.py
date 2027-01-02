@@ -24,6 +24,9 @@ lazy from .graph import (
     FrameCallGraphEntry,
     FutureCallGraph,
 )
+lazy from .guest import (
+    start_guest_run,
+)
 lazy from .locks import (
     Lock,
     Event,
@@ -69,6 +72,7 @@ __all__ = (
     'print_call_graph',
     'FrameCallGraphEntry',
     'FutureCallGraph',
+    'start_guest_run',
     'Lock',
     'Event',
     'Condition',
