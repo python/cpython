@@ -698,6 +698,17 @@ specialize_dict_access_hint(
 }
 
 
+static PyDictObject *
+get_managed_dict_ref(PyObject *obj)
+{
+    PyDictObject *dict;
+    Py_BEGIN_CRITICAL_SECTION(obj);
+    dict = _PyObject_GetManagedDict(obj);
+    Py_XINCREF(dict);
+    Py_END_CRITICAL_SECTION();
+    return dict;
+}
+
 static int
 specialize_dict_access(
     PyObject *owner, _Py_CODEUNIT *instr, PyTypeObject *type,
@@ -733,8 +744,9 @@ specialize_dict_access(
         return res;
     }
     else {
-        PyDictObject *dict = _PyObject_GetManagedDict(owner);
+        PyDictObject *dict = get_managed_dict_ref(owner);
         if (dict == NULL || !PyDict_CheckExact(dict)) {
+            Py_XDECREF(dict);
             SPECIALIZATION_FAIL(base_op, SPEC_FAIL_NO_DICT);
             return 0;
         }
@@ -744,6 +756,7 @@ specialize_dict_access(
         res = specialize_dict_access_hint(dict, instr, type, name,
                                           tp_version, base_op, hint_op);
         Py_END_CRITICAL_SECTION();
+        Py_DECREF(dict);
         return res;
     }
 }
@@ -774,8 +787,9 @@ instance_has_key(PyObject *obj, PyObject *name, uint32_t *shared_keys_version)
             _PyDictKeys_StringLookupAndVersion(keys, name, shared_keys_version);
         return index >= 0;
     }
-    PyDictObject *dict = _PyObject_GetManagedDict(obj);
+    PyDictObject *dict = get_managed_dict_ref(obj);
     if (dict == NULL || !PyDict_CheckExact(dict)) {
+        Py_XDECREF(dict);
         return false;
     }
     bool result;
@@ -794,6 +808,7 @@ instance_has_key(PyObject *obj, PyObject *name, uint32_t *shared_keys_version)
         result = (_PyDict_LookupIndex(dict, name) >= 0);
     }
     Py_END_CRITICAL_SECTION();
+    Py_DECREF(dict);
     return result;
 }
 
