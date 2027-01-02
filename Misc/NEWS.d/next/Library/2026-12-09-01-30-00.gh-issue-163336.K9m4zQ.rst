@@ -1,0 +1,1 @@
+Fix pyrepl import completion when the typed prefix appears multiple times in a name.
