@@ -81,13 +81,13 @@ def generate(libraries, reasons):
     elif not any(library == "SSL" for library, _ in reasons):
         yield from generate_warning(
             "No SSL error codes found in OpenSSL headers")
-    yield "static struct py_ssl_library_code library_codes[] = {"
+    yield "static const struct py_ssl_library_code library_codes[] = {"
     for library, code in sorted(libraries.items()):
         yield f'    {{"{library}", {code}}},'
     yield "    {NULL, 0}  /* sentinel */"
     yield "};"
     yield ""
-    yield "static struct py_ssl_error_code error_codes[] = {"
+    yield "static const struct py_ssl_error_code error_codes[] = {"
     for (library, code), reason in sorted(reasons.items()):
         yield f'    {{"{reason}", {libraries[library]}, {code}}},  /* {library} */'
     yield "    {NULL, 0, 0}  /* sentinel */"

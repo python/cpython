@@ -868,7 +868,7 @@ keyobject_traverse(PyObject *op, visitproc visit, void *arg)
 
 static PyMemberDef keyobject_members[] = {
     {"obj", _Py_T_OBJECT,
-     offsetof(keyobject, object), 0,
+     offsetof(keyobject, object), Py_READONLY,
      PyDoc_STR("Value wrapped by a key function.")},
     {NULL}
 };

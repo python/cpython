@@ -2027,7 +2027,7 @@ find_line_number(PyCodeObject *code, _PyExecutorObject *executor)
 
 #ifdef Py_STATS
 
-static const char *COLORS[10] = {
+static const char * const COLORS[10] = {
     "9",
     "8",
     "7",

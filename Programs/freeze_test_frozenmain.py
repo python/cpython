@@ -8,7 +8,7 @@ SRC_DIR = os.path.dirname(PROGRAM_DIR)
 
 
 def writecode(fp, mod, data):
-    print('unsigned char M_%s[] = {' % mod, file=fp)
+    print('const unsigned char M_%s[] = {' % mod, file=fp)
     indent = ' ' * 4
     for i in range(0, len(data), 16):
         print(indent, file=fp, end='')

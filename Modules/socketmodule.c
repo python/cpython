@@ -316,7 +316,7 @@ typedef struct {
 } FlagRuntimeInfo;
 
 /* IMPORTANT: make sure the list ordered by descending build_number */
-static FlagRuntimeInfo win_runtime_flags[] = {
+static const FlagRuntimeInfo win_runtime_flags[] = {
     /* available starting with Windows 10 1709 */
     {16299, "TCP_KEEPIDLE"},
     {16299, "TCP_KEEPINTVL"},

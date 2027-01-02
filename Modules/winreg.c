@@ -126,7 +126,7 @@ typedef struct {
 
 #define PyHKEY_Check(st, op) Py_IS_TYPE(op, st->PyHKEY_Type)
 
-static char *failMsg = "bad operand type";
+static const char failMsg[] = "bad operand type";
 
 static PyObject *
 PyHKEY_unaryFailureFunc(PyObject *ob)

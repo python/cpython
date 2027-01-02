@@ -1,0 +1,3 @@
+Fix a crash in :func:`functools.cmp_to_key` when the ``obj`` attribute of a key
+was replaced during a comparison. The attribute is now read-only in the C
+implementation.

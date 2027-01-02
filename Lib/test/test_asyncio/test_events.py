@@ -357,6 +357,25 @@ class EventLoopTestsMixin:
         t.join()
         self.assertEqual(results, ['hello', 'world'])
 
+    def _run_loop_until_thread_done(self, target):
+        # Run the loop until the target() call finishes in a thread.
+        # The exception target() raises, if any, shall be carried over to
+        # the caller's thread.
+
+        def run_in_thread():
+            try:
+                target()
+            finally:
+                self.loop.call_soon_threadsafe(self.loop.stop)
+
+        with threading_helper.catch_threading_exception() as cm:
+            t = threading.Thread(target=run_in_thread)
+            t.start()
+            self.loop.run_forever()
+            t.join()
+            if cm.exc_value is not None:
+                raise cm.exc_value
+
     def test_call_soon_threadsafe_handle_block_check_cancelled(self):
         results = []
 
@@ -376,13 +395,8 @@ class EventLoopTestsMixin:
             # until it finishes
             self.assertFalse(handle.cancelled())
             self.assertTrue(callback_finished.is_set())
-            self.loop.call_soon_threadsafe(self.loop.stop)
 
-        t = threading.Thread(target=run_in_thread)
-        t.start()
-
-        self.loop.run_forever()
-        t.join()
+        self._run_loop_until_thread_done(run_in_thread)
         self.assertEqual(results, ['hello'])
 
     def test_call_soon_threadsafe_handle_block_cancellation(self):
@@ -404,13 +418,8 @@ class EventLoopTestsMixin:
             # it finishes
             handle.cancel()
             self.assertTrue(callback_finished.is_set())
-            self.loop.call_soon_threadsafe(self.loop.stop)
 
-        t = threading.Thread(target=run_in_thread)
-        t.start()
-
-        self.loop.run_forever()
-        t.join()
+        self._run_loop_until_thread_done(run_in_thread)
         self.assertEqual(results, ['hello'])
 
     def test_call_soon_threadsafe_handle_cancel_same_thread(self):
@@ -436,13 +445,8 @@ class EventLoopTestsMixin:
             # it runs to completion
             self.assertTrue(handle.cancelled())
             self.assertTrue(callback_finished.is_set())
-            self.loop.call_soon_threadsafe(self.loop.stop)
 
-        t = threading.Thread(target=run_in_thread)
-        t.start()
-
-        self.loop.run_forever()
-        t.join()
+        self._run_loop_until_thread_done(run_in_thread)
         self.assertEqual(results, ['hello'])
 
     def test_call_soon_threadsafe_handle_cancel_other_thread(self):
@@ -456,22 +460,20 @@ class EventLoopTestsMixin:
             self.loop.stop()
 
         def run_in_thread():
-            handle = self.loop.call_soon_threadsafe(callback, 'hello')
-            # handle can be cancelled from other thread if not started yet
-            self.assertIsInstance(handle, events._ThreadSafeHandle)
-            handle.cancel()
-            self.assertTrue(handle.cancelled())
-            self.assertFalse(callback_finished.is_set())
-            ev.set()
-            self.loop.call_soon_threadsafe(self.loop.stop)
+            try:
+                handle = self.loop.call_soon_threadsafe(callback, 'hello')
+                # handle can be cancelled from other thread if not started yet
+                self.assertIsInstance(handle, events._ThreadSafeHandle)
+                handle.cancel()
+                self.assertTrue(handle.cancelled())
+                self.assertFalse(callback_finished.is_set())
+            finally:
+                ev.set()
 
         # block the main loop until the callback is added and cancelled in the
         # other thread
         self.loop.call_soon(ev.wait)
-        t = threading.Thread(target=run_in_thread)
-        t.start()
-        self.loop.run_forever()
-        t.join()
+        self._run_loop_until_thread_done(run_in_thread)
         self.assertEqual(results, [])
         self.assertFalse(callback_finished.is_set())
 
