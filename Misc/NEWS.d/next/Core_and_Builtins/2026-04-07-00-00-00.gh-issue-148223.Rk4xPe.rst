@@ -1,0 +1,4 @@
+Improve performance of cross-interpreter transfers of mutable
+types such as ``list`` and ``dict``.
+
+Patch by Junya Fukuda.

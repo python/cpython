@@ -468,6 +468,8 @@ _check_xidata(PyThreadState *tstate, _PyXIData_t *xidata)
     return 0;
 }
 
+// Return 0 on success, 1 without an exception if the type is not registered,
+// or -1 with an exception set on failure.
 static int
 _get_xidata(PyThreadState *tstate,
             PyObject *obj, xidata_fallback_t fallback, _PyXIData_t *xidata)
@@ -489,16 +491,8 @@ _get_xidata(PyThreadState *tstate,
     Py_INCREF(obj);
     _PyXIData_getdata_t getdata = lookup_getdata(&ctx, obj);
     if (getdata.basic == NULL && getdata.fallback == NULL) {
-        if (PyErr_Occurred()) {
-            Py_DECREF(obj);
-            return -1;
-        }
-        // Fall back to obj
         Py_DECREF(obj);
-        if (!_PyErr_Occurred(tstate)) {
-            _set_xid_lookup_failure(tstate, obj, NULL, NULL);
-        }
-        return -1;
+        return _PyErr_Occurred(tstate) ? -1 : 1;
     }
     int res = getdata.basic != NULL
         ? getdata.basic(tstate, obj, xidata)
@@ -526,7 +520,12 @@ int
 _PyObject_GetXIDataNoFallback(PyThreadState *tstate,
                               PyObject *obj, _PyXIData_t *xidata)
 {
-    return _get_xidata(tstate, obj, _PyXIDATA_XIDATA_ONLY, xidata);
+    int res = _get_xidata(tstate, obj, _PyXIDATA_XIDATA_ONLY, xidata);
+    if (res == 1) {
+        _set_xid_lookup_failure(tstate, obj, NULL, NULL);
+        return -1;
+    }
+    return res;
 }
 
 int
@@ -536,27 +535,36 @@ _PyObject_GetXIData(PyThreadState *tstate,
 {
     switch (fallback) {
         case _PyXIDATA_XIDATA_ONLY:
-            return _get_xidata(tstate, obj, fallback, xidata);
+            return _PyObject_GetXIDataNoFallback(tstate, obj, xidata);
         case _PyXIDATA_FULL_FALLBACK:
-            if (_get_xidata(tstate, obj, fallback, xidata) == 0) {
+        {
+            int res = _get_xidata(tstate, obj, fallback, xidata);
+            if (res == 0) {
                 return 0;
             }
-            PyObject *exc = _PyErr_GetRaisedException(tstate);
+            PyObject *exc = res == 1
+                ? NULL : _PyErr_GetRaisedException(tstate);
             if (PyFunction_Check(obj)) {
                 if (_PyFunction_GetXIData(tstate, obj, xidata) == 0) {
-                    Py_DECREF(exc);
+                    Py_XDECREF(exc);
                     return 0;
                 }
                 _PyErr_Clear(tstate);
             }
             // We could try _PyMarshal_GetXIData() but we won't for now.
             if (_PyPickle_GetXIData(tstate, obj, xidata) == 0) {
-                Py_DECREF(exc);
+                Py_XDECREF(exc);
                 return 0;
             }
-            // Raise the original exception.
-            _PyErr_SetRaisedException(tstate, exc);
+            if (res == 1) {
+                _PyErr_Clear(tstate);
+                _set_xid_lookup_failure(tstate, obj, NULL, NULL);
+            }
+            else {
+                _PyErr_SetRaisedException(tstate, exc);
+            }
             return -1;
+        }
         default:
 #ifdef Py_DEBUG
             Py_FatalError("unsupported xidata fallback option");
