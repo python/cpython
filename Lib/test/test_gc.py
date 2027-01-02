@@ -1377,6 +1377,45 @@ class GCCallbackTests(unittest.TestCase):
             info = v[2]
             self.assertEqual(info["generation"], 2)
 
+    @requires_gil_enabled("needs the generation-list collector")
+    def test_rescued_legacy_finalizer(self):
+        """A provisional legacy finalizer must not make other cycles uncollectable."""
+        self.preclean()
+        # Visit the cycle before its root so it initially looks unreachable.
+        root = [Uncollectable()]
+        C1055820(0)
+        self.assertEqual(gc.collect(0), 1)
+        self.assertFalse(gc.garbage)
+        self.assertIs(root[0].partner.partner, root[0])
+
+        root.clear()
+        gc.collect()
+        self.assertEqual(len(gc.garbage), 2)
+
+    @requires_gil_enabled("needs the generation-list collector")
+    def test_debug_output_precedes_weakref_cleanup(self):
+        """Collectable debug output can still see the weakly referenced object."""
+        self.preclean()
+        events = []
+
+        class Stderr:
+            """Record whether debug output preceded the weakref callback."""
+
+            def write(self, text):
+                """Observe the target without keeping it alive."""
+                if text.startswith("gc: collectable") and not events:
+                    events.append(ref() is not None)
+                return len(text)
+
+        obj = C1055820(0)
+        ref = weakref.ref(obj, events.append)
+        del obj
+        with support.swap_attr(sys, "stderr", Stderr()):
+            gc.set_debug(gc.DEBUG_COLLECTABLE)
+            gc.collect(0)
+        self.assertEqual(events, [True, ref])
+        self.assertIsNone(ref())
+
     @cpython_only
     def test_collect_garbage(self):
         self.preclean()

@@ -45,7 +45,8 @@ typedef struct _gc_runtime_state GCState;
 //
 // Although this flag is used only in move_unreachable(), move_unreachable()
 // doesn't clear this flag to skip unnecessary iteration.
-// move_legacy_finalizers() removes this flag instead.
+// move_legacy_finalizers(), handle_weakref_callbacks() or
+// clear_unreachable_mask() removes the flag during subsequent processing.
 // Between them, unreachable list is not normal list and we can not use
 // most gc_list_* functions for it.
 #define NEXT_MASK_UNREACHABLE  (1)
@@ -202,7 +203,8 @@ NEXT_MASK_UNREACHABLE
     "unreachable" set.
     The flag is unset and the object is moved back to "reachable" set.
 
-    move_legacy_finalizers() will remove this flag from "unreachable" set.
+    move_legacy_finalizers() or handle_weakref_callbacks() clears the flag.
+    After a resurrection check, clear_unreachable_mask() clears it instead.
 */
 
 /*** list functions ***/
@@ -486,19 +488,26 @@ _PyGC_VisitFrameStack(_PyInterpreterFrame *frame, visitproc visit, void *arg)
 /* Subtract internal references from gc_refs.  After this, gc_refs is >= 0
  * for all objects in containers. The ones with gc_refs > 0 are directly
  * reachable from outside containers, and so can't be collected.
+ * Return whether any candidate has a legacy finalizer. Traversal
+ * already needs the type, so this avoids a separate scan in the usual case.
  */
-static void
+static bool
 subtract_refs(PyGC_Head *containers)
 {
+    // Counting lets the compiler use a conditional increment in the loop.
+    Py_ssize_t legacy_finalizer_count = 0;
     traverseproc traverse;
     PyGC_Head *gc = GC_NEXT(containers);
     for (; gc != containers; gc = GC_NEXT(gc)) {
         PyObject *op = FROM_GC(gc);
-        traverse = Py_TYPE(op)->tp_traverse;
+        PyTypeObject *type = Py_TYPE(op);
+        legacy_finalizer_count += type->tp_del != NULL;
+        traverse = type->tp_traverse;
         (void) traverse(op,
                         visit_decref,
                         op);
     }
+    return legacy_finalizer_count != 0;
 }
 
 /* A traversal callback for move_unreachable. */
@@ -794,6 +803,9 @@ move_legacy_finalizer_reachable(PyGC_Head *finalizers)
  * or missing `tp_traverse` methods.  When that object goes away, the callback
  * for weakref can be executed and that could reveal unreachable objects to
  * Python-level code.  See bpo-38006 as an example bug.
+ *
+ * Members of unreachable may still carry NEXT_MASK_UNREACHABLE.
+ * Clear all such tags before invoking any callbacks.
  */
 static int
 handle_weakref_callbacks(PyGC_Head *unreachable, PyGC_Head *old,
@@ -814,6 +826,7 @@ handle_weakref_callbacks(PyGC_Head *unreachable, PyGC_Head *old,
         PyWeakReference **wrlist;
 
         PyObject *op = FROM_GC(gc);
+        gc->_gc_next &= ~NEXT_MASK_UNREACHABLE;
         next = GC_NEXT(gc);
 
         if (! _PyType_SUPPORTS_WEAKREFS(Py_TYPE(op))) {
@@ -894,6 +907,8 @@ handle_weakref_callbacks(PyGC_Head *unreachable, PyGC_Head *old,
             gc_list_move(wrasgc, &wrcb_to_call);
         }
     }
+
+    validate_list(unreachable, collecting_set_unreachable_clear);
 
     /* Invoke the callbacks we decided to honor.  It's safe to invoke them
      * because they can't reference unreachable objects.
@@ -1200,6 +1215,9 @@ Contracts:
 
     * The "base" has to be a valid list with no mask set.
 
+    * Set may_have_legacy_finalizers if any candidate has a legacy
+      finalizer, even if that candidate turns out to be reachable.
+
     * The "unreachable" list must be uninitialized (this function calls
       gc_list_init over 'unreachable').
 
@@ -1210,7 +1228,7 @@ by a call to 'move_legacy_finalizers'), the 'unreachable' list is not a normal
 list and we can not use most gc_list_* functions for it. */
 static inline Py_ssize_t
 deduce_unreachable(PyGC_Head *base, PyGC_Head *unreachable,
-                   Py_ssize_t *reachable) {
+                   Py_ssize_t *reachable, bool *may_have_legacy_finalizers) {
     validate_list(base, collecting_clear_unreachable_clear);
     /* Using ob_refcnt and gc_refs, calculate which objects in the
      * container set are reachable from outside the set (i.e., have a
@@ -1218,7 +1236,7 @@ deduce_unreachable(PyGC_Head *base, PyGC_Head *unreachable,
      * set are taken into account).
      */
     Py_ssize_t candidates = update_refs(base);  // gc_prev is used for gc_refs
-    subtract_refs(base);
+    *may_have_legacy_finalizers = subtract_refs(base);
 
     /* Leave everything reachable from outside base in base, and move
      * everything else (in base) to unreachable.
@@ -1289,7 +1307,8 @@ handle_resurrected_objects(PyGC_Head *unreachable, PyGC_Head* still_unreachable,
     // removed so we can skip the expense of clearing the flag.
     PyGC_Head* resurrected = unreachable;
     Py_ssize_t reachable;
-    deduce_unreachable(resurrected, still_unreachable, &reachable);
+    bool unused_legacy_finalizers;
+    deduce_unreachable(resurrected, still_unreachable, &reachable, &unused_legacy_finalizers);
     clear_unreachable_mask(still_unreachable);
 
     // Move the resurrected objects to the old generation for future collection.
@@ -1558,7 +1577,8 @@ gc_collect_main(PyThreadState *tstate, int generation, _PyGC_Reason reason)
     validate_list(old, collecting_clear_unreachable_clear);
 
     Py_ssize_t reachable;
-    stats.candidates = deduce_unreachable(young, &unreachable, &reachable);
+    bool may_have_legacy_finalizers;
+    stats.candidates = deduce_unreachable(young, &unreachable, &reachable, &may_have_legacy_finalizers);
 
     /* Move reachable objects to next generation. */
     if (young != old) {
@@ -1583,17 +1603,14 @@ gc_collect_main(PyThreadState *tstate, int generation, _PyGC_Reason reason)
      * legacy finalizers (e.g. tp_del) can't safely be deleted.
      */
     gc_list_init(&finalizers);
-    // NEXT_MASK_UNREACHABLE is cleared here.
-    // After move_legacy_finalizers(), unreachable is normal list.
-    move_legacy_finalizers(&unreachable, &finalizers);
-    /* finalizers contains the unreachable objects with a legacy finalizer;
-     * unreachable objects reachable *from* those are also uncollectable,
-     * and we move those into the finalizers list too.
-     */
-    move_legacy_finalizer_reachable(&finalizers);
-
+    // Debug output walks the list and may run Python before weakref cleanup.
+    if (may_have_legacy_finalizers || (gcstate->debug & _PyGC_DEBUG_COLLECTABLE)) {
+        move_legacy_finalizers(&unreachable, &finalizers);
+        // Objects reachable from a legacy finalizer are also uncollectable.
+        move_legacy_finalizer_reachable(&finalizers);
+        validate_list(&unreachable, collecting_set_unreachable_clear);
+    }
     validate_list(&finalizers, collecting_clear_unreachable_clear);
-    validate_list(&unreachable, collecting_set_unreachable_clear);
 
     bool needs_resurrection_check = false;
 
