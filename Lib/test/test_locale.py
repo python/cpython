@@ -316,6 +316,14 @@ class TestCNumberFormatting(CCookedTest, BaseFormattingTest):
     def test_grouping_and_padding(self):
         self._test_format_string("%9.2f", 12345.67, grouping=True, out=' 12345.67')
 
+    def test_currency(self):
+        # An unspecified value is CHAR_MAX, which is 255 where char is unsigned.
+        locale._override_localeconv = dict(self.cooked_values,
+                                           frac_digits=locale.CHAR_MAX,
+                                           int_frac_digits=locale.CHAR_MAX)
+        self.assertRaises(ValueError, locale.currency, 50000)
+        self.assertRaises(ValueError, locale.currency, 50000, international=True)
+
 
 class TestFrFRNumberFormatting(FrFRCookedTest, BaseFormattingTest):
     # Test number formatting with a cooked "fr_FR" locale.

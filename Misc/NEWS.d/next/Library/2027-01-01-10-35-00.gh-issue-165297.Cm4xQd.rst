@@ -1,0 +1,3 @@
+Fix :func:`locale.currency` in the C locale on platforms where C ``char`` is
+unsigned, such as Linux on AArch64: it now raises :exc:`ValueError` instead of
+returning a string with 255 decimal digits. Patch by Azad Alizada.
