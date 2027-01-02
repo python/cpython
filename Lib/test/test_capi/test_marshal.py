@@ -3,6 +3,7 @@
 import marshal
 import os.path
 import struct
+import sys
 import unittest
 
 from test import support
@@ -50,6 +51,8 @@ def write_file(filename, data):
 @support.cpython_only
 class CAPI_TestCase(unittest.TestCase):
 
+    @unittest.skipIf(sys.platform.startswith('aix'),
+                     'a directory can be read on AIX')
     def test_read_from_file_error(self):
         # A read error is reported as OSError, not EOFError.
         # A directory cannot be read (on some platforms it cannot even
