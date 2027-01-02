@@ -28,4 +28,3 @@ test_profiling
 test_pyrepl
 test_subprocess
 test_type_annotations
-test_unittest
