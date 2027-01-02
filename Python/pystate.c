@@ -2641,6 +2641,9 @@ int
 _PyThreadState_TrySuspendDetached(PyThreadState *tstate)
 {
     assert(tstate != _PyThreadState_GET());
+    if (_Py_atomic_load_int(&tstate->state) != _Py_THREAD_DETACHED) {
+        return 0;
+    }
     int expected = _Py_THREAD_DETACHED;
     return _Py_atomic_compare_exchange_int(&tstate->state, &expected,
                                            _Py_THREAD_SUSPENDED);

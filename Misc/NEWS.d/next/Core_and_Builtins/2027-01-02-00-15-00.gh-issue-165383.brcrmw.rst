@@ -1,0 +1,3 @@
+Avoid unnecessary atomic read-modify-write operations on the owning thread's
+state and ``eval_breaker`` during cross-thread biased reference counting in
+free-threaded builds.
