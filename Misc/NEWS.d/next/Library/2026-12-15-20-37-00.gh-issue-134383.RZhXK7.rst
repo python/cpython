@@ -1,0 +1,2 @@
+Prevent :meth:`zipfile.ZipFile.writestr` from creating an empty archive
+entry when given data of an invalid type.
