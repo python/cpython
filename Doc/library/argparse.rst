@@ -271,12 +271,12 @@ these actions to the :class:`ArgumentParser` object being constructed::
    >>> foo_parser = argparse.ArgumentParser(parents=[parent_parser])
    >>> foo_parser.add_argument('foo')
    >>> foo_parser.parse_args(['--parent', '2', 'XXX'])
-   Namespace(foo='XXX', parent=2)
+   Namespace(parent=2, foo='XXX')
 
    >>> bar_parser = argparse.ArgumentParser(parents=[parent_parser])
    >>> bar_parser.add_argument('--bar')
    >>> bar_parser.parse_args(['--bar', 'YYY'])
-   Namespace(bar='YYY', parent=None)
+   Namespace(parent=None, bar='YYY')
 
 Note that most parent parsers will specify ``add_help=False``.  Otherwise, the
 :class:`ArgumentParser` will see two ``-h/--help`` options (one in the parent
@@ -409,7 +409,7 @@ to the :class:`ArgumentParser` constructor::
    >>> parser.add_argument('+f')
    >>> parser.add_argument('++bar')
    >>> parser.parse_args('+f X ++bar Y'.split())
-   Namespace(bar='Y', f='X')
+   Namespace(f='X', bar='Y')
 
 The ``prefix_chars=`` argument defaults to ``'-'``. Supplying a set of
 characters that does not include ``-`` will cause ``-f/--foo`` options to be
@@ -474,7 +474,7 @@ calls, we supply ``argument_default=SUPPRESS``::
    >>> parser.add_argument('--foo')
    >>> parser.add_argument('bar', nargs='?')
    >>> parser.parse_args(['--foo', '1', 'BAR'])
-   Namespace(bar='BAR', foo='1')
+   Namespace(foo='1', bar='BAR')
    >>> parser.parse_args([])
    Namespace()
 
@@ -726,9 +726,9 @@ be positional::
    >>> parser.add_argument('-f', '--foo')
    >>> parser.add_argument('bar')
    >>> parser.parse_args(['BAR'])
-   Namespace(bar='BAR', foo=None)
+   Namespace(foo=None, bar='BAR')
    >>> parser.parse_args(['BAR', '--foo', 'FOO'])
-   Namespace(bar='BAR', foo='FOO')
+   Namespace(foo='FOO', bar='BAR')
    >>> parser.parse_args(['--foo', 'FOO'])
    usage: PROG [-h] [-f FOO] bar
    PROG: error: the following arguments are required: bar
@@ -887,10 +887,10 @@ An example of a custom action::
    >>> parser.add_argument('--foo', action=FooAction)
    >>> parser.add_argument('bar', action=FooAction)
    >>> args = parser.parse_args('1 --foo 2'.split())
-   Namespace(bar=None, foo=None) '1' None
-   Namespace(bar='1', foo=None) '2' '--foo'
+   Namespace(foo=None, bar=None) '1' None
+   Namespace(foo=None, bar='1') '2' '--foo'
    >>> args
-   Namespace(bar='1', foo='2')
+   Namespace(foo='2', bar='1')
 
 For more details, see :class:`Action`.
 
@@ -912,7 +912,7 @@ See also :ref:`specifying-ambiguous-arguments`. The supported values are:
      >>> parser.add_argument('--foo', nargs=2)
      >>> parser.add_argument('bar', nargs=1)
      >>> parser.parse_args('c --foo a b'.split())
-     Namespace(bar=['c'], foo=['a', 'b'])
+     Namespace(foo=['a', 'b'], bar=['c'])
 
   Note that ``nargs=1`` produces a list of one item.  This is different from
   the default, in which the item is produced by itself.
@@ -930,11 +930,11 @@ See also :ref:`specifying-ambiguous-arguments`. The supported values are:
      >>> parser.add_argument('--foo', nargs='?', const='c', default='d')
      >>> parser.add_argument('bar', nargs='?', default='d')
      >>> parser.parse_args(['XX', '--foo', 'YY'])
-     Namespace(bar='XX', foo='YY')
+     Namespace(foo='YY', bar='XX')
      >>> parser.parse_args(['XX', '--foo'])
-     Namespace(bar='XX', foo='c')
+     Namespace(foo='c', bar='XX')
      >>> parser.parse_args([])
-     Namespace(bar='d', foo='d')
+     Namespace(foo='d', bar='d')
 
   One of the more common uses of ``nargs='?'`` is to allow optional input and
   output files::
@@ -961,7 +961,7 @@ See also :ref:`specifying-ambiguous-arguments`. The supported values are:
      >>> parser.add_argument('--bar', nargs='*')
      >>> parser.add_argument('baz', nargs='*')
      >>> parser.parse_args('a b --foo x y --bar 1 2'.split())
-     Namespace(bar=['1', '2'], baz=['a', 'b'], foo=['x', 'y'])
+     Namespace(foo=['x', 'y'], bar=['1', '2'], baz=['a', 'b'])
 
 .. index:: single: + (plus); in argparse module
 
@@ -1337,7 +1337,7 @@ will be referred to as ``FOO``.  An example::
    >>> parser.add_argument('--foo')
    >>> parser.add_argument('bar')
    >>> parser.parse_args('X --foo Y'.split())
-   Namespace(bar='X', foo='Y')
+   Namespace(foo='Y', bar='X')
    >>> parser.print_help()
    usage:  [-h] [--foo FOO] bar
 
@@ -1354,7 +1354,7 @@ An alternative name can be specified with ``metavar``::
    >>> parser.add_argument('--foo', metavar='YYY')
    >>> parser.add_argument('bar', metavar='XXX')
    >>> parser.parse_args('X --foo Y'.split())
-   Namespace(bar='X', foo='Y')
+   Namespace(foo='Y', bar='X')
    >>> parser.print_help()
    usage:  [-h] [--foo YYY] XXX
 
@@ -1575,22 +1575,22 @@ option and its value are passed as two separate arguments::
    >>> parser.add_argument('-x')
    >>> parser.add_argument('--foo')
    >>> parser.parse_args(['-x', 'X'])
-   Namespace(foo=None, x='X')
+   Namespace(x='X', foo=None)
    >>> parser.parse_args(['--foo', 'FOO'])
-   Namespace(foo='FOO', x=None)
+   Namespace(x=None, foo='FOO')
 
 For long options (options with names longer than a single character), the option
 and value can also be passed as a single command-line argument, using ``=`` to
 separate them::
 
    >>> parser.parse_args(['--foo=FOO'])
-   Namespace(foo='FOO', x=None)
+   Namespace(x=None, foo='FOO')
 
 For short options (options only one character long), the option and its value
 can be concatenated::
 
    >>> parser.parse_args(['-xX'])
-   Namespace(foo=None, x='X')
+   Namespace(x='X', foo=None)
 
 Several short options can be joined together, using only a single ``-`` prefix,
 as long as only the last option (or none of them) requires a value::
@@ -1648,11 +1648,11 @@ there are no options in the parser that look like negative numbers::
 
    >>> # no negative number options, so -1 is a positional argument
    >>> parser.parse_args(['-x', '-1'])
-   Namespace(foo=None, x='-1')
+   Namespace(x='-1', foo=None)
 
    >>> # no negative number options, so -1 and -5 are positional arguments
    >>> parser.parse_args(['-x', '-1', '-5'])
-   Namespace(foo='-5', x='-1')
+   Namespace(x='-1', foo='-5')
 
    >>> parser = argparse.ArgumentParser(prog='PROG')
    >>> parser.add_argument('-1', dest='one')
@@ -1660,7 +1660,7 @@ there are no options in the parser that look like negative numbers::
 
    >>> # negative number options present, so -1 is an option
    >>> parser.parse_args(['-1', 'X'])
-   Namespace(foo=None, one='X')
+   Namespace(one='X', foo=None)
 
    >>> # negative number options present, so -2 is an option
    >>> parser.parse_args(['-2'])
@@ -1678,7 +1678,7 @@ like negative numbers, you can insert the pseudo-argument ``'--'`` which tells
 argument::
 
    >>> parser.parse_args(['--', '-f'])
-   Namespace(foo='-f', one=None)
+   Namespace(one=None, foo='-f')
 
 See also :ref:`the argparse guide on ambiguous arguments <specifying-ambiguous-arguments>`
 for more details.
@@ -1729,9 +1729,9 @@ interactive prompt::
    ...     '--sum', dest='accumulate', action='store_const', const=sum,
    ...     default=max, help='sum the integers (default: find the max)')
    >>> parser.parse_args(['1', '2', '3', '4'])
-   Namespace(accumulate=<built-in function max>, integers=[1, 2, 3, 4])
+   Namespace(integers=[1, 2, 3, 4], accumulate=<built-in function max>)
    >>> parser.parse_args(['1', '2', '3', '4', '--sum'])
-   Namespace(accumulate=<built-in function sum>, integers=[1, 2, 3, 4])
+   Namespace(integers=[1, 2, 3, 4], accumulate=<built-in function sum>)
 
 .. _namespace:
 
@@ -1845,9 +1845,9 @@ Subcommands
      >>>
      >>> # parse some argument lists
      >>> parser.parse_args(['a', '12'])
-     Namespace(bar=12, foo=False)
+     Namespace(foo=False, bar=12)
      >>> parser.parse_args(['--foo', 'b', '--baz', 'Z'])
-     Namespace(baz='Z', foo=True)
+     Namespace(foo=True, baz='Z')
 
    Note that the object returned by :meth:`~ArgumentParser.parse_args` will only contain
    attributes for the main parser and the subparser that was selected by the
@@ -2031,7 +2031,7 @@ FileType objects
       >>> parser.add_argument('--raw', type=argparse.FileType('wb', 0))
       >>> parser.add_argument('out', type=argparse.FileType('w', encoding='UTF-8'))
       >>> parser.parse_args(['--raw', 'raw.dat', 'file.txt'])
-      Namespace(out=<_io.TextIOWrapper name='file.txt' mode='w' encoding='UTF-8'>, raw=<_io.FileIO name='raw.dat' mode='wb'>)
+      Namespace(raw=<_io.FileIO name='raw.dat' mode='wb' closefd=True>, out=<_io.TextIOWrapper name='file.txt' mode='w' encoding='UTF-8'>)
 
    FileType objects understand the pseudo-argument ``'-'`` and automatically
    convert this into :data:`sys.stdin` for readable :class:`FileType` objects and
@@ -2153,9 +2153,9 @@ Mutual exclusion
      >>> group.add_argument('--foo', action='store_true')
      >>> group.add_argument('--bar', action='store_false')
      >>> parser.parse_args(['--foo'])
-     Namespace(bar=True, foo=True)
+     Namespace(foo=True, bar=True)
      >>> parser.parse_args(['--bar'])
-     Namespace(bar=False, foo=False)
+     Namespace(foo=False, bar=False)
      >>> parser.parse_args(['--foo', '--bar'])
      usage: PROG [-h] [--foo | --bar]
      PROG: error: argument --bar: not allowed with argument --foo
@@ -2231,7 +2231,7 @@ Parser defaults
      >>> parser.add_argument('foo', type=int)
      >>> parser.set_defaults(bar=42, baz='badger')
      >>> parser.parse_args(['736'])
-     Namespace(bar=42, baz='badger', foo=736)
+     Namespace(foo=736, bar=42, baz='badger')
 
    Note that defaults can be set at both the parser level using :meth:`set_defaults`
    and at the argument level using :meth:`add_argument`. If both are called for the
@@ -2313,7 +2313,7 @@ Partial parsing
       >>> parser.add_argument('--foo', action='store_true')
       >>> parser.add_argument('bar')
       >>> parser.parse_known_args(['--foo', '--badger', 'BAR', 'spam'])
-      (Namespace(bar='BAR', foo=True), ['--badger', 'spam'])
+      (Namespace(foo=True, bar='BAR'), ['--badger', 'spam'])
 
 .. warning::
    :ref:`Prefix matching <prefix-matching>` rules apply to
@@ -2396,9 +2396,9 @@ Intermixed parsing
       >>> parser.add_argument('cmd')
       >>> parser.add_argument('rest', nargs='*', type=int)
       >>> parser.parse_known_args('doit 1 --foo bar 2 3'.split())
-      (Namespace(cmd='doit', foo='bar', rest=[1]), ['2', '3'])
+      (Namespace(foo='bar', cmd='doit', rest=[1]), ['2', '3'])
       >>> parser.parse_intermixed_args('doit 1 --foo bar 2 3'.split())
-      Namespace(cmd='doit', foo='bar', rest=[1, 2, 3])
+      Namespace(foo='bar', cmd='doit', rest=[1, 2, 3])
 
    :meth:`~ArgumentParser.parse_known_intermixed_args` returns a two item tuple
    containing the populated namespace and the list of remaining argument strings.
