@@ -1369,8 +1369,8 @@ class BaseEventLoop(events.AbstractEventLoop):
                     blocksize = min(count - total_sent, blocksize)
                     if blocksize <= 0:
                         return total_sent
-                # Have transport make the buffer so don't have to worry about
-                # how to reuse partially filled buffers.
+                # Use a new buffer per piece: the transport may still be sending
+                # earlier ones after drain().
                 data = await self.run_in_executor(None, file.read, blocksize)
                 if not data:
                     return total_sent  # EOF
