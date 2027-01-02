@@ -643,11 +643,14 @@ class Unparser(NodeVisitor):
         elif isinstance(node, Constant) and isinstance(node.value, str):
             value = node.value
             if is_format_spec:
-                value = value.replace("\\", "\\\\")
+                value = "".join(
+                    c.encode("unicode_escape").decode("ascii")
+                    if c == "\\" or not c.isprintable() else c
+                    for c in value
+                )
                 value = value.replace("{", "\\x7b").replace("}", "\\x7d")
                 value = value.replace("'", "\\'")
                 value = value.replace('"', '\\"')
-                value = value.replace("\n", "\\n")
             else:
                 value = value.replace("{", "{{").replace("}", "}}")
             self.write(value)
