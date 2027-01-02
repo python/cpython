@@ -1,0 +1,2 @@
+The error message for indexing a string with an object of wrong type
+now mentions slices, like the messages for other sequence types.
