@@ -539,6 +539,115 @@ init_fortran_strides_from_shape(Py_buffer *view)
         view->strides[i] = view->strides[i-1] * view->shape[i-1];
 }
 
+/* Compute the half-open byte range [lo, hi) spanned by a non-empty view
+   without suboffsets. Every element in the view lies within [lo, hi). */
+static void
+buffer_byte_bounds(const Py_buffer *view, uintptr_t *lo_out, uintptr_t *hi_out)
+{
+    uintptr_t lo = (uintptr_t)view->buf;
+    uintptr_t hi = lo;
+
+    for (Py_ssize_t i = 0; i < view->ndim; i++) {
+        if (view->shape[i] <= 1) {
+            continue;
+        }
+        uintptr_t count = (uintptr_t)(view->shape[i] - 1);
+        Py_ssize_t stride = view->strides[i];
+        if (stride >= 0) {
+            hi += count * (uintptr_t)stride;
+        }
+        else {
+            lo -= count * ((uintptr_t)0 - (uintptr_t)stride);
+        }
+    }
+    hi += (uintptr_t)view->itemsize;
+    *lo_out = lo;
+    *hi_out = hi;
+}
+
+/* Return 1 if dest and src may overlap in memory, 0 if provably disjoint.
+   Both buffers must be non-empty. */
+static int
+buffers_overlap(const Py_buffer *dest, const Py_buffer *src)
+{
+    if (dest->suboffsets != NULL || src->suboffsets != NULL) {
+        return 1;
+    }
+    uintptr_t dest_lo, dest_hi, src_lo, src_hi;
+    buffer_byte_bounds(dest, &dest_lo, &dest_hi);
+    buffer_byte_bounds(src, &src_lo, &src_hi);
+    return dest_lo < src_hi && src_lo < dest_hi;
+}
+
+/* Copy src to dest like copy_buffer(), but the buffers may overlap. dest
+   must be the view of a memoryview, so it has at most PyBUF_MAX_NDIM
+   dimensions. */
+static int
+copy_overlapping_buffer(const Py_buffer *dest, const Py_buffer *src)
+{
+    if (!equiv_structure(dest, src)) {
+        return -1;
+    }
+    if (dest->len == 0) {
+        return 0;
+    }
+    /* For ndim == 1, copy_base() already handles overlapping buffers. */
+    if (dest->ndim == 1 || !buffers_overlap(dest, src)) {
+        return copy_buffer(dest, src);
+    }
+
+    if ((PyBuffer_IsContiguous(dest, 'C') &&
+         PyBuffer_IsContiguous(src, 'C')) ||
+        (PyBuffer_IsContiguous(dest, 'F') &&
+         PyBuffer_IsContiguous(src, 'F'))) {
+        if (dest->buf != src->buf) {
+            memmove(dest->buf, src->buf, dest->len);
+        }
+        return 0;
+    }
+
+    char *tmp = PyMem_Malloc(dest->len);
+    if (tmp == NULL) {
+        PyErr_NoMemory();
+        return -1;
+    }
+
+    Py_ssize_t tmp_strides[PyBUF_MAX_NDIM];
+    assert(dest->ndim <= PyBUF_MAX_NDIM);
+    Py_buffer tmp_view = *dest;
+    tmp_view.buf = tmp;
+    tmp_view.strides = tmp_strides;
+    tmp_view.suboffsets = NULL;
+    init_strides_from_shape(&tmp_view);
+
+    int need_in = !last_dim_is_contiguous(&tmp_view, src);
+    int need_out = !last_dim_is_contiguous(dest, &tmp_view);
+    char *mem = NULL;
+    if (need_in || need_out) {
+        mem = PyMem_Malloc(dest->shape[dest->ndim-1] * dest->itemsize);
+        if (mem == NULL) {
+            PyMem_Free(tmp);
+            PyErr_NoMemory();
+            return -1;
+        }
+    }
+
+    copy_rec(dest->shape, dest->ndim, dest->itemsize,
+             tmp_view.buf, tmp_view.strides, NULL,
+             src->buf, src->strides, src->suboffsets,
+             need_in ? mem : NULL);
+    copy_rec(dest->shape, dest->ndim, dest->itemsize,
+             dest->buf, dest->strides, dest->suboffsets,
+             tmp_view.buf, tmp_view.strides, NULL,
+             need_out ? mem : NULL);
+
+    if (mem != NULL) {
+        PyMem_Free(mem);
+    }
+    PyMem_Free(tmp);
+    return 0;
+}
+
 /* Copy src to a contiguous representation. order is one of 'C', 'F' (Fortran)
    or 'A' (Any). Assumptions: src has PyBUF_FULL information, src->ndim >= 1,
    len(mem) == src->len. */
@@ -3064,7 +3173,7 @@ memory_subscript_pinned(PyObject *_self, PyObject *key)
 /* Assign 'value' to the sub-view selected by 'key' (a slice, ellipsis, or a
    tuple mixing slices and integer indices).  The lvalue sub-view is produced
    by memory_subscript_pinned(); 'value' must be an exporter with a matching shape
-   and format, and is copied in via copy_buffer(). */
+   and format, and is copied in via copy_overlapping_buffer(). */
 static int
 memory_ass_view(PyMemoryViewObject *self, PyObject *key, PyObject *value)
 {
@@ -3084,7 +3193,8 @@ memory_ass_view(PyMemoryViewObject *self, PyObject *key, PyObject *value)
         Py_DECREF(lvalue);
         return -1;
     }
-    int ret = copy_buffer(&((PyMemoryViewObject *)lvalue)->view, &src);
+    int ret = copy_overlapping_buffer(&((PyMemoryViewObject *)lvalue)->view,
+                                      &src);
     PyBuffer_Release(&src);
     Py_DECREF(lvalue);
     return ret;
