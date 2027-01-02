@@ -1084,7 +1084,14 @@ class Unparser(NodeVisitor):
             self.write(" as " + node.asname)
 
     def visit_withitem(self, node):
-        self.traverse(node.context_expr)
+        # "with (a, b):" has two items, a single tuple needs "with ((a, b)):"
+        bare_tuple = (
+            isinstance(node.context_expr, Tuple)
+            and node.context_expr.elts
+            and not node.optional_vars
+        )
+        with self.delimit_if("(", ")", bare_tuple):
+            self.traverse(node.context_expr)
         if node.optional_vars:
             self.write(" as ")
             self.traverse(node.optional_vars)
