@@ -1041,6 +1041,26 @@ class StructTest(ComplexesAreIdenticalMixin, unittest.TestCase):
                     round_trip = struct.unpack(fmt, b)[0]
                 self.assertComplexesAreIdentical(z, round_trip)
 
+    def test_c_complex_unpack_warns_once_per_code(self):
+        # Unpacking warns once for each 'F' or 'D' code, not once per value.
+        for fmt, count in [('3F', 1), ('>3F', 1), ('3D', 1), ('<3D', 1),
+                           ('2D3F', 2),
+                           ('ZfZfF', 1), ('ZfFZf', 1), ('lFl', 1)]:
+            with self.subTest(format=fmt):
+                with warnings.catch_warnings():
+                    warnings.simplefilter('ignore', DeprecationWarning)
+                    s = struct.Struct(fmt)
+                b = bytes(s.size)
+                for unpack in (s.unpack, s.unpack_from):
+                    with warnings.catch_warnings(record=True) as w:
+                        warnings.simplefilter('always')
+                        unpack(b)
+                    self.assertEqual(len(w), count)
+                with warnings.catch_warnings(record=True) as w:
+                    warnings.simplefilter('always')
+                    list(s.iter_unpack(b * 2))
+                self.assertEqual(len(w), 2 * count)
+
     @unittest.skipIf(
         support.is_android or support.is_apple_mobile,
         "Subinterpreters are not supported on Android and iOS"
