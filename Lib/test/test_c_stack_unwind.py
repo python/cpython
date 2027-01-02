@@ -216,7 +216,7 @@ def _run_unwind_helper(helper_name, unwinder_name, **env):
         text=True,
     )
     # Surface the output for debugging/visibility when running this test
-    if proc.stdout:
+    if support.verbose and proc.stdout:
         print(proc.stdout, end="")
     if proc.returncode:
         raise RuntimeError(

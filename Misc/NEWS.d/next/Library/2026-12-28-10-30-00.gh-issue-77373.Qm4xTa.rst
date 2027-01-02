@@ -1,0 +1,5 @@
+Fix :class:`asyncio.SelectorEventLoop` on Windows not being interrupted by
+:kbd:`Ctrl-C`. On Windows, :class:`asyncio.SelectorEventLoop` and
+:class:`asyncio.ProactorEventLoop` now set the wakeup file descriptor of
+:func:`signal.set_wakeup_fd` only while the event loop is running and restore
+the previous one when it stops.

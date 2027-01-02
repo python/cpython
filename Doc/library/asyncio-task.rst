@@ -783,10 +783,10 @@ Running tasks concurrently
    .. versionchanged:: 3.10
       Removed the *loop* parameter.
 
-   .. deprecated:: 3.10
-      Deprecation warning is emitted if no positional arguments are provided
+   .. versionchanged:: 3.14
+      Raises :exc:`RuntimeError` if no positional arguments are provided
       or not all positional arguments are Future-like objects
-      and there is no running event loop.
+      and there is no current event loop.
 
 
 .. _eager-task-factory:
@@ -868,13 +868,17 @@ Shielding from cancellation
 
    If it is desired to completely ignore cancellation (not recommended)
    the ``shield()`` function should be combined with a try/except
-   clause, as follows::
+   clause and a call to :meth:`Task.uncancel`, as follows::
 
        task = asyncio.create_task(something())
        try:
            res = await shield(task)
        except CancelledError:
+           asyncio.current_task().uncancel()
            res = None
+
+   See :ref:`asyncio-cancellation` for why suppressing cancellation
+   is discouraged.
 
    .. important::
 
@@ -886,9 +890,9 @@ Shielding from cancellation
    .. versionchanged:: 3.10
       Removed the *loop* parameter.
 
-   .. deprecated:: 3.10
-      Deprecation warning is emitted if *arg* is not Future-like object
-      and there is no running event loop.
+   .. versionchanged:: 3.14
+      Raises :exc:`RuntimeError` if *arg* is not a Future-like object
+      and there is no current event loop.
 
 
 Timeouts
@@ -955,19 +959,19 @@ Timeouts
        - If ``when < loop.time()``, the timeout will trigger on the next
          iteration of the event loop.
 
-        .. method:: when() -> float | None
+       .. method:: when() -> float | None
 
-           Return the current deadline, or ``None`` if the current
-           deadline is not set.
+          Return the current deadline, or ``None`` if the current
+          deadline is not set.
 
-        .. method:: reschedule(when: float | None)
+       .. method:: reschedule(when: float | None)
 
-            Reschedule the timeout.
+          Reschedule the timeout.
 
-        .. method:: expired() -> bool
+       .. method:: expired() -> bool
 
-           Return whether the context manager has exceeded its deadline
-           (expired).
+          Return whether the context manager has exceeded its deadline
+          (expired).
 
     Example::
 
@@ -1195,9 +1199,8 @@ Waiting primitives
    .. versionchanged:: 3.10
       Removed the *loop* parameter.
 
-   .. deprecated:: 3.10
-      Deprecation warning is emitted if not all awaitable objects in the *fs*
-      iterable are Future-like objects and there is no running event loop.
+   .. versionchanged:: 3.14
+      Raises :exc:`RuntimeError` if there is no current event loop.
 
    .. versionchanged:: 3.12
       Added support for generators yielding tasks.
@@ -1467,9 +1470,9 @@ Task object
    .. versionchanged:: 3.8
       Added the *name* parameter.
 
-   .. deprecated:: 3.10
-      Deprecation warning is emitted if *loop* is not specified
-      and there is no running event loop.
+   .. versionchanged:: 3.14
+      Raises :exc:`RuntimeError` if *loop* is not specified
+      and there is no current event loop.
 
    .. versionchanged:: 3.11
       Added the *context* parameter.
@@ -1732,8 +1735,8 @@ Task object
       If it hasn't been thrown yet, that arrangement will be
       rescinded (by resetting the internal ``_must_cancel`` flag).
 
-   .. versionchanged:: 3.13
-      Changed to rescind pending cancellation requests upon reaching zero.
+      .. versionchanged:: 3.13
+         Changed to rescind pending cancellation requests upon reaching zero.
 
    .. method:: cancelling()
 

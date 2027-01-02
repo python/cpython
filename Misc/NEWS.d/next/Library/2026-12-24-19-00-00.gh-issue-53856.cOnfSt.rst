@@ -1,0 +1,3 @@
+:func:`os.confstr` now repeats the call with a larger buffer if the
+configuration value grows between calls, instead of reading past the end of
+the buffer.  Based on patch by David Watson.

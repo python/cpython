@@ -147,11 +147,12 @@ def _count_diff_all_purpose(actual, expected):
             continue
         cnt_s = cnt_t = 0
         for j in range(i, m):
-            if s[j] == elem:
+            other_elem = s[j]
+            if other_elem is elem or other_elem == elem:
                 cnt_s += 1
                 s[j] = NULL
         for j, other_elem in enumerate(t):
-            if other_elem == elem:
+            if other_elem is elem or other_elem == elem:
                 cnt_t += 1
                 t[j] = NULL
         if cnt_s != cnt_t:
@@ -163,7 +164,8 @@ def _count_diff_all_purpose(actual, expected):
             continue
         cnt_t = 0
         for j in range(i, n):
-            if t[j] == elem:
+            other_elem = t[j]
+            if other_elem is elem or other_elem == elem:
                 cnt_t += 1
                 t[j] = NULL
         diff = _Mismatch(0, cnt_t, elem)

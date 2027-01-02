@@ -2261,7 +2261,7 @@ struct ErrorInfo {
 };
 
 static
-struct ErrorInfo error_info_of[] = {
+const struct ErrorInfo error_info_of[] = {
     {NULL, NULL},  /* XML_ERROR_NONE (value 0) is not exposed */
 
     {"XML_ERROR_NO_MEMORY", "out of memory"},

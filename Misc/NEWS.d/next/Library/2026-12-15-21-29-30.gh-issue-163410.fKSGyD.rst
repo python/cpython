@@ -1,0 +1,2 @@
+Fix a potential out-of-bounds memory access in :mod:`ctypes`
+when the first callback is created on Apple platforms with ARM64.

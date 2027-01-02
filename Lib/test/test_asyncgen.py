@@ -417,6 +417,38 @@ class AsyncGenTest(unittest.TestCase):
             asend.close()
             athrow.close()
 
+    def test_async_gen_awaitable_state(self):
+        async def gen():
+            try:
+                for _ in range(2):
+                    await awaitable()
+                    yield
+            except ValueError:
+                await awaitable()
+                yield
+            finally:
+                await awaitable()
+
+        g = gen()
+        for aw in (anext(g), g.asend(None), g.athrow(ValueError()), g.aclose()):
+            self.assertEqual(aw.aga_state, inspect.AGA_CREATED)
+            with self.assertRaises(AttributeError):
+                aw.aga_state = inspect.AGA_RUNNING
+            aw.send(None)
+            self.assertEqual(aw.aga_state, inspect.AGA_RUNNING)
+            with self.assertRaises(StopIteration):
+                aw.send(None)
+            self.assertEqual(aw.aga_state, inspect.AGA_CLOSED)
+
+    def test_async_gen_awaitable_close_before_start(self):
+        async def gen():
+            yield
+
+        for aw in (anext(gen()), gen().asend(None),
+                   gen().athrow(ValueError()), gen().aclose()):
+            aw.close()
+            self.assertEqual(aw.aga_state, inspect.AGA_CLOSED)
+
     def test_async_gen_asend_throw_concurrent_with_send(self):
         import types
 
@@ -710,6 +742,31 @@ class AsyncGenAsyncioTest(unittest.TestCase):
         self.loop.close()
         self.loop = None
         asyncio.set_event_loop(None)
+
+    def test_async_gen_awaitable_state_during_cancel(self):
+        cleaning_up = asyncio.Event()
+        release = asyncio.Event()
+
+        async def gen():
+            try:
+                yield await asyncio.Future()
+            finally:
+                cleaning_up.set()
+                await release.wait()
+
+        async def run():
+            aw = anext(gen())
+            task = asyncio.create_task(aw, eager_start=True)
+            task.cancel()
+            await cleaning_up.wait()
+            state = aw.aga_state
+            release.set()
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+            self.assertEqual(state, inspect.AGA_RUNNING)
+            self.assertEqual(aw.aga_state, inspect.AGA_CLOSED)
+
+        self.loop.run_until_complete(run())
 
     def check_async_iterator_anext(self, ait_class):
         with self.subTest(anext="pure-Python"):
@@ -2395,6 +2452,9 @@ class TestUnawaitedWarnings(unittest.TestCase):
                 r'anext\(\): asynchronous generator is already running'):
             gen2.send(None)
 
+        self.assertEqual(gen.aga_state, inspect.AGA_RUNNING)
+        self.assertEqual(gen2.aga_state, inspect.AGA_CLOSED)
+
         del gen2
         gc_collect()  # does not warn unawaited
 
@@ -2418,6 +2478,9 @@ class TestUnawaitedWarnings(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError,
                 r'athrow\(\): asynchronous generator is already running'):
             gen2.send(None)
+
+        self.assertEqual(gen.aga_state, inspect.AGA_RUNNING)
+        self.assertEqual(gen2.aga_state, inspect.AGA_CLOSED)
 
         del gen2
         gc_collect()  # does not warn unawaited

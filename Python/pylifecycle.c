@@ -230,7 +230,7 @@ _Py_LegacyLocaleDetected(int warn)
 }
 
 #ifndef MS_WINDOWS
-static const char *_C_LOCALE_WARNING =
+static const char _C_LOCALE_WARNING[] =
     "Python runtime initialized with LC_CTYPE=C (a locale with default ASCII "
     "encoding), which may cause Unicode compatibility problems. Using C.UTF-8, "
     "C.utf8, or UTF-8 (if available) as alternative Unicode-compatible "
@@ -250,7 +250,7 @@ typedef struct _CandidateLocale {
     const char *locale_name; /* The locale to try as a coercion target */
 } _LocaleCoercionTarget;
 
-static _LocaleCoercionTarget _TARGET_LOCALES[] = {
+static const _LocaleCoercionTarget _TARGET_LOCALES[] = {
     {"C.UTF-8"},
     {"C.utf8"},
     {"UTF-8"},
@@ -818,6 +818,10 @@ pycore_init_types(PyInterpreterState *interp)
     status = _PyContext_Init(interp);
     if (_PyStatus_EXCEPTION(status)) {
         return status;
+    }
+
+    if (_Py_IsMainInterpreter(interp)) {
+        _PyXI_InitTypesMain();
     }
 
     status = _PyXI_InitTypes(interp);

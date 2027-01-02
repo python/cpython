@@ -1,0 +1,5 @@
+The error code data used by the :mod:`ssl` module to set
+:attr:`SSLError.library <ssl.SSLError.library>` and
+:attr:`SSLError.reason <ssl.SSLError.reason>` is now generated at build time
+from the headers of the OpenSSL-compatible library that the module is built
+against.

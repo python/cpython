@@ -2758,7 +2758,7 @@ PyImport_GetMagicNumber(void)
     return PYC_MAGIC_NUMBER_TOKEN;
 }
 
-extern const char * _PySys_ImplCacheTag;
+extern const char * const _PySys_ImplCacheTag;
 
 const char *
 PyImport_GetMagicTag(void)
@@ -4349,6 +4349,9 @@ _PyImport_ClearLazySubmodule(PyThreadState *tstate, PyObject *name, int bind)
                 if (value != NULL && value != Py_None) {
                     initializing = PyDict_SetDefaultRef(
                         _PyModule_GetDict(module), child, value, NULL) < 0 ? -1 : 0;
+                }
+                else if (value == NULL && PyErr_Occurred()) {
+                    initializing = -1;
                 }
                 Py_XDECREF(value);
             }

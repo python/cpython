@@ -171,7 +171,8 @@ on a per-module basis in Python 3.7 using a :mod:`__future__` import::
 
     from __future__ import annotations
 
-It will become the default in Python 3.10.
+This was originally planned to become the default in Python 3.10, but the
+change was delayed and ultimately canceled.  See :pep:`649` and :pep:`749`.
 
 .. seealso::
 

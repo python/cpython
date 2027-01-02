@@ -103,6 +103,8 @@ typedef struct {
 
 #ifdef MS_WINDOWS
 #define STATUS_SUCCESS                   ((NTSTATUS)0x00000000L)
+#define STATUS_INVALID_INFO_CLASS        ((NTSTATUS)0xC0000003L)
+#define STATUS_INFO_LENGTH_MISMATCH      ((NTSTATUS)0xC0000004L)
 #define STATUS_NO_MORE_ENTRIES           ((NTSTATUS)0x8000001AL)
 #endif
 
@@ -137,6 +139,7 @@ typedef struct {
 #define MAX_SET_TABLE_SIZE (1 << 20)  /* 1 million entries max for set iteration */
 #define MAX_FRAME_CHAIN_DEPTH (1024 + 512)  /* Iteration bound for frame chain walks */
 #define MAX_TASK_WAITER_WALK_TASKS (1 << 14)  /* Total-task bound for waiter walks */
+#define MAX_INTERPRETERS 256  /* Iteration bound for interpreter list walks */
 
 #ifndef MAX
 #define MAX(a, b) ((a) > (b) ? (a) : (b))
@@ -205,6 +208,7 @@ typedef struct {
     PyObject *func_name;
     PyObject *file_name;
     int first_lineno;
+    PyObject *first_lineno_obj;  // Shared by frames for this code object
     PyObject *linetable;  // bytes
     PyObject *last_frame_info;
     ptrdiff_t last_addrq;
@@ -371,6 +375,12 @@ typedef struct {
     UnwinderStats stats;  // statistics for performance analysis
     InterpreterTstateCacheEntry cached_tstates[INTERPRETER_THREAD_CACHE_SIZE];
     InterpreterGenerationCacheEntry cached_generations[INTERPRETER_THREAD_CACHE_SIZE];
+#ifdef MS_WINDOWS
+    int win_use_process_snapshot;
+    ULONG win_process_buffer_size;
+    void *win_process_buffer;
+    SYSTEM_PROCESS_INFORMATION *win_process_info;  // Points into win_process_buffer
+#endif
 #ifdef Py_GIL_DISABLED
     uint32_t tlbc_generation;
     _Py_hashtable_t *tlbc_cache;
@@ -467,6 +477,12 @@ typedef int (*interpreter_processor_func)(
     void *context
 );
 
+typedef int (*unwinder_interpreter_func)(
+    RemoteUnwinderObject *unwinder,
+    uintptr_t interpreter_addr,
+    void *context
+);
+
 
 /* ============================================================================
  * STRUCTSEQ DESCRIPTORS (extern declarations)
@@ -535,7 +551,8 @@ extern PyObject *make_frame_info(
     PyObject *file,
     PyObject *location,  // LocationInfo structseq or None for synthetic frames
     PyObject *func,
-    PyObject *opcode
+    PyObject *opcode,
+    PyObject *firstlineno
 );
 
 /* Line table parsing */
@@ -640,6 +657,7 @@ extern int collect_frames_with_cache(
 
 extern int iterate_threads(
     RemoteUnwinderObject *unwinder,
+    uintptr_t interpreter_addr,
     thread_processor_func processor,
     void *context
 );

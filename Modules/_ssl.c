@@ -132,20 +132,8 @@ static void _PySSLFixErrno(void) {
 #endif
 
 /* Include generated data (error codes) */
-/* See Tools/ssl/make_ssl_data.py for notes on adding a new version. */
-#if (OPENSSL_VERSION_NUMBER >= 0x40000000L)
-#  include "_ssl_data_40.h"
-#elif (OPENSSL_VERSION_NUMBER >= 0x30401000L)
-#  include "_ssl_data_36.h"
-#elif (OPENSSL_VERSION_NUMBER >= 0x30100000L)
-#  include "_ssl_data_340.h"
-#elif (OPENSSL_VERSION_NUMBER >= 0x30000000L)
-#  include "_ssl_data_300.h"
-#elif (OPENSSL_VERSION_NUMBER >= 0x10101000L)
-#  include "_ssl_data_111.h"
-#else
-#  error Unsupported OpenSSL version
-#endif
+/* See Tools/ssl/make_ssl_data.py. */
+#include "Modules/_ssl_data.h"
 
 #if (OPENSSL_VERSION_NUMBER >= 0x40000000L)
 /* OpenSSL 4.0 removed SSLv3 and the version-specific methods,
@@ -1014,7 +1002,17 @@ newPySSLSocket(PySSLContext *sslctx, PySocketSockObject *sock,
 #endif
     SSL_set_app_data(self->ssl, self);
     if (sock) {
+#ifdef OPENSSL_NO_SOCK
+        /* OpenSSL built without sockets has no SSL_set_fd(); TLS is only
+         * available through memory BIOs (ssl.SSLObject). */
+        PyErr_SetString(PyExc_NotImplementedError,
+                        "ssl over a raw socket fd is not supported; "
+                        "use ssl.SSLObject with memory BIOs instead");
+        Py_DECREF(self);
+        return NULL;
+#else
         SSL_set_fd(self->ssl, Py_SAFE_DOWNCAST(sock->sock_fd, SOCKET_T, int));
+#endif
     } else {
         /* BIOs are reference counted and SSL_set_bio borrows our reference.
          * To prevent a double free in memory_bio_dealloc() we need to take an
@@ -7057,7 +7055,7 @@ ssl_collect_certificates(const char *store_name)
  */
 
     HCERTSTORE hCollectionStore = NULL, hSystemStore = NULL;
-    static DWORD system_stores[] = {
+    static const DWORD system_stores[] = {
         CERT_SYSTEM_STORE_LOCAL_MACHINE,
         CERT_SYSTEM_STORE_LOCAL_MACHINE_ENTERPRISE,
         CERT_SYSTEM_STORE_LOCAL_MACHINE_GROUP_POLICY,
@@ -7707,8 +7705,8 @@ sslmodule_init_errorcodes(PyObject *module)
 {
     _sslmodulestate *state = get_ssl_state(module);
 
-    struct py_ssl_error_code *errcode;
-    struct py_ssl_library_code *libcode;
+    const struct py_ssl_error_code *errcode;
+    const struct py_ssl_library_code *libcode;
 
     /* Mappings for error codes */
     state->err_codes_to_names = PyDict_New();

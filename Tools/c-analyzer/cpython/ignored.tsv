@@ -233,15 +233,12 @@ Modules/_ctypes/cfield.c	-	ffi_type_void	-
 Modules/_datetimemodule.c	-	epoch	-
 Modules/_datetimemodule.c	-	max_fold_seconds	-
 Modules/_datetimemodule.c	datetime_isoformat	specs	-
-Modules/_datetimemodule.c	parse_hh_mm_ss_ff	correction	-
 Modules/_datetimemodule.c	time_isoformat	specs	-
 Modules/_datetimemodule.c	-	capi_types	-
 Modules/_datetimemodule.c	normalize_century	cache	-
-Modules/_decimal/_decimal.c	-	cond_map_template	-
 Modules/_decimal/_decimal.c	-	dec_signal_string	-
 Modules/_decimal/_decimal.c	-	dflt_ctx	-
 Modules/_decimal/_decimal.c	-	int_constants	-
-Modules/_decimal/_decimal.c	-	signal_map_template	-
 Modules/_decimal/_decimal.c	-	ssize_constants	-
 Modules/_elementtree.c	-	ExpatMemoryHandler	-
 Modules/_hashopenssl.c	-	py_hashes	-
@@ -257,7 +254,6 @@ Modules/_pickle.c	-	READ_WHOLE_LINE	-
 Modules/_sqlite/module.c	-	error_codes	-
 Modules/_sre/sre.c	pattern_repr	flag_names	-
 # XXX I'm pretty sure this is actually constant:
-Modules/_sre/sre_targets.h	-	sre_targets	-
 Modules/_sre.c	pattern_repr	flag_names	-
 Modules/_struct.c	-	bigendian_table	-
 Modules/_struct.c	-	lilendian_table	-
@@ -268,8 +264,6 @@ Modules/_tkinter.c	-	interp_count_key	-
 Modules/_tkinter.c	-	HeadFHCD_key	-
 Modules/_interpchannelsmodule.c	-	_channelid_end_recv	-
 Modules/_interpchannelsmodule.c	-	_channelid_end_send	-
-Modules/_zoneinfo.c	-	DAYS_BEFORE_MONTH	-
-Modules/_zoneinfo.c	-	DAYS_IN_MONTH	-
 Modules/_interpretersmodule.c	-	no_exception	-
 Modules/arraymodule.c	-	descriptors	-
 Modules/arraymodule.c	-	emptybuf	-
@@ -307,17 +301,6 @@ Modules/cjkcodecs/_codecs_tw.c	-	mapping_list	-
 Modules/cjkcodecs/_codecs_tw.c	-	_codec_list	-
 Modules/cjkcodecs/_codecs_tw.c	-	codec_list	-
 Modules/cjkcodecs/cjkcodecs.h	-	__methods	-
-Modules/cmathmodule.c	-	acos_special_values	-
-Modules/cmathmodule.c	-	acosh_special_values	-
-Modules/cmathmodule.c	-	asinh_special_values	-
-Modules/cmathmodule.c	-	atanh_special_values	-
-Modules/cmathmodule.c	-	cosh_special_values	-
-Modules/cmathmodule.c	-	exp_special_values	-
-Modules/cmathmodule.c	-	log_special_values	-
-Modules/cmathmodule.c	-	rect_special_values	-
-Modules/cmathmodule.c	-	sinh_special_values	-
-Modules/cmathmodule.c	-	sqrt_special_values	-
-Modules/cmathmodule.c	-	tanh_special_values	-
 Modules/config.c	-	_PyImport_Inittab	-
 Modules/config_bootstrap.c	-	_PyImport_Inittab	-
 Modules/faulthandler.c	-	faulthandler_handlers	-
@@ -325,23 +308,17 @@ Modules/getnameinfo.c	-	gni_afdl	-
 Modules/hmacmodule.c	-	py_hmac_static_hinfo	-
 Modules/posixmodule.c	os_getxattr_impl	buffer_sizes	-
 Modules/posixmodule.c	os_listxattr_impl	buffer_sizes	-
-Modules/posixmodule.c	-	posix_constants_confstr	-
-Modules/posixmodule.c	-	posix_constants_pathconf	-
-Modules/posixmodule.c	-	posix_constants_sysconf	-
 Modules/pyexpat.c	-	ExpatMemoryHandler	-
-Modules/pyexpat.c	-	error_info_of	-
 Modules/pyexpat.c	-	handler_info	-
 Modules/termios.c	-	termios_constants	-
 Modules/timemodule.c	init_timezone	YEAR	-
 Modules/unicodedata.c	unicodedata_create_capi	capi	-
 Objects/bytearrayobject.c	-	_PyByteArray_empty_string	-
 Objects/complexobject.c	-	c_1	-
-Objects/exceptions.c	-	static_exceptions	-
-Objects/genobject.c	-	ASYNC_GEN_IGNORED_EXIT_MSG	-
-Objects/genobject.c	-	NON_INIT_CORO_MSG	-
 Objects/genobject.c	gen_getstate	state_strings	-
 Objects/genobject.c	cr_getstate	state_strings	-
 Objects/genobject.c	ag_getstate	state_strings	-
+Objects/genobject.c	async_gen_awaitable_state	state_strings	-
 Objects/longobject.c	-	_PyLong_DigitValue	-
 Objects/longobject.c	-	PyLong_LAYOUT	-
 Objects/object.c	-	_Py_SwappedOp	-
@@ -359,26 +336,16 @@ Objects/typeobject.c	-	name_op	-
 Objects/typeobject.c	-	slotdefs	-
 # It initialized only once when main interpeter starts
 Objects/typeobject.c	-	slotdefs_dups	-
-Objects/unicodeobject.c	-	stripfuncnames	-
-Objects/unicodeobject.c	-	utf7_category	-
-Objects/unicodeobject.c	unicode_decode_call_errorhandler_wchar	argparse	-
-Objects/unicodeobject.c	unicode_decode_call_errorhandler_writer	argparse	-
-Objects/unicodeobject.c	unicode_encode_call_errorhandler	argparse	-
-Objects/unicodeobject.c	unicode_translate_call_errorhandler	argparse	-
 Parser/parser.c	-	reserved_keywords	-
 Parser/parser.c	-	soft_keywords	-
-Parser/lexer/lexer.c	-	type_comment_prefix	-
 Python/Python-ast.c	add_ast_annotations	builtin_types	const array of pointers to static builtin types
 Python/ceval.c	-	_PyEval_BinaryOps	-
 Python/ceval.c	-	_Py_INTERPRETER_TRAMPOLINE_INSTRUCTIONS	-
 Python/ceval.c	-	_Py_INTERPRETER_TRAMPOLINE_INSTRUCTIONS_PTR	-
 Python/codecs.c	-	Py_hexdigits	-
-Python/codecs.c	-	codecs_builtin_error_handlers	-
 Python/codecs.c	-	ucnhash_capi	-
 Python/codecs.c	_PyCodec_InitRegistry	methods	-
 Python/compile.c	-	NO_LOCATION	-
-Python/dynload_shlib.c	-	_PyImport_DynLoadFiletab	-
-Python/dynload_stub.c	-	_PyImport_DynLoadFiletab	-
 Python/frozen.c	-	aliases	-
 Python/frozen.c	-	bootstrap_modules	-
 Python/frozen.c	-	stdlib_modules	-
@@ -389,7 +356,6 @@ Python/frozen.c	-	_PyImport_FrozenStdlib	-
 Python/frozen.c	-	_PyImport_FrozenTest	-
 Python/getopt.c	-	longopts	-
 Python/import.c	-	_PyImport_Inittab	-
-Python/import.c	-	_PySys_ImplCacheTag	-
 Python/intrinsics.c	-	_PyIntrinsics_UnaryFunctions	-
 Python/intrinsics.c	-	_PyIntrinsics_BinaryFunctions	-
 Python/lock.c	-	TIME_TO_BE_FAIR_NS	-
@@ -400,18 +366,13 @@ Python/perf_trampoline.c	-	_Py_perfmap_callbacks	-
 Python/perf_jit_trampoline.c	-	_Py_perfmap_jit_callbacks	-
 Python/perf_jit_trampoline.c	-	perf_jit_map_state	-
 Python/pyhash.c	-	PyHash_Func	-
-Python/pylifecycle.c	-	_C_LOCALE_WARNING	-
 Python/pylifecycle.c	-	_PyOS_mystrnicmp_hack	-
-Python/pylifecycle.c	-	_TARGET_LOCALES	-
 Python/pylifecycle.c	-	INTERPRETER_TRAMPOLINE_CODEDEF	-
 Python/pystate.c	-	initial	-
 Python/specialize.c	-	adaptive_opcodes	-
 Python/specialize.c	-	cache_requirements	-
 Python/specialize.c	-	binaryop_extend_descrs	-
-Python/stdlib_module_names.h	-	_Py_stdlib_module_names	-
 Python/sysmodule.c	-	perf_map_state	-
-Python/sysmodule.c	-	_PySys_ImplCacheTag	-
-Python/sysmodule.c	-	_PySys_ImplName	-
 Python/sysmodule.c	-	whatstrings	-
 Python/optimizer.c	-	_PyUOpExecutor_Type	-
 Python/optimizer.c	-	_PyOptimizer_Default	-
@@ -678,7 +639,6 @@ Modules/_xxtestfuzz/fuzzer.c	LLVMFuzzerTestOneInput	ELEMENTTREE_PARSEWHOLE_INITI
 # XXX Fix the analyzer.
 
 ## forward/extern references
-Include/internal/pycore_importdl.h	-	_PyImport_DynLoadFiletab	-
 Include/py_curses.h	-	PyCurses_API	-
 Include/pydecimal.h	-	_decimal_api	-
 Modules/_io/fileio.c	-	_Py_open_cloexec_works	-

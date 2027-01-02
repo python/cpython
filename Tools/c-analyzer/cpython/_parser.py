@@ -71,7 +71,7 @@ EXCLUDED = format_conf_lines([
     'Python/thread_pthread_stubs.h',
 
     # only huge constants (safe but parsing is slow)
-    'Modules/_ssl_data_*.h',
+    'Modules/_ssl_data*.h',
     'Modules/cjkcodecs/mappings_*.h',
     'Modules/unicodedata_db.h',
     'Modules/unicodename_db.h',
@@ -344,9 +344,7 @@ MAX_SIZES = {
     _abs('Python/stdlib_module_names.h'): (5_000, 500),
 
     # These large files are currently ignored (see above).
-    _abs('Modules/_ssl_data_31.h'): (80_000, 10_000),
-    _abs('Modules/_ssl_data_300.h'): (80_000, 10_000),
-    _abs('Modules/_ssl_data_111.h'): (80_000, 10_000),
+    _abs('Modules/_ssl_data.h'): (80_000, 10_000),
     _abs('Modules/cjkcodecs/mappings_*.h'): (160_000, 2_000),
     _abs('Modules/clinic/_testclinic.c.h'): (180_000, 5_500),
     _abs('Modules/unicodedata_db.h'): (180_000, 3_000),

@@ -5,7 +5,6 @@
 Doc/library/ast.rst
 Doc/library/logging.config.rst
 Doc/library/logging.handlers.rst
-Doc/library/multiprocessing.rst
 Doc/library/optparse.rst
 Doc/library/pickletools.rst
 Doc/library/pyexpat.rst

@@ -1065,7 +1065,7 @@ sys__is_immortal_impl(PyObject *module, PyObject *op)
  * Cached interned string objects used for calling the profile and
  * trace functions.
  */
-static PyObject *whatstrings[8] = {
+static PyObject * const whatstrings[8] = {
    &_Py_ID(call),
    &_Py_ID(exception),
    &_Py_ID(line),
@@ -1134,6 +1134,11 @@ trace_trampoline(PyObject *self, PyFrameObject *frame,
     }
     else {
         Py_DECREF(result);
+        if (what == PyTrace_CALL) {
+            // The frame of a resumed generator or coroutine can still have
+            // the local trace function set before it was suspended.
+            Py_CLEAR(frame->f_trace);
+        }
     }
     return 0;
 }
@@ -3696,13 +3701,13 @@ make_version_info(PyThreadState *tstate)
 #ifndef _PY_IMPL_NAME
 #define _PY_IMPL_NAME "cpython"
 #endif
-const char *_PySys_ImplName = _PY_IMPL_NAME;
+const char * const _PySys_ImplName = _PY_IMPL_NAME;
 #ifndef _PY_IMPL_CACHE_TAG
 #define MAJOR Py_STRINGIFY(PY_MAJOR_VERSION)
 #define MINOR Py_STRINGIFY(PY_MINOR_VERSION)
 #define _PY_IMPL_CACHE_TAG _PY_IMPL_NAME "-" MAJOR MINOR
 #endif
-const char *_PySys_ImplCacheTag = _PY_IMPL_CACHE_TAG;
+const char * const _PySys_ImplCacheTag = _PY_IMPL_CACHE_TAG;
 #ifdef MAJOR
 #undef MAJOR
 #endif

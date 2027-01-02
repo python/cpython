@@ -3,6 +3,7 @@
 import concurrent.futures
 import contextlib
 import functools
+import gc
 import io
 import multiprocessing
 import os
@@ -16,6 +17,7 @@ except ImportError:
     ssl = None
 import subprocess
 import sys
+import textwrap
 import threading
 import time
 import types
@@ -35,6 +37,7 @@ from multiprocessing.util import _cleanup_tests as multiprocessing_cleanup_tests
 from test.test_asyncio import utils as test_utils
 from test import support
 from test.support import os_helper
+from test.support import script_helper
 from test.support import socket_helper
 from test.support import threading_helper
 from test.support import ALWAYS_EQ, LARGEST, SMALLEST
@@ -354,6 +357,25 @@ class EventLoopTestsMixin:
         t.join()
         self.assertEqual(results, ['hello', 'world'])
 
+    def _run_loop_until_thread_done(self, target):
+        # Run the loop until the target() call finishes in a thread.
+        # The exception target() raises, if any, shall be carried over to
+        # the caller's thread.
+
+        def run_in_thread():
+            try:
+                target()
+            finally:
+                self.loop.call_soon_threadsafe(self.loop.stop)
+
+        with threading_helper.catch_threading_exception() as cm:
+            t = threading.Thread(target=run_in_thread)
+            t.start()
+            self.loop.run_forever()
+            t.join()
+            if cm.exc_value is not None:
+                raise cm.exc_value
+
     def test_call_soon_threadsafe_handle_block_check_cancelled(self):
         results = []
 
@@ -373,13 +395,8 @@ class EventLoopTestsMixin:
             # until it finishes
             self.assertFalse(handle.cancelled())
             self.assertTrue(callback_finished.is_set())
-            self.loop.call_soon_threadsafe(self.loop.stop)
 
-        t = threading.Thread(target=run_in_thread)
-        t.start()
-
-        self.loop.run_forever()
-        t.join()
+        self._run_loop_until_thread_done(run_in_thread)
         self.assertEqual(results, ['hello'])
 
     def test_call_soon_threadsafe_handle_block_cancellation(self):
@@ -401,13 +418,8 @@ class EventLoopTestsMixin:
             # it finishes
             handle.cancel()
             self.assertTrue(callback_finished.is_set())
-            self.loop.call_soon_threadsafe(self.loop.stop)
 
-        t = threading.Thread(target=run_in_thread)
-        t.start()
-
-        self.loop.run_forever()
-        t.join()
+        self._run_loop_until_thread_done(run_in_thread)
         self.assertEqual(results, ['hello'])
 
     def test_call_soon_threadsafe_handle_cancel_same_thread(self):
@@ -433,13 +445,8 @@ class EventLoopTestsMixin:
             # it runs to completion
             self.assertTrue(handle.cancelled())
             self.assertTrue(callback_finished.is_set())
-            self.loop.call_soon_threadsafe(self.loop.stop)
 
-        t = threading.Thread(target=run_in_thread)
-        t.start()
-
-        self.loop.run_forever()
-        t.join()
+        self._run_loop_until_thread_done(run_in_thread)
         self.assertEqual(results, ['hello'])
 
     def test_call_soon_threadsafe_handle_cancel_other_thread(self):
@@ -453,22 +460,20 @@ class EventLoopTestsMixin:
             self.loop.stop()
 
         def run_in_thread():
-            handle = self.loop.call_soon_threadsafe(callback, 'hello')
-            # handle can be cancelled from other thread if not started yet
-            self.assertIsInstance(handle, events._ThreadSafeHandle)
-            handle.cancel()
-            self.assertTrue(handle.cancelled())
-            self.assertFalse(callback_finished.is_set())
-            ev.set()
-            self.loop.call_soon_threadsafe(self.loop.stop)
+            try:
+                handle = self.loop.call_soon_threadsafe(callback, 'hello')
+                # handle can be cancelled from other thread if not started yet
+                self.assertIsInstance(handle, events._ThreadSafeHandle)
+                handle.cancel()
+                self.assertTrue(handle.cancelled())
+                self.assertFalse(callback_finished.is_set())
+            finally:
+                ev.set()
 
         # block the main loop until the callback is added and cancelled in the
         # other thread
         self.loop.call_soon(ev.wait)
-        t = threading.Thread(target=run_in_thread)
-        t.start()
-        self.loop.run_forever()
-        t.join()
+        self._run_loop_until_thread_done(run_in_thread)
         self.assertEqual(results, [])
         self.assertFalse(callback_finished.is_set())
 
@@ -3334,6 +3339,11 @@ class HandleTests(test_utils.TestCase):
             'source_traceback': h._source_traceback,
         })
 
+        # the exception must not be part of a reference cycle
+        exc = self.loop.call_exception_handler.call_args[0][0]['exception']
+        self.loop.reset_mock()
+        self.assertEqual(gc.get_referrers(exc), [])
+
     def test_handle_weakref(self):
         wd = weakref.WeakValueDictionary()
         h = asyncio.Handle(lambda: None, (), self.loop)
@@ -4021,6 +4031,33 @@ else:
 
         Task = asyncio.tasks._CTask
         Future = asyncio.futures._CFuture
+
+class UnclosedEventLoopTests(unittest.TestCase):
+
+    def check_unclosed_warning(self, code):
+        rc, out, err = script_helper.assert_python_ok(
+            '-W', 'always::ResourceWarning', '-c', code)
+        self.assertEqual(err.count(b'ResourceWarning: unclosed event loop'),
+                         1, err)
+        self.assertNotIn(b'Exception ignored', err)
+
+    def test_unclosed_loop_at_exit(self):
+        self.check_unclosed_warning(textwrap.dedent("""
+            import asyncio
+            loop = asyncio.new_event_loop()
+            loop.run_until_complete(asyncio.sleep(0))
+        """))
+
+    def test_unclosed_current_loop_at_exit(self):
+        # gh-141262: an unclosed loop set as the current event loop
+        # must emit a ResourceWarning at interpreter exit
+        self.check_unclosed_warning(textwrap.dedent("""
+            import asyncio
+            loop = asyncio.new_event_loop()
+            asyncio.set_event_loop(loop)
+            loop.run_until_complete(asyncio.sleep(0))
+        """))
+
 
 class TestServer(unittest.TestCase):
 

@@ -1071,14 +1071,6 @@ set_version_unlocked(PyTypeObject *tp, unsigned int version)
 {
     assert(version == 0 || (tp->tp_versions_used != _Py_ATTR_CACHE_UNUSED));
 #ifndef Py_GIL_DISABLED
-    PyInterpreterState *interp = _PyInterpreterState_GET();
-    // lookup the old version and set to null
-    if (tp->tp_version_tag != 0) {
-        PyTypeObject **slot =
-            interp->types.type_version_cache
-            + (tp->tp_version_tag % TYPE_VERSION_CACHE_SIZE);
-        *slot = NULL;
-    }
     if (version) {
         tp->tp_versions_used++;
     }
@@ -1088,14 +1080,6 @@ set_version_unlocked(PyTypeObject *tp, unsigned int version)
     }
 #endif
     FT_ATOMIC_STORE_UINT_RELAXED(tp->tp_version_tag, version);
-#ifndef Py_GIL_DISABLED
-    if (version != 0) {
-        PyTypeObject **slot =
-            interp->types.type_version_cache
-            + (version % TYPE_VERSION_CACHE_SIZE);
-        *slot = tp;
-    }
-#endif
 }
 
 void
@@ -1261,67 +1245,12 @@ type_mro_modified(PyTypeObject *type, PyObject *bases)
     }
 }
 
-/*
-The Tier 2 interpreter requires looking up the type object by the type version, so it can install
-watchers to understand when they change.
-
-So we add a global cache from type version to borrowed references of type objects.
-
-This is similar to func_version_cache.
-*/
-
 void
 _PyType_SetVersion(PyTypeObject *tp, unsigned int version)
 {
     BEGIN_TYPE_LOCK();
     set_version_unlocked(tp, version);
     END_TYPE_LOCK();
-}
-
-PyTypeObject *
-_PyType_LookupByVersion(unsigned int version)
-{
-#ifdef Py_GIL_DISABLED
-    return NULL;
-#else
-    switch (version) {
-        case _Py_TYPE_VERSION_INT:
-            return &PyLong_Type;
-        case _Py_TYPE_VERSION_FLOAT:
-            return &PyFloat_Type;
-        case _Py_TYPE_VERSION_LIST:
-            return &PyList_Type;
-        case _Py_TYPE_VERSION_TUPLE:
-            return &PyTuple_Type;
-        case _Py_TYPE_VERSION_STR:
-            return &PyUnicode_Type;
-        case _Py_TYPE_VERSION_SET:
-            return &PySet_Type;
-        case _Py_TYPE_VERSION_FROZEN_SET:
-            return &PyFrozenSet_Type;
-        case _Py_TYPE_VERSION_DICT:
-            return &PyDict_Type;
-        case _Py_TYPE_VERSION_BYTEARRAY:
-            return &PyByteArray_Type;
-        case _Py_TYPE_VERSION_BYTES:
-            return &PyBytes_Type;
-        case _Py_TYPE_VERSION_COMPLEX:
-            return &PyComplex_Type;
-        case _Py_TYPE_VERSION_FROZENDICT:
-            return &PyFrozenDict_Type;
-        default:
-            break;
-    }
-
-    PyInterpreterState *interp = _PyInterpreterState_GET();
-    PyTypeObject **slot =
-        interp->types.type_version_cache
-        + (version % TYPE_VERSION_CACHE_SIZE);
-    if (*slot && (*slot)->tp_version_tag == version) {
-        return *slot;
-    }
-    return NULL;
-#endif
 }
 
 #define MAX_VERSIONS_PER_CLASS 1000
@@ -3992,7 +3921,7 @@ _PyObject_SetDict(PyObject *obj, PyObject *value)
     Py_BEGIN_CRITICAL_SECTION(obj);
     // gh-133980: To prevent use-after-free from other threads that reference
     // the __dict__
-    _PyObject_XSetRefDelayed(dictptr, Py_NewRef(value));
+    _PyObject_XSetRefDelayed(dictptr, Py_XNewRef(value));
     Py_END_CRITICAL_SECTION();
     return 0;
 }
@@ -7955,6 +7884,16 @@ _PyType_GetSlotNames(PyTypeObject *cls)
         return slotnames;
     }
 
+    /* The slot names cannot be cached in an immutable type: don't call
+       copyreg._slotnames() each time if no class in the MRO has slots. */
+    if (cls->tp_flags & Py_TPFLAGS_IMMUTABLETYPE) {
+        PyObject *slots = _PyType_LookupRef(cls, &_Py_ID(__slots__));
+        if (slots == NULL) {
+            Py_RETURN_NONE;
+        }
+        Py_DECREF(slots);
+    }
+
     /* The class does not have the slot names cached yet. */
     copyreg = import_copyreg();
     if (copyreg == NULL)
@@ -11249,7 +11188,7 @@ slot_tp_setattro(PyObject *self, PyObject *name, PyObject *value)
     return 0;
 }
 
-static PyObject *name_op[] = {
+static PyObject * const name_op[] = {
     &_Py_ID(__lt__),
     &_Py_ID(__le__),
     &_Py_ID(__eq__),
@@ -13136,6 +13075,10 @@ supercheck(PyTypeObject *type, PyObject *obj)
 PyObject *
 _PySuper_Lookup(PyTypeObject *su_type, PyObject *su_obj, PyObject *name, int *method)
 {
+    if (su_obj == Py_None) {
+        /* Like super_init_impl(), treat None as an unbound super. */
+        return do_super_lookup(NULL, su_type, su_obj, NULL, name, method);
+    }
     PyTypeObject *su_obj_type = supercheck(su_type, su_obj);
     if (su_obj_type == NULL) {
         return NULL;

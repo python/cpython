@@ -83,22 +83,13 @@ PyType_Spec cthunk_spec = {
  * slower.
  */
 static int
-TryAddRef(PyObject *cnv, CDataObject *obj)
+NeedsComAddRef(PyObject *cnv)
 {
-    IUnknown *punk;
     PyObject *attrdict = _PyType_GetDict((PyTypeObject *)cnv);
     if (!attrdict) {
         return 0;
     }
-    int r = PyDict_Contains(attrdict, &_Py_ID(_needs_com_addref_));
-    if (r <= 0) {
-        return r;
-    }
-
-    punk = *(IUnknown **)obj->b_ptr;
-    if (punk)
-        punk->lpVtbl->AddRef(punk);
-    return 0;
+    return PyDict_Contains(attrdict, &_Py_ID(_needs_com_addref_));
 }
 #endif
 
@@ -177,13 +168,24 @@ static void _CallPythonObject(ctypes_state *st,
                 Py_DECREF(obj);
                 goto Error;
             }
-            memcpy(obj->b_ptr, *pArgs, info->size);
-            args[i] = (PyObject *)obj;
 #ifdef MS_WIN32
-            if (TryAddRef(cnv, obj) < 0) {
+            // A finalizer must not see a borrowed pointer if the lookup fails.
+            int needs_addref = NeedsComAddRef(cnv);
+            if (needs_addref < 0) {
+                Py_DECREF(obj);
                 goto Error;
             }
 #endif
+            memcpy(obj->b_ptr, *pArgs, info->size);
+#ifdef MS_WIN32
+            if (needs_addref) {
+                IUnknown *punk = *(IUnknown **)obj->b_ptr;
+                if (punk) {
+                    punk->lpVtbl->AddRef(punk);
+                }
+            }
+#endif
+            args[i] = (PyObject *)obj;
         } else {
             PyErr_Format(PyExc_TypeError,
                          "cannot build parameter of type %R", cnv);
@@ -426,7 +428,7 @@ closure_alloc_init(void *Py_UNUSED(arg))
     // dlmalloc allocator initializes itself exactly once, avoiding data races
     // between threads that don't share a GIL.
     void *codeloc = NULL;
-    void *ptr = Py_ffi_closure_alloc(sizeof(void *), &codeloc);
+    void *ptr = Py_ffi_closure_alloc(sizeof(ffi_closure), &codeloc);
     if (ptr == NULL) {
         return -1;
     }
@@ -572,6 +574,13 @@ CThunkObject *_ctypes_alloc_callback(ctypes_state *st,
                      "ffi_prep_closure failed with %d", result);
         goto error;
     }
+
+#if defined(MS_WIN32) && !defined(MS_WINDOWS_DESKTOP)
+    if (Py_ffi_closure_make_executable(p->pcl_write,
+                                       sizeof(ffi_closure)) < 0) {
+        goto error;
+    }
+#endif
 
     p->converters = Py_NewRef(converters);
     p->callable = Py_NewRef(callable);

@@ -1,7 +1,7 @@
 /* zlibmodule.c -- gzip-compatible data compression */
 /* See http://zlib.net/ */
 
-/* Windows users:  read Python's PCbuild\readme.txt */
+/* Windows users:  read Python's Platforms\Windows\readme.txt */
 
 #ifndef Py_BUILD_CORE_BUILTIN
 #  define Py_BUILD_CORE_MODULE 1

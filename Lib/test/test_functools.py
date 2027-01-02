@@ -1290,6 +1290,19 @@ class TestCmpToKeyC(TestCmpToKey, unittest.TestCase):
             self, type(c_functools.cmp_to_key(None))
         )
 
+    def test_obj_readonly(self):
+        # gh-162856: Replacing .obj during a comparison could free an object
+        # which the comparison function was still using.
+        key = self.cmp_to_key(list.count)
+        value = [1, 2]
+        for k in key, key(value):
+            obj = k.obj
+            with self.assertRaises(AttributeError):
+                k.obj = None
+            with self.assertRaises(AttributeError):
+                del k.obj
+            self.assertIs(k.obj, obj)
+
 
 class TestCmpToKeyPy(TestCmpToKey, unittest.TestCase):
     cmp_to_key = staticmethod(py_functools.cmp_to_key)
@@ -3755,6 +3768,13 @@ class TestCachedProperty(unittest.TestCase):
         item = CachedCostItem()
         self.assertEqual(item.cost, 2)
         self.assertEqual(item.cost, 2) # not 3
+
+        item.cost = 42
+        self.assertEqual(item.cost, 42)
+
+        del item.cost
+        self.assertEqual(item.cost, 3)
+        self.assertEqual(item.cost, 3) # not 4
 
     def test_cached_attribute_name_differs_from_func_name(self):
         item = OptionallyCachedCostItem()

@@ -1,0 +1,2 @@
+Update bundled liblzma to version 5.8.5 (from XZ Utils).
+Patch by Hugo van Kemenade.

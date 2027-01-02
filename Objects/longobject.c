@@ -1881,22 +1881,21 @@ static digit
 v_isub(digit *x, Py_ssize_t m, digit *y, Py_ssize_t n)
 {
     Py_ssize_t i;
-    digit borrow = 0;
+    stwodigits acc = 0;
 
     assert(m >= n);
+    /* After each shift, acc is the negated borrow (0 or -1). */
     for (i = 0; i < n; ++i) {
-        borrow = x[i] - y[i] - borrow;
-        x[i] = borrow & PyLong_MASK;
-        borrow >>= PyLong_SHIFT;
-        borrow &= 1;            /* keep only 1 sign bit */
+        acc += (stwodigits)x[i] - y[i];
+        x[i] = (digit)acc & PyLong_MASK;
+        acc = Py_ARITHMETIC_RIGHT_SHIFT(stwodigits, acc, PyLong_SHIFT);
     }
-    for (; borrow && i < m; ++i) {
-        borrow = x[i] - borrow;
-        x[i] = borrow & PyLong_MASK;
-        borrow >>= PyLong_SHIFT;
-        borrow &= 1;
+    for (; acc && i < m; ++i) {
+        acc += (stwodigits)x[i];
+        x[i] = (digit)acc & PyLong_MASK;
+        acc = Py_ARITHMETIC_RIGHT_SHIFT(stwodigits, acc, PyLong_SHIFT);
     }
-    return borrow;
+    return (digit)-acc;
 }
 
 /* Shift digit vector a[0:m] d bits left, with 0 <= d < PyLong_SHIFT.  Put
@@ -3927,7 +3926,7 @@ x_sub(PyLongObject *a, PyLongObject *b)
     PyLongObject *z;
     Py_ssize_t i;
     int sign = 1;
-    digit borrow = 0;
+    stwodigits acc = 0;
 
     /* Ensure a is the larger of the two: */
     if (size_a < size_b) {
@@ -3954,20 +3953,17 @@ x_sub(PyLongObject *a, PyLongObject *b)
     if (z == NULL)
         return NULL;
     for (i = 0; i < size_b; ++i) {
-        /* The following assumes unsigned arithmetic
-           works module 2**N for some N>PyLong_SHIFT. */
-        borrow = a->long_value.ob_digit[i] - b->long_value.ob_digit[i] - borrow;
-        z->long_value.ob_digit[i] = borrow & PyLong_MASK;
-        borrow >>= PyLong_SHIFT;
-        borrow &= 1; /* Keep only one sign bit */
+        acc += ((stwodigits)a->long_value.ob_digit[i]
+                - b->long_value.ob_digit[i]);
+        z->long_value.ob_digit[i] = (digit)acc & PyLong_MASK;
+        acc = Py_ARITHMETIC_RIGHT_SHIFT(stwodigits, acc, PyLong_SHIFT);
     }
     for (; i < size_a; ++i) {
-        borrow = a->long_value.ob_digit[i] - borrow;
-        z->long_value.ob_digit[i] = borrow & PyLong_MASK;
-        borrow >>= PyLong_SHIFT;
-        borrow &= 1; /* Keep only one sign bit */
+        acc += (stwodigits)a->long_value.ob_digit[i];
+        z->long_value.ob_digit[i] = (digit)acc & PyLong_MASK;
+        acc = Py_ARITHMETIC_RIGHT_SHIFT(stwodigits, acc, PyLong_SHIFT);
     }
-    assert(borrow == 0);
+    assert(acc == 0);
     if (sign < 0) {
         _PyLong_FlipSign(z);
     }
@@ -4007,7 +4003,7 @@ long_add(PyLongObject *a, PyLongObject *b)
     return z;
 }
 
-_PyStackRef
+extern inline _PyStackRef
 _PyCompactLong_Add(PyLongObject *a, PyLongObject *b)
 {
     assert(_PyLong_BothAreCompact(a, b));
@@ -4052,7 +4048,7 @@ long_sub(PyLongObject *a, PyLongObject *b)
     return z;
 }
 
-_PyStackRef
+extern inline _PyStackRef
 _PyCompactLong_Subtract(PyLongObject *a, PyLongObject *b)
 {
     assert(_PyLong_BothAreCompact(a, b));
@@ -4507,7 +4503,7 @@ long_mul(PyLongObject *a, PyLongObject *b)
 
 /* This function returns NULL if the result is not compact,
  * or if it fails to allocate, but never raises */
-_PyStackRef
+extern inline _PyStackRef
 _PyCompactLong_Multiply(PyLongObject *a, PyLongObject *b)
 {
     assert(_PyLong_BothAreCompact(a, b));
@@ -4739,20 +4735,147 @@ l_mod(PyLongObject *v, PyLongObject *w, PyLongObject **pmod)
     return 0;
 }
 
+/* Floor division for longs that are not both single-digit longs.
+   Not inlined to keep long_div() fast for single-digit longs. */
+static Py_NO_INLINE PyObject *
+large_floor_div(PyLongObject *a, PyLongObject *b)
+{
+    Py_ssize_t size_a = _PyLong_DigitCount(a);
+    Py_ssize_t size_b = _PyLong_DigitCount(b);
+    PyLongObject *div;
+
+    if (size_a >= 2 && (size_b == size_a || size_b == size_a - 1)) {
+        /* Try to find the quotient with a single division of the leading
+           digits.  With n = size_a - 2 and B = PyLong_BASE**n let
+
+               |a| = x * B + a0, 0 <= a0 < B
+               |b| = y * B + b0, 0 <= b0 < B
+               q, r = divmod(x, y)
+
+           |a| // |b| can't be greater than q, because k * |b| <= |a| implies
+           k * y <= x for every integer k.  It is equal to q if
+
+               |a| - q * |b| = r * B + a0 - q * b0 >= (r - q) * B + q
+
+           is not negative, which is certain if r >= q or n = 0.  If the
+           quotient is small then r < q is very unlikely.
+
+           In both cases this remainder is 0 if and only if r is 0, because
+           q and r can't both be 0. */
+        twodigits x = ((twodigits)a->long_value.ob_digit[size_a-1]
+                       << PyLong_SHIFT) | a->long_value.ob_digit[size_a-2];
+        twodigits y = b->long_value.ob_digit[size_b-1];
+        if (size_b == size_a) {
+            y = (y << PyLong_SHIFT) | b->long_value.ob_digit[size_b-2];
+        }
+        twodigits q = x / y;
+        stwodigits t = (stwodigits)(x % y);
+        Py_ssize_t i = size_a - 2;
+        if (q < PyLong_BASE || i == 0) {
+            /* If r < q, the leading digits are not enough. t starts as r. Take
+               the lower digits into account one at a time, most significant first.
+               After the digits at index i and above have been used, with
+               C = PyLong_BASE**i,
+
+                   |a| - q * |b| = t * C + a1 - q * b1,  0 <= a1, b1 < C
+
+               which is greater than (t - q) * C and less than (t + 1) * C.
+               So if t >= q the quotient is q, and if t < 0 it is less than
+               q.  Otherwise 0 <= t < q < PyLong_BASE: use the next digit, or
+               stop if there is none, in which case the remainder is t.  A
+               step is inconclusive with probability about 1/PyLong_BASE,
+               unless b divides a almost exactly.
+
+               If t < 0 then it was at least 0 one digit earlier, so
+               |a| - q * |b| > -q * B.  Since |b| >= y * B, the quotient is
+               q - 1 if q <= y, and the remainder is not 0. */
+            const digit *pa = a->long_value.ob_digit;
+            const digit *pb = b->long_value.ob_digit;
+            while (t >= 0 && t < (stwodigits)q && i > 0) {
+                --i;
+                t = t * PyLong_BASE + pa[i] - (stwodigits)q * pb[i];
+            }
+            if (t >= 0 || q <= y) {
+                stwodigits z = (stwodigits)q - (t < 0);
+                if (!_PyLong_SameSign(a, b)) {
+                    z = -z - (t != 0);  /* round down */
+                }
+                return (PyObject *)_PyLong_FromSTwoDigits(z);
+            }
+        }
+    }
+
+#if WITH_PYLONG_MODULE
+    if (size_b > 300 && (size_a - size_b) > 150) {
+        /* Switch to _pylong.int_divmod(). See comments in l_divmod(). */
+        if (pylong_int_divmod(a, b, &div, NULL) < 0) {
+            return NULL;
+        }
+        return (PyObject *)div;
+    }
+#endif
+    if (size_b == 0) {
+        PyErr_SetString(PyExc_ZeroDivisionError, "division by zero");
+        return NULL;
+    }
+    if (size_a < size_b) {
+        /* |a| < |b|. */
+        if (size_a == 0 || _PyLong_SameSign(a, b)) {
+            return _PyLong_GetZero();
+        }
+        return PyLong_FromLong(-1);
+    }
+
+    /* Divide |a| by |b|.  Unlike l_divmod(), don't adjust the remainder:
+       all that matters is whether it is zero. */
+    int exact;
+    if (size_b == 1) {
+        digit rem;
+        div = divrem1(a, b->long_value.ob_digit[0], &rem);
+        if (div == NULL) {
+            return NULL;
+        }
+        exact = (rem == 0);
+    }
+    else {
+        PyLongObject *rem;
+        div = x_divrem(a, b, &rem);
+        if (div == NULL) {
+            return NULL;
+        }
+        exact = _PyLong_IsZero(rem);
+        Py_DECREF(rem);
+    }
+    if (!_PyLong_SameSign(a, b)) {
+        if (!exact) {
+            /* Round down: add 1 to |div|, in place if there is no carry. */
+            if (!_PyLong_IsZero(div)
+                && div->long_value.ob_digit[0] < PyLong_MASK)
+            {
+                div->long_value.ob_digit[0]++;
+            }
+            else {
+                Py_SETREF(div,
+                          long_add(div, (PyLongObject *)_PyLong_GetOne()));
+                if (div == NULL) {
+                    return NULL;
+                }
+            }
+        }
+        _PyLong_Negate(&div);
+    }
+    return (PyObject *)maybe_small_long(div);
+}
+
 static PyObject *
 long_div(PyObject *a, PyObject *b)
 {
-    PyLongObject *div;
-
     CHECK_BINOP(a, b);
 
     if (_PyLong_DigitCount((PyLongObject*)a) == 1 && _PyLong_DigitCount((PyLongObject*)b) == 1) {
         return fast_floor_div((PyLongObject*)a, (PyLongObject*)b);
     }
-
-    if (l_divmod((PyLongObject*)a, (PyLongObject*)b, &div, NULL) < 0)
-        div = NULL;
-    return (PyObject *)div;
+    return large_floor_div((PyLongObject*)a, (PyLongObject*)b);
 }
 
 /* PyLong/PyLong -> float, with correctly rounded result. */

@@ -11,7 +11,7 @@
 #include "pycore_fileutils_windows.h" // _Py_AbsolutePath_To_RelativePath()
 #include <windows.h>
 
-const char *_PyImport_DynLoadFiletab[] = {
+const char * const _PyImport_DynLoadFiletab[] = {
     PYD_TAGGED_SUFFIX,
 #ifdef PYD_COMPATIBLE_TAGGED_SUFFIX
     PYD_COMPATIBLE_TAGGED_SUFFIX,

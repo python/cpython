@@ -259,10 +259,41 @@ _testcapi_has_vectorcall_flag_impl(PyObject *module, PyTypeObject *type)
     return PyType_HasFeature(type, Py_TPFLAGS_HAVE_VECTORCALL);
 }
 
+static PyObject *
+call_wrapped(PyObject *callable, PyObject *const *args, size_t nargsf,
+             PyObject *kwnames)
+{
+    PyObject *func = ((PyWrapperDescrObject *)callable)->d_wrapped;
+    return PyObject_Vectorcall(func, args, nargsf, kwnames);
+}
+
+/* Indexed by flags */
+static const struct wrapperbase vectorcall_wrapperbases[] = {
+    [2] = {"f", 0, NULL, (wrapperfunc)(void(*)(void))call_wrapped, NULL, 2},
+    [3] = {"f", 0, NULL, (wrapperfunc)(void(*)(void))call_wrapped, NULL, 3},
+    [4] = {"f", 0, NULL, NULL, NULL, 4},  /* unknown flag */
+};
+
+/* The descriptor borrows func */
+static PyObject *
+vectorcall_wrapper_descr(PyObject *module, PyObject *args)
+{
+    int flags;
+    PyObject *func;
+    if (!PyArg_ParseTuple(args, "iO", &flags, &func)) {
+        return NULL;
+    }
+    assert(flags >= 2 && flags <= 4);
+    return PyDescr_NewWrapper(
+        &PyList_Type, (struct wrapperbase *)&vectorcall_wrapperbases[flags],
+        func);
+}
+
 static PyMethodDef TestMethods[] = {
     _TESTCAPI_PYOBJECT_FASTCALLDICT_METHODDEF
     _TESTCAPI_PYOBJECT_VECTORCALL_METHODDEF
     {"function_setvectorcall", function_setvectorcall, METH_O},
+    {"vectorcall_wrapper_descr", vectorcall_wrapper_descr, METH_VARARGS},
     _TESTCAPI_PYVECTORCALL_CALL_METHODDEF
     _TESTCAPI_MAKE_VECTORCALL_CLASS_METHODDEF
     _TESTCAPI_HAS_VECTORCALL_FLAG_METHODDEF

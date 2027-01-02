@@ -512,9 +512,9 @@ def get_work_dir(parent_dir: StrPath, worker: bool = False) -> StrPath:
         nounce = os.getpid()
 
     if worker:
-        work_dir = WORK_DIR_PREFIX + str(nounce)
-    else:
         work_dir = WORKER_WORK_DIR_PREFIX + str(nounce)
+    else:
+        work_dir = WORK_DIR_PREFIX + str(nounce)
     work_dir += os_helper.FS_NONASCII
     work_dir = os.path.join(parent_dir, work_dir)
     return work_dir
@@ -893,6 +893,10 @@ def get_peak_memory_usage() -> int | None:
         # PeakPagefileUsage: The peak value in bytes of the Commit Charge
         # during the lifetime of this process.
         return _get_process_memory_info_windows(pid, 'PeakPagefileUsage')
+
+    if sys.platform == 'sunos5':
+        # Solaris getrusage() always reports zero for ru_maxrss.
+        return None
 
     try:
         import resource
