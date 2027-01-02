@@ -858,6 +858,13 @@ socket
   instead of the function being unavailable.
   (Contributed by Md Arif in :gh:`152936`.)
 
+* Add protocol-independent multicast constants:
+  ``MCAST_JOIN_GROUP``, ``MCAST_LEAVE_GROUP``,
+  ``MCAST_JOIN_SOURCE_GROUP``, ``MCAST_LEAVE_SOURCE_GROUP``,
+  ``MCAST_BLOCK_SOURCE`` and ``MCAST_UNBLOCK_SOURCE``.
+  They make source-specific multicast available for IPv6.
+  (Contributed by Serhiy Storchaka in :gh:`46826`.)
+
 
 sqlite3
 -------
