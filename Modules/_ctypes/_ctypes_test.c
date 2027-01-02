@@ -324,6 +324,35 @@ _testfunc_array_in_struct3E_set_defaults(void)
     _TESTFUNC_ARRAY_IN_STRUCT_SET_DEFAULTS_IMPL
 }
 
+/*
+ * Test3F struct tests a multidimensional array.
+ */
+typedef struct {
+    float data[2][2];
+} Test3F;
+
+EXPORT(double)
+_testfunc_array_in_struct3F(Test3F in)
+{
+    double result = 0;
+
+    for (unsigned i = 0; i < 2; i++)
+        for (unsigned j = 0; j < 2; j++)
+            result += in.data[i][j];
+    memset(in.data, 0, sizeof(in.data));
+    return result;
+}
+
+EXPORT(Test3F)
+_testfunc_array_in_struct3F_set_defaults(void)
+{
+    Test3F s;
+    for (unsigned i = 0; i < 2; i++)
+        for (unsigned j = 0; j < 2; j++)
+            s.data[i][j] = (float)(2*i + j + 1);
+    return s;
+}
+
 typedef union {
     long a_long;
     struct {

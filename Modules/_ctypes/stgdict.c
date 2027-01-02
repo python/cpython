@@ -597,8 +597,9 @@ _replace_array_elements(ctypes_state *st, PyObject *layout_fields,
             /* It's an array. */
             Py_ssize_t length = info->length;
 
+            PyObject *einfo_type = info->proto;
             StgInfo *einfo;
-            if (PyStgInfo_FromType(st, info->proto, &einfo) < 0) {
+            if (PyStgInfo_FromType(st, einfo_type, &einfo) < 0) {
                 goto error;
             }
             if (einfo == NULL) {
@@ -606,6 +607,16 @@ _replace_array_elements(ctypes_state *st, PyObject *layout_fields,
                     "second item in _fields_ tuple (index %zd) must be a C type",
                     i);
                 goto error;
+            }
+            /* Multidimensional arrays are expanded to their innermost
+               elements. */
+            while (PyCArrayTypeObject_Check(st, einfo_type)) {
+                length *= einfo->length;
+                einfo_type = einfo->proto;
+                if (PyStgInfo_FromType(st, einfo_type, &einfo) < 0) {
+                    goto error;
+                }
+                assert(einfo);
             }
             /*
              * We need one extra ffi_type to hold the struct, and one
@@ -674,8 +685,9 @@ _replace_array_elements(ctypes_state *st, PyObject *layout_fields,
         }
         else {
             Py_ssize_t length = info->length;
+            PyObject *einfo_type = info->proto;
             StgInfo *einfo;
-            if (PyStgInfo_FromType(st, info->proto, &einfo) < 0) {
+            if (PyStgInfo_FromType(st, einfo_type, &einfo) < 0) {
                 goto error;
             }
             if (einfo == NULL) {
@@ -683,6 +695,16 @@ _replace_array_elements(ctypes_state *st, PyObject *layout_fields,
                     "second item in _fields_ tuple (index %zd) must be a C type",
                     i);
                 goto error;
+            }
+            /* Multidimensional arrays are expanded to their innermost
+               elements. */
+            while (PyCArrayTypeObject_Check(st, einfo_type)) {
+                length *= einfo->length;
+                einfo_type = einfo->proto;
+                if (PyStgInfo_FromType(st, einfo_type, &einfo) < 0) {
+                    goto error;
+                }
+                assert(einfo);
             }
             element_types[element_index++] = &structs[struct_index];
             structs[struct_index].size = length * einfo->ffi_type_pointer.size;
