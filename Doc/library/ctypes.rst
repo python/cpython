@@ -518,6 +518,34 @@ attribute for the regular, non-variadic, function arguments:
 Because specifying the attribute does not inhibit portability it is advised to always
 specify :attr:`~_CFuncPtr.argtypes` for all variadic functions.
 
+A variadic function can be explicitly declared
+by adding ``...`` after the types of its non-variadic arguments.
+Python :class:`float` objects can then be passed
+as variadic arguments of the C type :c:expr:`double`::
+
+   >>> printf.argtypes = [c_char_p, ...]
+   >>> printf(b"An int %d, a double %f\n", 1234, 3.14)
+   An int 1234, a double 3.140000
+   31
+   >>>
+
+``...`` can be followed by the types of variadic arguments.
+Such arguments are required,
+and are checked and converted in the same way as non-variadic arguments::
+
+   >>> printf.argtypes = [c_char_p, ..., c_char_p, c_double]
+   >>> printf(b"%s %f\n", b"X", 3)
+   X 3.000000
+   11
+   >>>
+
+.. versionchanged:: next
+   Added support for ``...`` in :attr:`~_CFuncPtr.argtypes`.
+
+Instances of :class:`c_float` and of integer types smaller than :class:`c_int`
+cannot be passed as variadic arguments.
+Use :class:`c_double` and :class:`c_int` instead.
+
 
 .. _ctypes-calling-functions-with-own-custom-data-types:
 
@@ -720,10 +748,14 @@ Specifying function pointers using type annotations
 
    If the decorated function does not have a return type annotation, a
    :exc:`ValueError` is raised. A :exc:`ValueError` is also raised if it has a
-   keyword-only, ``*args``, or ``**kwargs`` parameter, since
+   keyword-only or ``**kwargs`` parameter, since
    :attr:`~ctypes._CFuncPtr.argtypes` describes positional arguments only. If
    the name of the function does not exist in *dll*, an :exc:`AttributeError`
    is raised.
+
+   A ``*args`` parameter without annotation declares
+   a :ref:`variadic function <ctypes-calling-variadic-functions>`.
+   An annotated ``*args`` parameter is an error.
 
    For example::
 
@@ -2000,6 +2032,12 @@ in :mod:`!ctypes`) which inherits from the private :class:`_CFuncPtr` class:
       more arguments; functions using the ``cdecl`` calling convention accept
       additional, unspecified arguments as well.
 
+      The tuple can contain ``...`` which separates the types of non-variadic
+      and variadic arguments,
+      see :ref:`ctypes-calling-variadic-functions`.
+      It is only supported for functions using the ``cdecl`` calling convention,
+      and cannot be used with *paramflags* or for callback functions.
+
       When a foreign function is called, each actual argument is passed to the
       :meth:`~_CData.from_param` class method of the items in the :attr:`argtypes`
       tuple, this method allows adapting the actual argument to an object that
@@ -2011,6 +2049,9 @@ in :mod:`!ctypes`) which inherits from the private :class:`_CFuncPtr` class:
       types, but each item must have a :meth:`~_CData.from_param` method which returns a
       value usable as argument (integer, string, ctypes instance).  This allows
       defining adapters that can adapt custom objects as function parameters.
+
+      .. versionchanged:: next
+         Added support for ``...``.
 
    .. attribute:: errcheck
 

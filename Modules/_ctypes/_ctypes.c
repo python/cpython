@@ -2698,10 +2698,11 @@ static PyType_Spec pycsimple_type_spec = {
  */
 
 static PyObject *
-converters_from_argtypes(ctypes_state *st, PyObject *ob)
+converters_from_argtypes(ctypes_state *st, PyObject *ob, int flags)
 {
     PyObject *converters;
     Py_ssize_t i;
+    bool is_variadic = false;
 
     ob = PySequence_Tuple(ob); /* new reference */
     if (!ob) {
@@ -2786,6 +2787,43 @@ converters_from_argtypes(ctypes_state *st, PyObject *ob)
         }
  */
 
+        if (tp == Py_Ellipsis) {
+            /* A variadic function.  Keep the marker in converters. */
+            const char *msg = NULL;
+            if (!(flags & FUNCFLAG_CDECL)) {
+                msg = "only functions using the cdecl calling "
+                      "convention can be variadic";
+            }
+            else if (is_variadic) {
+                msg = "_argtypes_ contains more than one Ellipsis";
+            }
+            if (msg != NULL) {
+                Py_DECREF(converters);
+                Py_DECREF(ob);
+                PyErr_SetString(PyExc_TypeError, msg);
+                return NULL;
+            }
+            is_variadic = true;
+            PyTuple_SET_ITEM(converters, i, Py_NewRef(tp));
+            continue;
+        }
+        if (is_variadic && PyCSimpleTypeObject_Check(st, tp)) {
+            StgInfo *info;
+            if (PyStgInfo_FromType(st, tp, &info) < 0) {
+                Py_DECREF(converters);
+                Py_DECREF(ob);
+                return NULL;
+            }
+            const char *msg = info == NULL ? NULL :
+                _ctypes_variadic_type_error(&info->ffi_type_pointer);
+            if (msg != NULL) {
+                Py_DECREF(converters);
+                Py_DECREF(ob);
+                PyErr_Format(PyExc_TypeError, "item %zd in _argtypes_: %s",
+                             i + 1, msg);
+                return NULL;
+            }
+        }
         if (PyObject_GetOptionalAttr(tp, &_Py_ID(from_param), &cnv) <= 0) {
             Py_DECREF(converters);
             Py_DECREF(ob);
@@ -2832,7 +2870,7 @@ make_funcptrtype_dict(ctypes_state *st, PyObject *attrdict, StgInfo *stginfo)
         return -1;
     }
     if (ob) {
-        converters = converters_from_argtypes(st, ob);
+        converters = converters_from_argtypes(st, ob, stginfo->flags);
         if (!converters) {
             Py_DECREF(ob);
             return -1;
@@ -3897,7 +3935,12 @@ _ctypes_CFuncPtr_argtypes_set_impl(PyCFuncPtrObject *self, PyObject *value)
         PyTypeObject *type = Py_TYPE(self);
         ctypes_state *st = get_module_state_by_def(Py_TYPE(type));
 
-        PyObject *converters = converters_from_argtypes(st, value);
+        StgInfo *info;
+        if (PyStgInfo_FromType(st, (PyObject *)type, &info) < 0) {
+            return -1;
+        }
+        assert(info);
+        PyObject *converters = converters_from_argtypes(st, value, info->flags);
         if (!converters)
             return -1;
 
@@ -4059,6 +4102,13 @@ _validate_paramflags(ctypes_state *st, PyTypeObject *type, PyObject *paramflags,
     if (!PyTuple_Check(paramflags)) {
         PyErr_SetString(PyExc_TypeError,
                         "paramflags must be a tuple or None");
+        return 0;
+    }
+
+    if (_ctypes_variadic_index(argtypes) >= 0) {
+        PyErr_SetString(PyExc_TypeError,
+                        "paramflags are not supported "
+                        "for variadic functions");
         return 0;
     }
 
@@ -4373,6 +4423,12 @@ PyCFuncPtr_new(PyTypeObject *type, PyObject *args, PyObject *kwds)
         PyErr_SetString(PyExc_TypeError,
                "cannot construct instance of this class:"
             " no argtypes");
+        return NULL;
+    }
+
+    if (_ctypes_variadic_index(info->converters) >= 0) {
+        PyErr_SetString(PyExc_TypeError,
+                        "variadic callback functions are not supported");
         return NULL;
     }
 
@@ -4796,6 +4852,9 @@ PyCFuncPtr_call(PyObject *op, PyObject *inargs, PyObject *kwds)
     if (converters) {
         int required = Py_SAFE_DOWNCAST(PyTuple_GET_SIZE(converters),
                                         Py_ssize_t, int);
+        if (_ctypes_variadic_index(converters) >= 0) {
+            required--;
+        }
         int actual = Py_SAFE_DOWNCAST(PyTuple_GET_SIZE(callargs),
                                       Py_ssize_t, int);
 

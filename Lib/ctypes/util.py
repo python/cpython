@@ -510,15 +510,19 @@ def wrap_dll_function(dll):
         except KeyError as error:
             raise ValueError(f"{name!r} missing return type annotation") from error
 
+        variadic = ()
         for param in inspect.signature(func).parameters.values():
-            if param.kind not in (param.POSITIONAL_ONLY,
-                                  param.POSITIONAL_OR_KEYWORD):
+            if (param.kind is param.VAR_POSITIONAL
+                and param.name not in annotations):
+                variadic = (...,)
+            elif param.kind not in (param.POSITIONAL_ONLY,
+                                    param.POSITIONAL_OR_KEYWORD):
                 raise ValueError(f"{name!r} has non-positional parameter "
                                  f"{param.name!r}; argtypes describes "
                                  f"positional arguments only")
 
         ptr.restype = restype
-        ptr.argtypes = tuple(annotations.values())
+        ptr.argtypes = (*annotations.values(), *variadic)
         functools.update_wrapper(ptr, func, updated=())
 
         return ptr

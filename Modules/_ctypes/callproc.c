@@ -706,6 +706,22 @@ struct argument {
     union result value;
 };
 
+/* Variadic arguments of some types are never passed in C, because they are
+   promoted.  Return the error message for such type, or NULL. */
+const char *
+_ctypes_variadic_type_error(ffi_type *type)
+{
+    if (type->type == FFI_TYPE_FLOAT) {
+        return "c_float cannot be passed as a variadic argument; "
+               "use c_double";
+    }
+    if (type->type != FFI_TYPE_STRUCT && type->size < ffi_type_sint.size) {
+        return "type smaller than c_int cannot be passed as "
+               "a variadic argument; use c_int";
+    }
+    return NULL;
+}
+
 /*
  * Convert a single Python object into a PyCArgObject and return it.
  */
@@ -877,6 +893,26 @@ ffi_type *_ctypes_get_ffi_type(ctypes_state *st, PyObject *obj)
  *
  * void ffi_call(ffi_cif *cif, void *fn, void *rvalue, void **avalues);
  */
+#if HAVE_FFI_PREP_CIF_VAR
+/* libffi rejects variadic arguments of types which are never passed
+   as variadic in C. */
+static void
+set_variadic_error(ctypes_state *st, ffi_type **atypes,
+                   int argcount, int argtypecount)
+{
+    for (int i = argtypecount; i < argcount; i++) {
+        const char *msg = _ctypes_variadic_type_error(atypes[i]);
+        if (msg != NULL) {
+            PyErr_Format(st->PyExc_ArgError,
+                         "argument %d: %s or specify its type in argtypes",
+                         i + 1, msg);
+            return;
+        }
+    }
+    PyErr_SetString(PyExc_RuntimeError, "ffi_prep_cif_var failed");
+}
+#endif
+
 static int _call_function_pointer(ctypes_state *st,
                                   int flags,
                                   PPROC pProc,
@@ -885,7 +921,8 @@ static int _call_function_pointer(ctypes_state *st,
                                   ffi_type *restype,
                                   void *resmem,
                                   int argcount,
-                                  int argtypecount)
+                                  int argtypecount,
+                                  bool is_variadic)
 {
     PyThreadState *_save = NULL; /* For Py_BLOCK_THREADS and Py_UNBLOCK_THREADS */
     PyObject *error_object = NULL;
@@ -924,9 +961,10 @@ static int _call_function_pointer(ctypes_state *st,
     /* Even on Apple-arm64 the calling convention for variadic functions coincides
      * with the standard calling convention in the case that the function called
      * only with its fixed arguments.   Thus, we do not need a special flag to be
-     * set on variadic functions.   We treat a function as variadic if it is called
-     * with a nonzero number of variadic arguments */
-    bool is_variadic = (argtypecount != 0 && argcount > argtypecount);
+     * set on variadic functions.   We treat a function as variadic if it is
+     * declared with "..." in argtypes or called with a nonzero number of
+     * variadic arguments */
+    is_variadic = is_variadic || (argtypecount != 0 && argcount > argtypecount);
     (void) is_variadic;
 
 #if defined(__APPLE__) && defined(__arm64__)
@@ -948,8 +986,7 @@ static int _call_function_pointer(ctypes_state *st,
                                         argcount,
                                         restype,
                                         atypes)) {
-                PyErr_SetString(PyExc_RuntimeError,
-                                "ffi_prep_cif_var failed");
+                set_variadic_error(st, atypes, argcount, argtypecount);
                 return -1;
             }
         } else {
@@ -1276,6 +1313,14 @@ PyObject *_ctypes_callproc(ctypes_state *st,
     args = alloca(sizeof(struct argument) * argcount);
     memset(args, 0, sizeof(struct argument) * argcount);
     argtype_count = argtypes ? PyTuple_GET_SIZE(argtypes) : 0;
+    Py_ssize_t fixed_count = _ctypes_variadic_index(argtypes);
+    bool is_variadic = fixed_count >= 0;
+    if (is_variadic) {
+        argtype_count--;
+    }
+    else {
+        fixed_count = argtype_count;
+    }
 #ifdef MS_WIN32
     if (pIunk) {
         args[0].ffi_type = &ffi_type_pointer;
@@ -1298,7 +1343,9 @@ PyObject *_ctypes_callproc(ctypes_state *st,
         */
         if (argtypes && argtype_count > i) {
             PyObject *v;
-            converter = PyTuple_GET_ITEM(argtypes, i);
+            /* Skip Ellipsis. */
+            converter = PyTuple_GET_ITEM(argtypes,
+                            i + (is_variadic && i >= fixed_count));
             v = PyObject_CallOneArg(converter, arg);
             if (v == NULL) {
                 _ctypes_extend_error(st->PyExc_ArgError, "argument %zd: ", i+1);
@@ -1311,11 +1358,22 @@ PyObject *_ctypes_callproc(ctypes_state *st,
                 _ctypes_extend_error(st->PyExc_ArgError, "argument %zd: ", i+1);
                 goto cleanup;
             }
+        } else if (is_variadic && PyFloat_Check(arg)) {
+            pa->ffi_type = &ffi_type_double;
+            pa->value.d = PyFloat_AS_DOUBLE(arg);
         } else {
             err = ConvParam(st, arg, i+1, pa);
             if (-1 == err) {
                 _ctypes_extend_error(st->PyExc_ArgError, "argument %zd: ", i+1);
                 goto cleanup; /* leaking ? */
+            }
+        }
+        if (is_variadic && i >= fixed_count) {
+            const char *msg = _ctypes_variadic_type_error(pa->ffi_type);
+            if (msg != NULL) {
+                PyErr_Format(st->PyExc_ArgError, "argument %zd: %s",
+                             i + 1, msg);
+                goto cleanup;
             }
         }
     }
@@ -1368,7 +1426,8 @@ PyObject *_ctypes_callproc(ctypes_state *st,
     if (-1 == _call_function_pointer(st, flags, pProc, avalues, atypes,
                                      rtype, resbuf,
                                      Py_SAFE_DOWNCAST(argcount, Py_ssize_t, int),
-                                     Py_SAFE_DOWNCAST(argtype_count, Py_ssize_t, int)))
+                                     Py_SAFE_DOWNCAST(fixed_count, Py_ssize_t, int),
+                                     is_variadic))
         goto cleanup;
 
 #ifdef WORDS_BIGENDIAN
