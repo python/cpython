@@ -1,0 +1,2 @@
+Fix a crash when reinitializing :class:`!_remote_debugging.BinaryWriter` if
+a :meth:`~os.PathLike.__fspath__` callback closes the writer.

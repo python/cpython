@@ -198,8 +198,11 @@ class Stats:
 
     def dump_stats(self, filename):
         """Write the profile data to a file we know how to load back."""
+        stats = self.stats
+        if isinstance(self, SampledStats):
+            stats = stats | {('__sampled__',): True}
         with open(filename, 'wb') as f:
-            marshal.dump(self.stats, f)
+            marshal.dump(stats, f)
 
     # list the tuple indices and directions for sorting,
     # along with some printable description

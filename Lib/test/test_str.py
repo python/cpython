@@ -1368,6 +1368,11 @@ class StrTest(string_tests.StringLikeTest,
         self.assertRaises(ValueError, "{0..foo}".format, 0)
         self.assertRaises(ValueError, "{0[0}".format, 0)
         self.assertRaises(ValueError, "{0[0:foo}".format, 0)
+        for fmt in "{[}", "{0[}", "{0[0}", "{0[0:foo}", "{0.a[}":
+            with self.subTest(fmt=fmt):
+                with self.assertRaisesRegex(ValueError,
+                        r"expected '\]' before end of string"):
+                    fmt.format([0])
         self.assertRaises(KeyError,   "{c]}".format)
         self.assertRaises(ValueError, "{{ {{{0}}".format, 0)
         self.assertRaises(ValueError, "{0}}".format, 0)

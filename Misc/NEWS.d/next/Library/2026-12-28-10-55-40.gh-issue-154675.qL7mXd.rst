@@ -1,0 +1,2 @@
+Improve import time of :mod:`traceback` by around 1.8 times. Patch by Hugo
+van Kemenade.

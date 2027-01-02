@@ -8,11 +8,9 @@ import selectors
 import signal
 import socket
 import stat
-import subprocess
 import sys
 import threading
 import warnings
-import inspect
 
 from . import base_events
 from . import base_subprocess
@@ -26,6 +24,9 @@ from . import sslproto
 from . import tasks
 from . import transports
 from .log import logger
+
+lazy import inspect
+lazy import subprocess
 
 
 __all__ = (
@@ -216,6 +217,9 @@ class _UnixSelectorEventLoop(selector_events.BaseSelectorEventLoop):
             transp.close()
             await tasks.shield(transp._wait())
             raise
+        finally:
+            # Needed to break cycles when an exception occurs.
+            waiter = None
 
         return transp
 
@@ -398,7 +402,11 @@ class _UnixSelectorEventLoop(selector_events.BaseSelectorEventLoop):
         fut = self.create_future()
         self._sock_sendfile_native_impl(fut, None, sock, fileno,
                                         offset, count, blocksize, 0)
-        return await fut
+        try:
+            return await fut
+        finally:
+            # Needed to break cycles when an exception occurs.
+            fut = None
 
     def _sock_sendfile_native_impl(self, fut, registered_fd, sock, fileno,
                                    offset, count, blocksize, total_sent):
@@ -472,6 +480,9 @@ class _UnixSelectorEventLoop(selector_events.BaseSelectorEventLoop):
                 self.add_writer(fd, self._sock_sendfile_native_impl, fut,
                                 fd, sock, fileno,
                                 offset, count, blocksize, total_sent)
+        finally:
+            # Needed to break cycles when an exception occurs.
+            fut = new_exc = None
 
     def _sock_sendfile_update_filepos(self, fileno, offset):
         # After this helper runs, the source fd's lseek pointer is at offset."

@@ -1313,11 +1313,12 @@ class AbstractDigestAuthHandler:
     def get_algorithm_impls(self, algorithm):
         # algorithm names taken from RFC 7616 Section 6.1
         # lambdas assume digest modules are imported at the top level
-        if algorithm == 'MD5':
+        name = algorithm.upper()
+        if name == 'MD5':
             H = lambda x: hashlib.md5(x.encode("ascii")).hexdigest()
-        elif algorithm == 'SHA':  # non-standard, retained for compatibility.
+        elif name == 'SHA':  # non-standard, retained for compatibility.
             H = lambda x: hashlib.sha1(x.encode("ascii")).hexdigest()
-        elif algorithm == 'SHA-256':
+        elif name == 'SHA-256':
             H = lambda x: hashlib.sha256(x.encode("ascii")).hexdigest()
         # XXX MD5-sess
         else:

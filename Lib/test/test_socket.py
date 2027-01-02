@@ -4,6 +4,7 @@ from test import support
 from test.support import (
     cpython_only, is_apple, os_helper, refleak_helper, socket_helper, threading_helper
 )
+from test.support import import_helper
 from test.support.import_helper import ensure_lazy_imports
 import _thread as thread
 import array
@@ -51,6 +52,7 @@ support.requires_working_socket(module=True)
 HOST = socket_helper.HOST
 # test unicode string and carriage return
 MSG = 'Michael Gilfix was here\u1234\r\n'.encode('utf-8')
+MSG2 = 'Monty Python test'.encode('utf-8')
 
 VSOCKPORT = 1234
 AIX = platform.system() == "AIX"
@@ -600,51 +602,39 @@ class ThreadedRDSSocketTest(SocketRDSTest, ThreadableTest):
           'VSOCK sockets required for this test.')
 @unittest.skipIf(get_cid() == getattr(socket, 'VMADDR_CID_HOST', 2),
                  "This test can only be run on a virtual guest.")
-class ThreadedVSOCKSocketStreamTest(unittest.TestCase, ThreadableTest):
-
-    def __init__(self, methodName='runTest'):
-        unittest.TestCase.__init__(self, methodName=methodName)
-        ThreadableTest.__init__(self)
+class ThreadedVSOCKSocketStreamTest(unittest.TestCase):
 
     def setUp(self):
         self.serv = socket.socket(socket.AF_VSOCK, socket.SOCK_STREAM)
         self.addCleanup(self.serv.close)
-        cid = get_cid()
-        if cid in (socket.VMADDR_CID_HOST, socket.VMADDR_CID_ANY):
-            cid = socket.VMADDR_CID_LOCAL
-        try:
-            self.serv.bind((cid, VSOCKPORT))
-        except OSError as exc:
-            if exc.errno == errno.EADDRNOTAVAIL:
-                self.skipTest(f"bind() failed with {exc!r}")
-            else:
-                raise
-        self.serv.listen()
-        self.serverExplicitReady()
-        self.serv.settimeout(support.LOOPBACK_TIMEOUT)
-        self.conn, self.connaddr = self.serv.accept()
-        self.addCleanup(self.conn.close)
-
-    def clientSetUp(self):
-        time.sleep(0.1)
         self.cli = socket.socket(socket.AF_VSOCK, socket.SOCK_STREAM)
         self.addCleanup(self.cli.close)
         cid = get_cid()
         if cid in (socket.VMADDR_CID_HOST, socket.VMADDR_CID_ANY):
             # gh-119461: Use the local communication address (loopback)
             cid = socket.VMADDR_CID_LOCAL
-        self.cli.connect((cid, VSOCKPORT))
+        try:
+            self.serv.bind((cid, VSOCKPORT))
+            self.serv.listen()
+            self.cli.connect((cid, VSOCKPORT))
+        except OSError as exc:
+            # gh-158883: Without VSOCK loopback, bind() or connect() fails.
+            if exc.errno in (errno.EADDRNOTAVAIL, errno.ENODEV):
+                self.skipTest(repr(exc))
+            else:
+                raise
+        self.serv.settimeout(support.LOOPBACK_TIMEOUT)
+        self.conn, self.connaddr = self.serv.accept()
+        self.addCleanup(self.conn.close)
+        self.conn.settimeout(support.LOOPBACK_TIMEOUT)
 
     def testStream(self):
+        self.cli.send(MSG)
         try:
             msg = self.conn.recv(1024)
         except PermissionError as exc:
             self.skipTest(repr(exc))
         self.assertEqual(msg, MSG)
-
-    def _testStream(self):
-        self.cli.send(MSG)
-        self.cli.close()
 
 class SocketConnectedTest(ThreadedTCPSocketTest):
     """Socket tests for client-server connection.
@@ -1074,6 +1064,23 @@ class GeneralModuleTests(unittest.TestCase):
         socket.SOCK_SEQPACKET
         socket.SOL_SOCKET
         socket.SO_REUSEADDR
+
+    def testUnsignedConstants(self):
+        # gh-72402: unsigned 32-bit constants must not be negative
+        # if C long is 32-bit.
+        self.assertEqual(socket.INADDR_BROADCAST, 0xffffffff)
+        self.assertEqual(socket.INADDR_UNSPEC_GROUP, 0xe0000000)
+        self.assertEqual(socket.INADDR_ALLHOSTS_GROUP, 0xe0000001)
+        self.assertEqual(socket.INADDR_MAX_LOCAL_GROUP, 0xe00000ff)
+        self.assertEqual(socket.INADDR_NONE, 0xffffffff)
+        self.assertEqual(socket.htonl(socket.INADDR_UNSPEC_GROUP),
+                         socket.htonl(0xe0000000))
+        if hasattr(socket, 'CAN_EFF_FLAG'):
+            self.assertEqual(socket.CAN_EFF_FLAG, 0x80000000)
+        if hasattr(socket, 'VMADDR_CID_ANY'):
+            self.assertEqual(socket.VMADDR_CID_ANY, 0xffffffff)
+            self.assertEqual(socket.VMADDR_PORT_ANY, 0xffffffff)
+            self.assertEqual(socket.VM_SOCKETS_INVALID_VERSION, 0xffffffff)
 
     def testCrucialIpProtoConstants(self):
         socket.IPPROTO_TCP
@@ -3348,6 +3355,65 @@ class BasicUDPTest(ThreadedUDPSocketTest):
     def _testRecvFromNegative(self):
         self.cli.sendto(MSG, 0, (HOST, self.port))
 
+    # gh-69121: with MSG_TRUNC, recv() and recvfrom() must not return
+    # more bytes than requested, even if the datagram was longer.
+    @requireAttrs(socket, "MSG_TRUNC")
+    @unittest.skipIf(sys.platform == "win32", "Windows raises WSAEMSGSIZE")
+    def testRecvTrunc(self):
+        # Truncated read where recv() returns the real size of the datagram
+        msg = self.serv.recv(len(MSG) - 5, socket.MSG_TRUNC)
+        self.assertEqual(msg, MSG[:-5])
+
+        # Read the whole second datagram
+        msg = self.serv.recv(len(MSG2) + 5, socket.MSG_TRUNC)
+        self.assertEqual(msg, MSG2)
+
+    def _testRecvTrunc(self):
+        self.cli.sendto(MSG, 0, (HOST, self.port))
+        self.cli.sendto(MSG2, 0, (HOST, self.port))
+
+    @requireAttrs(socket, "MSG_TRUNC")
+    @requireAttrs(socket, "MSG_PEEK")
+    @unittest.skipIf(sys.platform == "win32", "Windows raises WSAEMSGSIZE")
+    def testRecvTruncPeek(self):
+        msg = self.serv.recv(len(MSG) - 5, socket.MSG_TRUNC | socket.MSG_PEEK)
+        self.assertEqual(msg, MSG[:-5])
+
+        msg = self.serv.recv(len(MSG))
+        self.assertEqual(msg, MSG)
+
+    def _testRecvTruncPeek(self):
+        self.cli.sendto(MSG, 0, (HOST, self.port))
+
+    @requireAttrs(socket, "MSG_TRUNC")
+    @unittest.skipIf(sys.platform == "win32", "Windows raises WSAEMSGSIZE")
+    def testRecvFromTrunc(self):
+        # Truncated read where recvfrom() returns the real size of the datagram
+        msg, addr = self.serv.recvfrom(len(MSG) - 5, socket.MSG_TRUNC)
+        self.assertEqual(msg, MSG[:-5])
+
+        # Read the whole second datagram
+        msg, addr = self.serv.recvfrom(len(MSG2) + 5, socket.MSG_TRUNC)
+        self.assertEqual(msg, MSG2)
+
+    def _testRecvFromTrunc(self):
+        self.cli.sendto(MSG, 0, (HOST, self.port))
+        self.cli.sendto(MSG2, 0, (HOST, self.port))
+
+    @requireAttrs(socket, "MSG_TRUNC")
+    @requireAttrs(socket, "MSG_PEEK")
+    @unittest.skipIf(sys.platform == "win32", "Windows raises WSAEMSGSIZE")
+    def testRecvFromTruncPeek(self):
+        msg, addr = self.serv.recvfrom(len(MSG) - 5,
+                                       socket.MSG_TRUNC | socket.MSG_PEEK)
+        self.assertEqual(msg, MSG[:-5])
+
+        msg, addr = self.serv.recvfrom(len(MSG))
+        self.assertEqual(msg, MSG)
+
+    def _testRecvFromTruncPeek(self):
+        self.cli.sendto(MSG, 0, (HOST, self.port))
+
 
 @unittest.skipUnless(HAVE_SOCKET_UDPLITE,
           'UDPLITE sockets required for this test.')
@@ -5010,7 +5076,31 @@ class SendmsgUDPTest(SendmsgConnectionlessTests, SendrecvmsgUDPTestBase):
 
 @requireAttrs(socket.socket, "recvmsg")
 class RecvmsgUDPTest(RecvmsgTests, SendrecvmsgUDPTestBase):
-    pass
+
+    # gh-69121: with MSG_TRUNC, recvmsg() must not return more bytes than
+    # requested, even if the datagram was longer.
+    @requireAttrs(socket, "MSG_TRUNC")
+    def testRecvmsgTruncFlag(self):
+        # Truncated read where recvmsg() returns the real size of the datagram
+        msg, ancdata, flags, addr = self.doRecvmsg(self.serv_sock,
+                                                   len(MSG) - 5, 0,
+                                                   socket.MSG_TRUNC)
+        self.assertEqual(msg, MSG[:-5])
+        self.assertEqual(ancdata, [])
+        self.checkFlags(flags, eor=False)
+
+        # Read the whole second datagram
+        msg, ancdata, flags, addr = self.doRecvmsg(self.serv_sock,
+                                                   len(MSG2) + 5, 0,
+                                                   socket.MSG_TRUNC)
+        self.assertEqual(msg, MSG2)
+        self.assertEqual(ancdata, [])
+        # macOS copies MSG_TRUNC from the flags argument to msg_flags.
+        self.checkFlags(flags, eor=True, ignore=socket.MSG_TRUNC)
+
+    def _testRecvmsgTruncFlag(self):
+        self.sendToServer(MSG)
+        self.sendToServer(MSG2)
 
 @requireAttrs(socket.socket, "recvmsg_into")
 class RecvmsgIntoUDPTest(RecvmsgIntoTests, SendrecvmsgUDPTestBase):
@@ -6097,6 +6187,13 @@ class NetworkConnectionNoServer(unittest.TestCase):
             cli.connect((HOST, port))
         self.assertEqual(cm.exception.errno, errno.ECONNREFUSED)
 
+    def test_create_connection_port_out_of_range(self):
+        # gh-68357: out-of-range ports are not truncated by getaddrinfo().
+        for port in (-1, 0x10000, 0x10000 + 80, -2**1000, 2**1000):
+            with self.subTest(port=port):
+                with self.assertRaises(OverflowError):
+                    socket.create_connection((HOST, port))
+
     @socket_helper.skip_if_tcp_blackhole
     def test_create_connection(self):
         # Issue #9792: errors raised by create_connection() should have
@@ -6514,6 +6611,49 @@ class TestUnixDomain(unittest.TestCase):
     def testEmptyAddress(self):
         # Test that binding empty address fails.
         self.assertRaises(OSError, self.sock.bind, "")
+
+    def testUnterminatedAddress(self):
+        # gh-52619: Some systems allow binding to a sun_path of the maximal
+        # size without the terminating NUL; do not read past its end.
+        ctypes = import_helper.import_module('ctypes')
+        if is_apple or sys.platform.startswith(('freebsd', 'netbsd', 'openbsd',
+                                                'dragonfly', 'aix')):
+            # struct sockaddr_un starts with sun_len and sun_family.
+            sun_path_size = 1023 if sys.platform.startswith('aix') else 104
+            def pack(path):
+                return struct.pack('BB', (2 + len(path)) & 0xff,
+                                   socket.AF_UNIX) + path
+        else:
+            # Linux, Solaris.
+            sun_path_size = 108
+            def pack(path):
+                return struct.pack('H', socket.AF_UNIX) + path
+        bind = ctypes.CDLL(None).bind
+        bind.argtypes = (ctypes.c_int, ctypes.c_char_p, ctypes.c_int)
+        with os_helper.temp_cwd():
+            # The path can be longer than the maximal file name length.
+            parts = []
+            size = sun_path_size
+            while size > 150:
+                parts.append(b'd' * 99)
+                os.mkdir(os.path.join(*parts))
+                size -= 100
+            parts.append(b'a' * size)
+            path = os.path.join(*parts)
+            self.assertEqual(len(path), sun_path_size)
+            name = os.fsdecode(path)
+            addr = pack(path)
+            if bind(self.sock.fileno(), addr, len(addr)) != 0:
+                self.skipTest('cannot bind to an unterminated address')
+            self.assertEqual(self.sock.getsockname(), name)
+            with socket.socket(socket.AF_UNIX) as srv:
+                srv.bind('srv')
+                srv.listen()
+                self.sock.connect('srv')
+                conn, peer = srv.accept()
+                with conn:
+                    self.assertEqual(peer, name)
+                    self.assertEqual(conn.getpeername(), name)
 
 
 class BufferIOTest(SocketConnectedTest):

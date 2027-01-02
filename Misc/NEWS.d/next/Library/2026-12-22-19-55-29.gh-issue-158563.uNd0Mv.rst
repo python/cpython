@@ -1,0 +1,3 @@
+Fix :func:`turtle.undo` corrupting the undo buffer when called from an event
+handler while the turtle is moving, turning or undoing. Such calls are now
+ignored, and :func:`turtle.undobufferentries` returns ``0`` during that time.

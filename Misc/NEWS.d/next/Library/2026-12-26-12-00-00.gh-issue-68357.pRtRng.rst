@@ -1,0 +1,5 @@
+:func:`socket.create_connection` and the :mod:`asyncio` methods
+:meth:`~asyncio.loop.create_connection`, :meth:`~asyncio.loop.create_server`
+and :meth:`~asyncio.loop.create_datagram_endpoint` now raise
+:exc:`OverflowError` if the port is an integer outside the range 0-65535
+instead of silently truncating it.

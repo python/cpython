@@ -1555,9 +1555,9 @@ _PyOpcode_macro_expansion[256] = {
 };
 #endif // NEED_OPCODE_METADATA
 
-PyAPI_DATA(const char) *_PyOpcode_OpName[269];
+PyAPI_DATA(const char) * const _PyOpcode_OpName[269];
 #ifdef NEED_OPCODE_METADATA
-const char *_PyOpcode_OpName[269] = {
+const char * const _PyOpcode_OpName[269] = {
     [ANNOTATIONS_PLACEHOLDER] = "ANNOTATIONS_PLACEHOLDER",
     [BINARY_OP] = "BINARY_OP",
     [BINARY_OP_ADD_FLOAT] = "BINARY_OP_ADD_FLOAT",

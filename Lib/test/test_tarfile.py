@@ -68,6 +68,21 @@ sha256_sparse = (
 )
 
 
+def stored_mtime(dirname, mtime):
+    """Return the modification time as stored by the filesystem.
+
+    Some filesystems (for example FAT) round the modification time.
+    """
+    probe = os.path.join(dirname, 'mtime-probe')
+    with open(probe, 'wb'):
+        pass
+    try:
+        os.utime(probe, (mtime, mtime))
+        return os.path.getmtime(probe)
+    finally:
+        os.remove(probe)
+
+
 class TarTest:
     tarname = tarname
     suffix = ''
@@ -796,7 +811,8 @@ class MiscReadTestBase(CommonReadTest):
                     format_mtime(tarinfo.mtime),
                     format_mtime(file_mtime),
                     path)
-                self.assertEqual(tarinfo.mtime, file_mtime, errmsg)
+                self.assertEqual(stored_mtime(DIR, tarinfo.mtime), file_mtime,
+                                 errmsg)
         finally:
             tar.close()
             os_helper.rmtree(DIR)
@@ -829,7 +845,8 @@ class MiscReadTestBase(CommonReadTest):
                 tarinfo = tar.getmember(dirtype)
                 tar.extract(tarinfo, path=DIR, filter='fully_trusted')
                 extracted = os.path.join(DIR, dirtype)
-                self.assertEqual(os.path.getmtime(extracted), tarinfo.mtime)
+                self.assertEqual(os.path.getmtime(extracted),
+                                 stored_mtime(DIR, tarinfo.mtime))
                 if sys.platform != "win32":
                     self.assertEqual(os.stat(extracted).st_mode & 0o777, 0o755)
         finally:
@@ -843,7 +860,8 @@ class MiscReadTestBase(CommonReadTest):
             tar.extractall(os_helper.FakePath(DIR), directories, filter='fully_trusted')
             for tarinfo in directories:
                 path = os.path.join(DIR, tarinfo.name)
-                self.assertEqual(os.path.getmtime(path), tarinfo.mtime)
+                self.assertEqual(os.path.getmtime(path),
+                                 stored_mtime(DIR, tarinfo.mtime))
 
     def test_extract_pathlike_dir(self):
         dirtype = "ustar/dirtype"
@@ -853,7 +871,8 @@ class MiscReadTestBase(CommonReadTest):
             tarinfo = tar.getmember(dirtype)
             tar.extract(tarinfo, path=os_helper.FakePath(DIR), filter='fully_trusted')
             extracted = os.path.join(DIR, dirtype)
-            self.assertEqual(os.path.getmtime(extracted), tarinfo.mtime)
+            self.assertEqual(os.path.getmtime(extracted),
+                             stored_mtime(DIR, tarinfo.mtime))
 
     def test_init_close_fobj(self):
         # Issue #7341: Close the internal file object in the TarFile
@@ -1888,17 +1907,13 @@ class WriteTest(WriteTestBase, unittest.TestCase):
             self.assertEqual(tarinfo.name, tarinfo2.name)
             self.assertEqual(tarinfo.size, 3)
 
-    @unittest.skipUnless(hasattr(os, "link"),
-                         "Missing hardlink implementation")
+    @os_helper.skip_unless_hardlink
     def test_link_size(self):
         link = os.path.join(TEMPDIR, "link")
         target = os.path.join(TEMPDIR, "link_target")
         with open(target, "wb") as fobj:
             fobj.write(b"aaa")
-        try:
-            os.link(target, link)
-        except PermissionError as e:
-            self.skipTest('os.link(): %s' % e)
+        os.link(target, link)
         try:
             tar = tarfile.open(tmpname, self.mode)
             try:
@@ -2640,7 +2655,7 @@ class CreateWithXModeTest(CreateTest):
     test_create_existing_taropen = None
 
 
-@unittest.skipUnless(hasattr(os, "link"), "Missing hardlink implementation")
+@os_helper.skip_unless_hardlink
 class HardlinkTest(unittest.TestCase):
     # Test the creation of LNKTYPE (hardlink) members in an archive.
 
@@ -2651,10 +2666,7 @@ class HardlinkTest(unittest.TestCase):
         with open(self.foo, "wb") as fobj:
             fobj.write(b"foo")
 
-        try:
-            os.link(self.foo, self.bar)
-        except PermissionError as e:
-            self.skipTest('os.link(): %s' % e)
+        os.link(self.foo, self.bar)
 
         self.tar = tarfile.open(tmpname, "w")
         self.tar.add(self.foo)

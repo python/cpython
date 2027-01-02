@@ -2758,7 +2758,7 @@ PyImport_GetMagicNumber(void)
     return PYC_MAGIC_NUMBER_TOKEN;
 }
 
-extern const char * _PySys_ImplCacheTag;
+extern const char * const _PySys_ImplCacheTag;
 
 const char *
 PyImport_GetMagicTag(void)

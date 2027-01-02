@@ -13,6 +13,7 @@ import traceback
 import types
 import unittest
 import inspect
+import weakref
 from unittest import mock
 from types import GenericAlias
 
@@ -1769,6 +1770,25 @@ class BaseTaskTests:
                 # move forward to close generator
                 loop.advance_time(10)
                 loop.run_until_complete(asyncio.wait([a, b]))
+
+    def test_as_completed_timeout_refcycle(self):
+        # the iterator must not be part of a reference cycle
+        loop = asyncio.new_event_loop()
+        self.set_event_loop(loop)
+
+        async def main():
+            fut = self.new_future(loop)
+            it = asyncio.as_completed([fut], timeout=0)
+            ref = weakref.ref(it)
+            with self.assertRaises(TimeoutError):
+                async for _ in it:
+                    pass
+            del it
+            return ref
+
+        with support.disable_gc():
+            ref = loop.run_until_complete(main())
+            self.assertIsNone(ref())
 
     def test_as_completed_with_unused_timeout(self):
 

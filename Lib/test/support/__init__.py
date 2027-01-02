@@ -944,7 +944,7 @@ has_strftime_extensions = False
 if sys.platform != "win32":
     # bpo-47037: Windows debug builds crash with "Debug Assertion Failed"
     try:
-        has_strftime_extensions = time.strftime("%4Y") != "%4Y"
+        has_strftime_extensions = time.strftime("%4Y", (1,) + (0,) * 8) == "0001"
     except ValueError:
         pass
 

@@ -11,6 +11,9 @@ except ImportError:
 if not support.supports_perf_trampoline_profiling():
     raise unittest.SkipTest("perf trampoline profiling not supported")
 
+# Tests using perf map files in /tmp must not run in parallel.
+support.requires_exclusive('perf')
+
 class TestPerfMapWriting(unittest.TestCase):
     def tearDown(self):
         perf_map_state_teardown()

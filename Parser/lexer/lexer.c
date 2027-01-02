@@ -11,7 +11,7 @@
 
 /* Spaces in this constant are treated as "zero or more spaces or tabs" when
    tokenizing. */
-static const char* type_comment_prefix = "# type: ";
+static const char type_comment_prefix[] = "# type: ";
 
 int
 _PyLexer_refill(struct tok_state *tok)

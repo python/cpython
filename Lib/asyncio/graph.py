@@ -1,7 +1,6 @@
 """Introspection utils for tasks call graphs."""
 
 import dataclasses
-import inspect
 import io
 import operator
 import sys
@@ -10,6 +9,8 @@ import types
 from . import events
 from . import futures
 from . import tasks
+
+lazy import inspect
 
 __all__ = (
     'capture_call_graph',

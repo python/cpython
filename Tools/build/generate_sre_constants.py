@@ -68,7 +68,7 @@ def main(
     update_file(outfile_constants, ''.join(content))
 
     content = [sre_constants_header]
-    content.append(f"static void *sre_targets[{len(ns['OPCODES'])}] = {{\n")
+    content.append(f"static const void * const sre_targets[{len(ns['OPCODES'])}] = {{\n")
     content.extend(dump_gotos(ns["OPCODES"], "TARGET_SRE_OP"))
     content.append("};\n")
 
