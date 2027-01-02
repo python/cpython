@@ -2698,15 +2698,24 @@ static PyType_Spec pycsimple_type_spec = {
  */
 
 static PyObject *
+argtypes_as_tuple(PyObject *ob)
+{
+    ob = PySequence_Tuple(ob);
+    if (!ob && PyErr_ExceptionMatches(PyExc_TypeError)) {
+        PyErr_SetString(PyExc_TypeError,
+                        "_argtypes_ must be a sequence of types");
+    }
+    return ob;
+}
+
+static PyObject *
 converters_from_argtypes(ctypes_state *st, PyObject *ob)
 {
     PyObject *converters;
     Py_ssize_t i;
 
-    ob = PySequence_Tuple(ob); /* new reference */
+    ob = argtypes_as_tuple(ob); /* new reference */
     if (!ob) {
-        PyErr_SetString(PyExc_TypeError,
-                        "_argtypes_ must be a sequence of types");
         return NULL;
     }
 
@@ -2832,6 +2841,10 @@ make_funcptrtype_dict(ctypes_state *st, PyObject *attrdict, StgInfo *stginfo)
         return -1;
     }
     if (ob) {
+        Py_SETREF(ob, argtypes_as_tuple(ob));
+        if (ob == NULL) {
+            return -1;
+        }
         converters = converters_from_argtypes(st, ob);
         if (!converters) {
             Py_DECREF(ob);
@@ -3897,17 +3910,30 @@ _ctypes_CFuncPtr_argtypes_set_impl(PyCFuncPtrObject *self, PyObject *value)
         PyTypeObject *type = Py_TYPE(self);
         ctypes_state *st = get_module_state_by_def(Py_TYPE(type));
 
+        if (self->paramflags != NULL) {
+            /* _validate_paramflags() and _build_callargs() need a tuple. */
+            value = argtypes_as_tuple(value);
+            if (value == NULL) {
+                return -1;
+            }
+        }
+        else {
+            Py_INCREF(value);
+        }
+
         PyObject *converters = converters_from_argtypes(st, value);
-        if (!converters)
+        if (!converters) {
+            Py_DECREF(value);
             return -1;
+        }
 
         /* Verify paramflags again due to constraints with argtypes */
         if (!_validate_paramflags(st, type, self->paramflags, value)) {
             Py_DECREF(converters);
+            Py_DECREF(value);
             return -1;
         }
         atomic_xsetref(&self->converters, converters);
-        Py_INCREF(value);
         atomic_xsetref(&self->argtypes, value);
     }
     return 0;

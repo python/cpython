@@ -1,0 +1,3 @@
+Fix a crash in :mod:`ctypes` when :attr:`~ctypes._CFuncPtr.argtypes`
+is set to a list or other non-tuple iterable
+for a function created with *paramflags*.
