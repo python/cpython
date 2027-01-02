@@ -175,6 +175,14 @@ Other language changes
   :class:`!bytes`.
   (Contributed by Serhiy Storchaka in :gh:`104231`.)
 
+* :meth:`str.title` and :meth:`str.istitle` no longer treat combining marks
+  and modifier letters as word boundaries,
+  so that strings in decomposed form (NFD) are title-cased
+  like their composed forms.
+  For example, ``'de\u0301me'.title()`` now returns ``'De\u0301me'``
+  instead of ``'De\u0301Me'``.
+  (Contributed by Serhiy Storchaka in :gh:`56946`.)
+
 
 Default interactive shell
 =========================

@@ -10403,6 +10403,16 @@ do_casefold(int kind, const void *data, Py_ssize_t length, Py_UCS4 *res, Py_UCS4
     return k;
 }
 
+/* Combining marks and modifier letters do not end a word in
+   str.title() and str.istitle().  Exclude punctuation which is
+   XID_Continue for compatibility: MIDDLE DOT and GREEK ANO TELEIA. */
+static inline int
+is_title_word_continuation(Py_UCS4 ch)
+{
+    return (_PyUnicode_IsCaseIgnorable(ch) && _PyUnicode_IsXidContinue(ch)
+            && ch != 0x00B7 && ch != 0x0387);
+}
+
 static Py_ssize_t
 do_title(int kind, const void *data, Py_ssize_t length, Py_UCS4 *res, Py_UCS4 *maxchar)
 {
@@ -10425,7 +10435,12 @@ do_title(int kind, const void *data, Py_ssize_t length, Py_UCS4 *res, Py_UCS4 *m
             res[k++] = mapped[j];
         }
 
-        previous_is_cased = _PyUnicode_IsCased(c);
+        if (_PyUnicode_IsCased(c)) {
+            previous_is_cased = 1;
+        }
+        else if (!is_title_word_continuation(c)) {
+            previous_is_cased = 0;
+        }
     }
     return k;
 }
@@ -12386,7 +12401,7 @@ unicode_istitle_impl(PyObject *self)
             previous_is_cased = 1;
             cased = 1;
         }
-        else
+        else if (!is_title_word_continuation(ch))
             previous_is_cased = 0;
     }
     return PyBool_FromLong(cased);

@@ -2744,6 +2744,9 @@ expression support in the :mod:`re` module).
 
    See also :meth:`title`.
 
+   .. versionchanged:: next
+      Combining marks and modifier letters no longer form word boundaries.
+
 
 .. method:: str.isupper()
 
@@ -3307,7 +3310,12 @@ expression support in the :mod:`re` module).
         >>> titlecase("they're bill's friends.")
         "They're Bill's Friends."
 
+   Combining marks and modifier letters do not form word boundaries.
+
    See also :meth:`istitle` and :meth:`capitalize`.
+
+   .. versionchanged:: next
+      Combining marks and modifier letters no longer form word boundaries.
 
 
 .. method:: str.translate(table, /)
