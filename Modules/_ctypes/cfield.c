@@ -503,18 +503,19 @@ uint64_t LOW_BITS_MASK(Py_ssize_t num_bits) {
     return (~(uint64_t)0) >> (64 - num_bits);
 }
 
-/* This macro CHANGES the `v` parameter IN PLACE. */
+/* This macro CHANGES the `v` parameter IN PLACE. For proper sign handling,
+   we must first shift left, then right. */
 #define GET_BITFIELD(type, v, size)                                           \
     do {                                                                      \
         if (NUM_BITS(size)) {                                                 \
-            uint64_t bitfield_bits = ((uint64_t)(v) >> LOW_BIT(size))         \
-                                     & LOW_BITS_MASK(NUM_BITS(size));         \
+            uint64_t bits = (uint64_t)(v)                                     \
+                            << (64 - LOW_BIT(size) - NUM_BITS(size));         \
             if (_Py_IS_TYPE_SIGNED(type)) {                                   \
-                /* Sign-extend. */                                            \
-                uint64_t sign_bit = (uint64_t)1 << (NUM_BITS(size) - 1);      \
-                bitfield_bits = (bitfield_bits ^ sign_bit) - sign_bit;        \
+                (v) = (type)((int64_t)bits >> (64 - NUM_BITS(size)));         \
             }                                                                 \
-            (v) = (type)bitfield_bits;                                        \
+            else {                                                            \
+                (v) = (type)(bits >> (64 - NUM_BITS(size)));                  \
+            }                                                                 \
         }                                                                     \
     } while (0)
 
