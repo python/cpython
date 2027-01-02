@@ -2867,22 +2867,33 @@ codegen_try_star_except(compiler *c, stmt_ty s)
 }
 
 static int
-codegen_try(compiler *c, stmt_ty s) {
-    if (s->v.Try.finalbody && asdl_seq_LEN(s->v.Try.finalbody))
-        return codegen_try_finally(c, s);
-    else
-        return codegen_try_except(c, s);
+codegen_try(compiler *c, stmt_ty s)
+{
+    _PyCompile_EnterTryBlock(c);
+    int res;
+    if (s->v.Try.finalbody && asdl_seq_LEN(s->v.Try.finalbody)) {
+        res = codegen_try_finally(c, s);
+    }
+    else {
+        res = codegen_try_except(c, s);
+    }
+    _PyCompile_LeaveTryBlock(c);
+    return res;
 }
 
 static int
 codegen_try_star(compiler *c, stmt_ty s)
 {
+    _PyCompile_EnterTryBlock(c);
+    int res;
     if (s->v.TryStar.finalbody && asdl_seq_LEN(s->v.TryStar.finalbody)) {
-        return codegen_try_star_finally(c, s);
+        res = codegen_try_star_finally(c, s);
     }
     else {
-        return codegen_try_star_except(c, s);
+        res = codegen_try_star_except(c, s);
     }
+    _PyCompile_LeaveTryBlock(c);
+    return res;
 }
 
 static int
@@ -2962,9 +2973,9 @@ codegen_import(compiler *c, stmt_ty s)
             RETURN_IF_ERROR(codegen_validate_lazy_import(c, loc));
             ADDOP_NAME_CUSTOM(c, loc, IMPORT_NAME, alias->name, names, 2, 1);
         } else {
-            if (_PyCompile_InExceptionHandler(c) ||
+            if (_PyCompile_InTryBlock(c) ||
                 _PyCompile_ScopeType(c) != COMPILE_SCOPE_MODULE) {
-                // force eager import in try/except block
+                // force eager import in try/except/else/finally block
                 ADDOP_NAME_CUSTOM(c, loc, IMPORT_NAME, alias->name, names, 2, 2);
             } else {
                 ADDOP_NAME_CUSTOM(c, loc, IMPORT_NAME, alias->name, names, 2, 0);
@@ -3028,10 +3039,10 @@ codegen_from_import(compiler *c, stmt_ty s)
         ADDOP_NAME_CUSTOM(c, LOC(s), IMPORT_NAME, from, names, 2, 1);
     } else {
         alias_ty alias = (alias_ty)asdl_seq_GET(s->v.ImportFrom.names, 0);
-        if (_PyCompile_InExceptionHandler(c) ||
+        if (_PyCompile_InTryBlock(c) ||
             _PyCompile_ScopeType(c) != COMPILE_SCOPE_MODULE ||
             PyUnicode_READ_CHAR(alias->name, 0) == '*') {
-            // forced non-lazy import due to try/except or import *
+            // forced non-lazy import due to try block or import *
             ADDOP_NAME_CUSTOM(c, LOC(s), IMPORT_NAME, from, names, 2, 2);
         } else {
             ADDOP_NAME_CUSTOM(c, LOC(s), IMPORT_NAME, from, names, 2, 0);

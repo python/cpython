@@ -411,6 +411,147 @@ class EagerImportInLazyModeTests(LazyImportTestCase):
         import test.test_lazy_import.data.try_except_eager_from
         self.assertIn("test.test_lazy_import.data.basic2", sys.modules)
 
+    def test_try_else_finally_eager(self):
+        """Imports in try/else/finally are eager under all lazy modes."""
+        modname = "test.test_lazy_import.data.basic2"
+        cases = [
+            ("try/except/else import", f"""
+                try:
+                    pass
+                except ImportError:
+                    pass
+                else:
+                    import {modname} as m
+            """),
+            ("try/except/else from import", f"""
+                try:
+                    pass
+                except ImportError:
+                    pass
+                else:
+                    from {modname} import f as m
+            """),
+            ("try/finally import", f"""
+                try:
+                    pass
+                finally:
+                    import {modname} as m
+            """),
+            ("try/finally from import", f"""
+                try:
+                    pass
+                finally:
+                    from {modname} import f as m
+            """),
+            ("try/except/finally import", f"""
+                try:
+                    raise KeyError
+                except KeyError:
+                    pass
+                finally:
+                    import {modname} as m
+            """),
+            ("try/except*/else import", f"""
+                try:
+                    pass
+                except* ImportError:
+                    pass
+                else:
+                    import {modname} as m
+            """),
+            ("try/except*/else from import", f"""
+                try:
+                    pass
+                except* ImportError:
+                    pass
+                else:
+                    from {modname} import f as m
+            """),
+            ("try/except*/finally import", f"""
+                try:
+                    pass
+                except* ImportError:
+                    pass
+                finally:
+                    import {modname} as m
+            """),
+            ("try/finally unwound by break", f"""
+                for _ in range(1):
+                    try:
+                        break
+                    finally:
+                        import {modname} as m
+            """),
+            ("try/finally unwound by continue", f"""
+                for _ in range(1):
+                    try:
+                        continue
+                    finally:
+                        import {modname} as m
+            """),
+            ("nested try with outer else", f"""
+                try:
+                    try:
+                        pass
+                    except ValueError:
+                        pass
+                except KeyError:
+                    pass
+                else:
+                    import {modname} as m
+            """),
+        ]
+        exc_finally_code = textwrap.dedent(f"""
+            try:
+                raise RuntimeError
+            finally:
+                import {modname} as m
+        """)
+        after_try_code = textwrap.dedent(f"""
+            try:
+                pass
+            except ImportError:
+                pass
+            else:
+                pass
+            finally:
+                pass
+            import {modname} as m
+        """)
+
+        modes = [
+            ("__lazy_modules__", "normal",
+             f"__lazy_modules__ = [{modname!r}]\n"),
+            ("mode='all'", "all", ""),
+        ]
+        for mode_label, lazy_mode, prefix in modes:
+            sys.set_lazy_imports(lazy_mode)
+            for label, code in cases:
+                with self.subTest(mode=mode_label, case=label):
+                    sys.modules.pop(modname, None)
+                    ns = {}
+                    exec(prefix + textwrap.dedent(code), ns)
+                    self.assertIn(modname, sys.modules)
+                    self.assertNotIsInstance(ns["m"], types.LazyImportType)
+
+            # Exception-path finally copy must also be eager.
+            with self.subTest(mode=mode_label,
+                              case="try/finally exception path"):
+                sys.modules.pop(modname, None)
+                ns = {}
+                with self.assertRaises(RuntimeError):
+                    exec(prefix + exc_finally_code, ns)
+                self.assertIn(modname, sys.modules)
+                self.assertNotIsInstance(ns["m"], types.LazyImportType)
+
+            # Imports after a try statement must remain lazy.
+            with self.subTest(mode=mode_label, case="after try"):
+                sys.modules.pop(modname, None)
+                ns = {}
+                exec(prefix + after_try_code, ns)
+                self.assertNotIn(modname, sys.modules)
+                self.assertIsInstance(ns["m"], types.LazyImportType)
+
     def test_eager_import_func(self):
         """Imports inside functions should return modules, not proxies."""
         sys.set_lazy_imports("all")
