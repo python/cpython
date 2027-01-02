@@ -1,0 +1,3 @@
+With ``--enable-relocatable``, the ``pip3`` and ``pip3.16`` scripts installed
+by ``make install`` now find the interpreter relative to their own location,
+like the other installed Python scripts.

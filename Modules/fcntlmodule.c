@@ -774,7 +774,10 @@ all_ins(PyObject* m)
     if (PyModule_AddIntMacro(m, DN_ATTRIB)) return -1;
 #endif
 #ifdef DN_MULTISHOT
-    if (PyModule_AddIntMacro(m, DN_MULTISHOT)) return -1;
+    if (PyModule_Add(m, "DN_MULTISHOT",
+                     PyLong_FromUnsignedLong((unsigned int)DN_MULTISHOT)) < 0) {
+        return -1;
+    }
 #endif
 
 #ifdef HAVE_STROPTS_H

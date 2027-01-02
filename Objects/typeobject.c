@@ -1071,14 +1071,6 @@ set_version_unlocked(PyTypeObject *tp, unsigned int version)
 {
     assert(version == 0 || (tp->tp_versions_used != _Py_ATTR_CACHE_UNUSED));
 #ifndef Py_GIL_DISABLED
-    PyInterpreterState *interp = _PyInterpreterState_GET();
-    // lookup the old version and set to null
-    if (tp->tp_version_tag != 0) {
-        PyTypeObject **slot =
-            interp->types.type_version_cache
-            + (tp->tp_version_tag % TYPE_VERSION_CACHE_SIZE);
-        *slot = NULL;
-    }
     if (version) {
         tp->tp_versions_used++;
     }
@@ -1088,14 +1080,6 @@ set_version_unlocked(PyTypeObject *tp, unsigned int version)
     }
 #endif
     FT_ATOMIC_STORE_UINT_RELAXED(tp->tp_version_tag, version);
-#ifndef Py_GIL_DISABLED
-    if (version != 0) {
-        PyTypeObject **slot =
-            interp->types.type_version_cache
-            + (version % TYPE_VERSION_CACHE_SIZE);
-        *slot = tp;
-    }
-#endif
 }
 
 void
@@ -1261,67 +1245,12 @@ type_mro_modified(PyTypeObject *type, PyObject *bases)
     }
 }
 
-/*
-The Tier 2 interpreter requires looking up the type object by the type version, so it can install
-watchers to understand when they change.
-
-So we add a global cache from type version to borrowed references of type objects.
-
-This is similar to func_version_cache.
-*/
-
 void
 _PyType_SetVersion(PyTypeObject *tp, unsigned int version)
 {
     BEGIN_TYPE_LOCK();
     set_version_unlocked(tp, version);
     END_TYPE_LOCK();
-}
-
-PyTypeObject *
-_PyType_LookupByVersion(unsigned int version)
-{
-#ifdef Py_GIL_DISABLED
-    return NULL;
-#else
-    switch (version) {
-        case _Py_TYPE_VERSION_INT:
-            return &PyLong_Type;
-        case _Py_TYPE_VERSION_FLOAT:
-            return &PyFloat_Type;
-        case _Py_TYPE_VERSION_LIST:
-            return &PyList_Type;
-        case _Py_TYPE_VERSION_TUPLE:
-            return &PyTuple_Type;
-        case _Py_TYPE_VERSION_STR:
-            return &PyUnicode_Type;
-        case _Py_TYPE_VERSION_SET:
-            return &PySet_Type;
-        case _Py_TYPE_VERSION_FROZEN_SET:
-            return &PyFrozenSet_Type;
-        case _Py_TYPE_VERSION_DICT:
-            return &PyDict_Type;
-        case _Py_TYPE_VERSION_BYTEARRAY:
-            return &PyByteArray_Type;
-        case _Py_TYPE_VERSION_BYTES:
-            return &PyBytes_Type;
-        case _Py_TYPE_VERSION_COMPLEX:
-            return &PyComplex_Type;
-        case _Py_TYPE_VERSION_FROZENDICT:
-            return &PyFrozenDict_Type;
-        default:
-            break;
-    }
-
-    PyInterpreterState *interp = _PyInterpreterState_GET();
-    PyTypeObject **slot =
-        interp->types.type_version_cache
-        + (version % TYPE_VERSION_CACHE_SIZE);
-    if (*slot && (*slot)->tp_version_tag == version) {
-        return *slot;
-    }
-    return NULL;
-#endif
 }
 
 #define MAX_VERSIONS_PER_CLASS 1000
@@ -3992,7 +3921,7 @@ _PyObject_SetDict(PyObject *obj, PyObject *value)
     Py_BEGIN_CRITICAL_SECTION(obj);
     // gh-133980: To prevent use-after-free from other threads that reference
     // the __dict__
-    _PyObject_XSetRefDelayed(dictptr, Py_NewRef(value));
+    _PyObject_XSetRefDelayed(dictptr, Py_XNewRef(value));
     Py_END_CRITICAL_SECTION();
     return 0;
 }
@@ -4367,6 +4296,8 @@ type_new_slots(type_new_ctx *ctx, PyObject *dict)
         if (ctx->may_add_weak && ctx->base->tp_itemsize == 0) {
             ctx->add_weak++;
         }
+        /* Secondary bases may provide weakrefs */
+        type_new_slots_bases(ctx);
     }
     else {
         /* Have slots */
@@ -7953,6 +7884,16 @@ _PyType_GetSlotNames(PyTypeObject *cls)
         return slotnames;
     }
 
+    /* The slot names cannot be cached in an immutable type: don't call
+       copyreg._slotnames() each time if no class in the MRO has slots. */
+    if (cls->tp_flags & Py_TPFLAGS_IMMUTABLETYPE) {
+        PyObject *slots = _PyType_LookupRef(cls, &_Py_ID(__slots__));
+        if (slots == NULL) {
+            Py_RETURN_NONE;
+        }
+        Py_DECREF(slots);
+    }
+
     /* The class does not have the slot names cached yet. */
     copyreg = import_copyreg();
     if (copyreg == NULL)
@@ -9058,7 +8999,25 @@ inherit_slots(PyTypeObject *type, PyTypeObject *base)
             type_add_flags(type, Py_TPFLAGS_METHOD_DESCRIPTOR);
         }
         COPYSLOT(tp_descr_set);
-        COPYSLOT(tp_dictoffset);
+        /* Inherit __dict__ and __weakref__ from any base.  A classic
+           offset takes precedence over a managed one.  The flags for
+           the managed ones are set in type_ready_preheader(). */
+        if (base->tp_dictoffset != 0
+            && !(type->tp_flags & Py_TPFLAGS_MANAGED_DICT)
+            && (type->tp_dictoffset == 0
+                || (type->tp_dictoffset == -1
+                    && base->tp_dictoffset != -1)))
+        {
+            type->tp_dictoffset = base->tp_dictoffset;
+        }
+        if (base->tp_weaklistoffset != 0
+            && !(type->tp_flags & Py_TPFLAGS_MANAGED_WEAKREF)
+            && (type->tp_weaklistoffset == 0
+                || (type->tp_weaklistoffset == MANAGED_WEAKREF_OFFSET
+                    && base->tp_weaklistoffset != MANAGED_WEAKREF_OFFSET)))
+        {
+            type->tp_weaklistoffset = base->tp_weaklistoffset;
+        }
         COPYSLOT(tp_init);
         COPYSLOT(tp_alloc);
         COPYSLOT(tp_is_gc);
@@ -9271,9 +9230,58 @@ type_ready_fill_dict(PyTypeObject *type)
     return 0;
 }
 
+/* Set the flags for a managed __dict__ or __weakref__ inherited
+   from a base other than the best base in inherit_slots().
+   This is only possible if the type uses the generic slots. */
+static int
+type_ready_inherit_preheader(PyTypeObject *type)
+{
+    int add_dict = (type->tp_dictoffset == -1
+                    && !(type->tp_flags & Py_TPFLAGS_MANAGED_DICT));
+    int add_weak = (type->tp_weaklistoffset == MANAGED_WEAKREF_OFFSET
+                    && !(type->tp_flags & Py_TPFLAGS_MANAGED_WEAKREF));
+    if (!add_dict && !add_weak) {
+        return 0;
+    }
+    PyTypeObject *base = type->tp_base;
+    int generic = (type->tp_dealloc == subtype_dealloc
+                   && (type->tp_traverse == NULL
+                       || type->tp_traverse == base->tp_traverse)
+                   && (type->tp_clear == NULL
+                       || type->tp_clear == base->tp_clear)
+                   && ((type->tp_flags & Py_TPFLAGS_HAVE_GC)
+                       || type->tp_free == PyObject_Free));
+    if (!generic) {
+        if (add_dict) {
+            PyErr_Format(PyExc_TypeError,
+                         "type %s must set Py_TPFLAGS_MANAGED_DICT "
+                         "to inherit a managed __dict__",
+                         type->tp_name);
+            return -1;
+        }
+        /* Such types worked before, only without weak reference
+           support.  Keep it so instead of raising an error. */
+        type->tp_weaklistoffset = 0;
+        return 0;
+    }
+    if (!(type->tp_flags & Py_TPFLAGS_HAVE_GC)) {
+        type_add_flags(type, Py_TPFLAGS_HAVE_GC);
+        type->tp_free = PyObject_GC_Del;
+    }
+    type_add_flags(type,
+                   (add_dict ? Py_TPFLAGS_MANAGED_DICT : 0)
+                   | (add_weak ? Py_TPFLAGS_MANAGED_WEAKREF : 0));
+    type->tp_traverse = subtype_traverse;
+    type->tp_clear = subtype_clear;
+    return 0;
+}
+
 static int
 type_ready_preheader(PyTypeObject *type)
 {
+    if (type_ready_inherit_preheader(type) < 0) {
+        return -1;
+    }
     if (type->tp_flags & Py_TPFLAGS_MANAGED_DICT) {
         if (type->tp_dictoffset > 0 || type->tp_dictoffset < -1) {
             PyErr_Format(PyExc_TypeError,
@@ -13067,6 +13075,10 @@ supercheck(PyTypeObject *type, PyObject *obj)
 PyObject *
 _PySuper_Lookup(PyTypeObject *su_type, PyObject *su_obj, PyObject *name, int *method)
 {
+    if (su_obj == Py_None) {
+        /* Like super_init_impl(), treat None as an unbound super. */
+        return do_super_lookup(NULL, su_type, su_obj, NULL, name, method);
+    }
     PyTypeObject *su_obj_type = supercheck(su_type, su_obj);
     if (su_obj_type == NULL) {
         return NULL;

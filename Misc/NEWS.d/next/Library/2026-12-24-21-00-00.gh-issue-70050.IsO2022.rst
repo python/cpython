@@ -1,0 +1,1 @@
+Fix :meth:`io.TextIOWrapper.seek` for ISO-2022 encodings: the CJK incremental decoders now report their initial state as ``(b"", 0)``.

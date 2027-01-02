@@ -1151,6 +1151,16 @@ class Test_TestCase(unittest.TestCase, TestEquality, TestHashing):
         expected = {(3,1,'a'), (1,3,'b'), (1,0,'d'), (0,1,'e')}
         self.assertEqual(diffs, expected)
 
+    def testAssertCountEqualNonReflexive(self):
+        nan = float("nan")
+        with self.assertRaisesRegex(self.failureException, "First has 1, Second has 0"):
+            self.assertCountEqual([nan, []], [[]])
+        with self.assertRaisesRegex(self.failureException, "First has 0, Second has 2"):
+            self.assertCountEqual([[]], [nan, [], nan])
+        self.assertCountEqual([nan, nan, []], [[], nan, nan])
+        with self.assertRaises(self.failureException):
+            self.assertCountEqual([nan, []], [float("nan"), []])
+
     def testAssertSetEqual(self):
         set1 = set()
         set2 = set()

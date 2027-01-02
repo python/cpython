@@ -1,20 +1,21 @@
 # A test suite for pdb; not very comprehensive at the moment.
 
 import _colorize
+import bdb
+import codecs
 import doctest
 import gc
 import io
+import linecache
 import os
 import pdb
 import re
 import signal
-import sys
-import types
-import codecs
-import unittest
 import subprocess
+import sys
 import textwrap
-import linecache
+import types
+import unittest
 import zipapp
 import zipfile
 
@@ -26,7 +27,7 @@ from test.support import has_socket_support, os_helper
 from test.support.import_helper import ensure_lazy_imports, import_module
 from test.support.pty_helper import run_pty, FakeInput
 from test.support.script_helper import kill_python
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 SKIP_CORO_TESTS = False
 
@@ -889,6 +890,44 @@ def test_pdb_whatis_command():
     Function mymethod
     (Pdb) whatis MyClass().mymethod
     Method mymethod
+    (Pdb) continue
+    """
+
+def test_pdb_display_ambiguous_comparison():
+    """Test display of objects whose comparison result has no truth value
+
+    >>> class Array:
+    ...     def __init__(self, value):
+    ...         self.value = value
+    ...     def __ne__(self, other):
+    ...         raise ValueError('ambiguous')
+    ...     def __repr__(self):
+    ...         return f'Array({self.value})'
+
+    >>> def test_function():
+    ...     a = Array(0)
+    ...     import pdb; pdb.Pdb(nosigint=True, readrc=False).set_trace()
+    ...     a = Array(1)
+    ...     a = Array(2)
+
+    >>> with PdbTestInput([  # doctest: +ELLIPSIS
+    ...     'display a',
+    ...     'n',
+    ...     'n',
+    ...     'continue',
+    ... ]):
+    ...    test_function()
+    > <doctest test.test_pdb.test_pdb_display_ambiguous_comparison[1]>(3)test_function()
+    -> import pdb; pdb.Pdb(nosigint=True, readrc=False).set_trace()
+    (Pdb) display a
+    display a: Array(0)
+    (Pdb) n
+    > <doctest test.test_pdb.test_pdb_display_ambiguous_comparison[1]>(4)test_function()
+    -> a = Array(1)
+    (Pdb) n
+    > <doctest test.test_pdb.test_pdb_display_ambiguous_comparison[1]>(5)test_function()
+    -> a = Array(2)
+    display a: Array(1)  [old: Array(0)]
     (Pdb) continue
     """
 
@@ -1823,6 +1862,148 @@ def test_pdb_return_to_different_file():
     """
 
 
+def test_pdb_step_into_destructor_of_local():
+    """Destructors of local variables are traced (gh-77627).
+
+    >>> class C:
+    ...     def __del__(self):
+    ...         pass
+
+    >>> def test_function():
+    ...     x = C()
+    ...     import pdb; pdb.Pdb(nosigint=True, readrc=False).set_trace()
+
+    >>> with PdbTestInput([  # doctest: +NORMALIZE_WHITESPACE
+    ...     'step',
+    ...     'step',
+    ...     'continue',
+    ...     'tbreak C.__del__',
+    ...     'step',
+    ...     'return',
+    ...     'continue',
+    ... ]):
+    ...     test_function()
+    ...     test_function()
+    > <doctest test.test_pdb.test_pdb_step_into_destructor_of_local[1]>(3)test_function()
+    -> import pdb; pdb.Pdb(nosigint=True, readrc=False).set_trace()
+    (Pdb) step
+    --Return--
+    > <doctest test.test_pdb.test_pdb_step_into_destructor_of_local[1]>(3)test_function()->None
+    -> import pdb; pdb.Pdb(nosigint=True, readrc=False).set_trace()
+    (Pdb) step
+    --Call--
+    > <doctest test.test_pdb.test_pdb_step_into_destructor_of_local[0]>(2)__del__()
+    -> def __del__(self):
+    (Pdb) continue
+    > <doctest test.test_pdb.test_pdb_step_into_destructor_of_local[1]>(3)test_function()
+    -> import pdb; pdb.Pdb(nosigint=True, readrc=False).set_trace()
+    (Pdb) tbreak C.__del__
+    Breakpoint 1 at <doctest test.test_pdb.test_pdb_step_into_destructor_of_local[0]>:3
+    (Pdb) step
+    --Return--
+    > <doctest test.test_pdb.test_pdb_step_into_destructor_of_local[1]>(3)test_function()->None
+    -> import pdb; pdb.Pdb(nosigint=True, readrc=False).set_trace()
+    (Pdb) return
+    Deleted breakpoint 1 at <doctest test.test_pdb.test_pdb_step_into_destructor_of_local[0]>:3
+    > <doctest test.test_pdb.test_pdb_step_into_destructor_of_local[0]>(3)__del__()
+    -> pass
+    (Pdb) continue
+    """
+
+
+def test_pdb_step_into_destructor_of_generator_local():
+    """Destructors of local variables of a finished generator are traced
+    (gh-77627).
+
+    >>> class C:
+    ...     def __del__(self):
+    ...         pass
+
+    >>> def test_gen():
+    ...     x = C()
+    ...     import pdb; pdb.Pdb(nosigint=True, readrc=False).set_trace()
+    ...     yield 1
+
+    >>> with PdbTestInput([  # doctest: +NORMALIZE_WHITESPACE
+    ...     'step',
+    ...     'step',
+    ...     'step',
+    ...     'step',
+    ...     'step',
+    ...     'continue',
+    ... ]):
+    ...     list(test_gen())
+    > <doctest test.test_pdb.test_pdb_step_into_destructor_of_generator_local[1]>(3)test_gen()
+    -> import pdb; pdb.Pdb(nosigint=True, readrc=False).set_trace()
+    (Pdb) step
+    > <doctest test.test_pdb.test_pdb_step_into_destructor_of_generator_local[1]>(4)test_gen()
+    -> yield 1
+    (Pdb) step
+    --Return--
+    > <doctest test.test_pdb.test_pdb_step_into_destructor_of_generator_local[1]>(4)test_gen()->1
+    -> yield 1
+    (Pdb) step
+    --Call--
+    > <doctest test.test_pdb.test_pdb_step_into_destructor_of_generator_local[1]>(4)test_gen()->1
+    -> yield 1
+    (Pdb) step
+    --Return--
+    > <doctest test.test_pdb.test_pdb_step_into_destructor_of_generator_local[1]>(4)test_gen()->None
+    -> yield 1
+    (Pdb) step
+    --Call--
+    > <doctest test.test_pdb.test_pdb_step_into_destructor_of_generator_local[0]>(2)__del__()
+    -> def __del__(self):
+    (Pdb) continue
+    [1]
+    """
+
+
+def test_pdb_return_command_after_yield():
+    """The "return" command at a yield stops after the generator is finished
+    (gh-77627).
+
+    >>> def test_gen():
+    ...     import pdb; pdb.Pdb(nosigint=True, readrc=False).set_trace()
+    ...     yield 1
+    ...     yield 2
+
+    >>> def consume(it):
+    ...     try:
+    ...         while True:
+    ...             next(it)
+    ...     except StopIteration:
+    ...         pass
+
+    >>> def test_function():
+    ...     it = test_gen()
+    ...     next(it)
+    ...     consume(it)
+
+    >>> with PdbTestInput([  # doctest: +NORMALIZE_WHITESPACE
+    ...     'step',
+    ...     'step',
+    ...     'return',
+    ...     'continue',
+    ... ]):
+    ...     test_function()
+    > <doctest test.test_pdb.test_pdb_return_command_after_yield[0]>(2)test_gen()
+    -> import pdb; pdb.Pdb(nosigint=True, readrc=False).set_trace()
+    (Pdb) step
+    > <doctest test.test_pdb.test_pdb_return_command_after_yield[0]>(3)test_gen()
+    -> yield 1
+    (Pdb) step
+    --Return--
+    > <doctest test.test_pdb.test_pdb_return_command_after_yield[0]>(3)test_gen()->1
+    -> yield 1
+    (Pdb) return
+    StopIteration
+    > <doctest test.test_pdb.test_pdb_return_command_after_yield[1]>(4)consume()
+    -> next(it)
+    (Pdb) continue
+    """
+
+
 def test_pdb_skip_modules():
     """This illustrates the simple case of module skipping.
 
@@ -1871,7 +2052,7 @@ def test_pdb_invalid_arg():
           Usage: a(rgs)
     (Pdb) ll 4
     *** Invalid argument: 4
-          Usage: ll | longlist
+          Usage: longlist | ll
     (Pdb) step 1
     *** Invalid argument: 1
           Usage: s(tep)
@@ -2891,6 +3072,72 @@ def test_pdb_closure():
     (Pdb) c
     """
 
+def test_pdb_closure_exception():
+    """Test that statements involving closure are not executed twice
+
+    >>> def test_function():
+    ...     x = 1
+    ...     import pdb; pdb.Pdb(nosigint=True, readrc=False).set_trace()
+
+    >>> with PdbTestInput([  # doctest: +NORMALIZE_WHITESPACE
+    ...     'lst = []',
+    ...     'lst.append(x); (lambda: 1/0)()',
+    ...     'lst',
+    ...     'x = 2; (lambda: x)(); 1/0',
+    ...     'x',
+    ...     'c'
+    ... ]):
+    ...     test_function()
+    > <doctest test.test_pdb.test_pdb_closure_exception[0]>(3)test_function()
+    -> import pdb; pdb.Pdb(nosigint=True, readrc=False).set_trace()
+    (Pdb) lst = []
+    (Pdb) lst.append(x); (lambda: 1/0)()
+    *** ZeroDivisionError: division by zero
+    (Pdb) lst
+    [1]
+    (Pdb) x = 2; (lambda: x)(); 1/0
+    2
+    *** ZeroDivisionError: division by zero
+    (Pdb) x
+    2
+    (Pdb) c
+    """
+
+def test_pdb_closure_statements():
+    """Test for statements that involve closure
+
+    >>> g = 1
+    >>> def test_function():
+    ...     x = 2
+    ...     g = 3
+    ...     import pdb; pdb.Pdb(nosigint=True, readrc=False).set_trace()
+
+    >>> with PdbTestInput([  # doctest: +NORMALIZE_WHITESPACE
+    ...     'y = 10; (lambda: y)()',
+    ...     'for i in range(2): (lambda: i)()',
+    ...     'global g; y = g; y = (lambda: y)()',
+    ...     'y',
+    ...     "len((lambda: '''",
+    ...     "''')())",
+    ...     'c'
+    ... ]):
+    ...     test_function()
+    > <doctest test.test_pdb.test_pdb_closure_statements[1]>(4)test_function()
+    -> import pdb; pdb.Pdb(nosigint=True, readrc=False).set_trace()
+    (Pdb) y = 10; (lambda: y)()
+    10
+    (Pdb) for i in range(2): (lambda: i)()
+    0
+    1
+    (Pdb) global g; y = g; y = (lambda: y)()
+    (Pdb) y
+    1
+    (Pdb) len((lambda: '''
+    ...   ''')())
+    1
+    (Pdb) c
+    """
+
 def test_pdb_show_attribute_and_item():
     """Test for expressions with command prefix
 
@@ -3034,6 +3281,37 @@ def test_pdb_sigint():
     > <doctest test.test_pdb.test_pdb_sigint[0]>(2)interrupt()
     -> signal.raise_signal(signal.SIGINT)
     (Pdb) c
+    """
+
+def test_pdb_sigint_twice():
+    """A second SIGINT before the next trace event is not handled by pdb
+
+    >>> def interrupt_twice():
+    ...     try:
+    ...         # No trace event between the two signals.
+    ...         list(map(signal.raise_signal, [signal.SIGINT, signal.SIGINT]))
+    ...     except KeyboardInterrupt:
+    ...         print('KeyboardInterrupt')
+
+    >>> def test_function():
+    ...     import pdb; pdb.Pdb(readrc=False).set_trace()
+    ...     interrupt_twice()
+
+    >>> with PdbTestInput([
+    ...     'c',
+    ...     'c',
+    ... ]):
+    ...     test_function()
+    > <doctest test.test_pdb.test_pdb_sigint_twice[1]>(2)test_function()
+    -> import pdb; pdb.Pdb(readrc=False).set_trace()
+    (Pdb) c
+    <BLANKLINE>
+    Program interrupted. (Use 'cont' to resume).
+    KeyboardInterrupt
+    > <doctest test.test_pdb.test_pdb_sigint_twice[0]>(4)interrupt_twice()
+    -> list(map(signal.raise_signal, [signal.SIGINT, signal.SIGINT]))
+    (Pdb) c
+    KeyboardInterrupt
     """
 
 def test_pdb_issue_20766():
@@ -3645,9 +3923,51 @@ def test_pdb_commands_last_breakpoint():
     """
 
 
+class PdbTestBase(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls, test=None):
+        # The positional 'test' parameter is used by DocTest
+        if test is None:
+            test = cls
+        test.original_sigint_handler = signal.getsignal(signal.SIGINT)
+        test.previous_sigint_handler = pdb.Pdb._previous_sigint_handler
+
+    @classmethod
+    def tearDownClass(cls, test=None):
+        # The positional 'test' parameter is used by DocTest
+        if test is None:
+            test = cls
+        # Restore signal state even if a SIGINT test fails.
+        signal.signal(signal.SIGINT, test.original_sigint_handler)
+        pdb.Pdb._previous_sigint_handler = test.previous_sigint_handler
+
+        # Ensure that asyncio state has been cleared at the end of the test.
+        # This prevents a "test altered the execution environment" warning if
+        # asyncio features are used.
+        set_event_loop(None)
+
+        # A doctest of pdb could have residues. For example, pdb could still
+        # be running, or breakpoints might be left uncleared. These residues
+        # could potentially interfere with the following test, especially
+        # when we switch backends. Here we clear all the residues to restore
+        # to its pre-test state.
+
+        # clear all the breakpoints left
+        bdb.Breakpoint.clearBreakpoints()
+
+        # Stop tracing and clear the pdb instance cache
+        if pdb.Pdb._last_pdb_instance:
+            pdb.Pdb._last_pdb_instance.stop_trace()
+            pdb.Pdb._last_pdb_instance = None
+
+        # If garbage objects are collected right after we start tracing, we
+        # could stop at __del__ of the object which would fail the test.
+        gc.collect()
+
+
 @support.force_not_colorized_test_class
 @support.requires_subprocess()
-class PdbTestCase(unittest.TestCase):
+class PdbTestCase(PdbTestBase):
     def tearDown(self):
         os_helper.unlink(os_helper.TESTFN)
 
@@ -3817,6 +4137,15 @@ def quux():
         # gh-69919: compile() can raise more than SyntaxError.
         self.assertRegex(p._compile_error_message('-' * 100_000 + '1'),
                          r'^(MemoryError|RecursionError|SyntaxError):')
+
+    def test_recursive_debugger_use_rawinput(self):
+        # gh-75261: The recursive debugger reads input in the same way
+        # as the parent debugger.
+        for use_rawinput in (True, False):
+            p = pdb.Pdb()
+            p.use_rawinput = use_rawinput
+            self.assertIs(p._create_recursive_debugger().use_rawinput,
+                          use_rawinput)
 
     def test_print_stack_entry_uses_dynamic_line_prefix(self):
         """Test that pdb.line_prefix binding is dynamic (gh-141781)."""
@@ -4428,13 +4757,14 @@ def bœr():
             print("hello")
         """
 
-        # the time.sleep is needed for low-resolution filesystems like HFS+
+        # change the modification time explicitly for low-resolution
+        # filesystems like HFS+ and FAT
         commands = """
             filename = $_frame.f_code.co_filename
             f = open(filename, "w")
             f.write("print('goodbye')")
-            import time; time.sleep(1)
             f.close()
+            import os; os.utime(filename, (10**9, 10**9))
             ll
         """
 
@@ -4447,13 +4777,14 @@ def bœr():
             print("hello")
         """
 
-        # the time.sleep is needed for low-resolution filesystems like HFS+
+        # change the modification time explicitly for low-resolution
+        # filesystems like HFS+ and FAT
         commands = """
             filename = $_frame.f_code.co_filename
             f = open(filename, "w")
             f.write("print('goodbye')")
-            import time; time.sleep(1)
             f.close()
+            import os; os.utime(filename, (10**9, 10**9))
             restart
         """
 
@@ -4462,12 +4793,13 @@ def bœr():
         self.assertNotIn("was edited", stdout)
 
     def test_file_modified_after_execution_with_multiple_instances(self):
-        # the time.sleep is needed for low-resolution filesystems like HFS+
+        # change the modification time explicitly for low-resolution
+        # filesystems like HFS+ and FAT
         script = """
             import pdb; pdb.Pdb().set_trace()
             with open(__file__, "w") as f:
                 f.write("print('goodbye')\\n" * 5)
-                import time; time.sleep(1)
+            import os; os.utime(__file__, (10**9, 10**9))
             import pdb; pdb.Pdb().set_trace()
         """
 
@@ -4543,6 +4875,46 @@ def bœr():
 
         stdout, stderr = self.run_pdb_script(script, commands)
         self.assertIn("Restarting", stdout)
+
+    def test_debug_in_post_mortem(self):
+        script = textwrap.dedent("""
+            import pdb
+            try:
+                1/0
+            except ZeroDivisionError:
+                pdb.post_mortem()
+            print("END")
+        """)
+        commands = 'debug print(1)\ncontinue\ncontinue\n'
+        proc = subprocess.run(
+            [sys.executable, '-c', script], input=commands,
+            capture_output=True, text=True,
+            env={**os.environ, 'PYTHONIOENCODING': 'utf-8'})
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertNotIn('postcmd', proc.stdout)
+        self.assertIn('LEAVING RECURSIVE DEBUGGER\n(Pdb) END', proc.stdout)
+
+    def test_post_mortem_no_pdb_frames(self):
+        script = """
+            def foo():
+                raise ValueError("foo")
+            foo()
+        """
+
+        commands = """
+            continue
+            where
+            up
+            up
+            quit
+        """
+
+        stdout, stderr = self.run_pdb_script(script, commands)
+        self.assertIn("Uncaught exception", stdout)
+        self.assertIn("*** Oldest frame", stdout)
+        self.assertNotIn("bdb.py", stdout)
+        self.assertNotIn("pdb.py", stdout)
+        self.assertNotIn("<string>", stdout)
 
     def test_relative_imports(self):
         self.module_name = 't_main'
@@ -4923,6 +5295,47 @@ def bœr():
         self.assertRegex(stdout, r"Breakpoint 1 at .*main\.py:5")
         self.assertIn("pass", stdout)
 
+    def test_destructor_of_global(self):
+        # gh-77639: Destructors of objects referenced by global variables
+        # are called while the program is still debugged.
+        script = """
+            class C:
+                def __del__(self):
+                    print('deleted')
+
+            c = C()
+        """
+        commands = """
+            break 4
+            continue
+            where
+            continue
+            quit
+        """
+        stdout, stderr = self.run_pdb_script(script, commands)
+        self.assertRegex(stdout, r'\(4\)__del__\(\)\r?\n-> print')
+        self.assertLess(stdout.index('__del__()'),
+                        stdout.index('The program finished'))
+
+    def test_step_after_script_return(self):
+        # gh-77627: Destroying the code object of the finished script
+        # does not run Python code of the debugger.
+        script = """
+            x = 1
+            y = 2
+        """
+        commands = """
+            break 3
+            continue
+            step
+            step
+            step
+            quit
+        """
+        stdout, stderr = self.run_pdb_script(script, commands)
+        self.assertIn('The program finished', stdout)
+        self.assertNotIn('weakref', stdout)
+
     def test_issue_59000(self):
         script = """
             def foo():
@@ -4940,17 +5353,30 @@ def bœr():
         self.assertIn("The specified object 'C.foo' is not a function", stdout)
 
     def test_pyrepl_available(self):
+        tty_stdin = Mock()
+        tty_stdin.fileno.return_value = 0
+        tty_stdout = Mock()
+        tty_stdout.fileno.return_value = 1
+
         with patch.dict(os.environ, {"PYTHON_BASIC_REPL": "1"}):
-            self.assertFalse(pdb._pyrepl_available())
+            self.assertFalse(pdb._pyrepl_available(tty_stdin, tty_stdout))
 
         with patch.dict(os.environ, {}, clear=True):
             mod = types.ModuleType("_pyrepl.main")
             mod.CAN_USE_PYREPL = True
-            with patch.dict("sys.modules", {"_pyrepl.main": mod}):
-                self.assertTrue(pdb._pyrepl_available())
+            with (
+                patch.dict("sys.modules", {"_pyrepl.main": mod}),
+                patch.object(os, "isatty", return_value=True),
+            ):
+                self.assertTrue(pdb._pyrepl_available(tty_stdin, tty_stdout))
+            with (
+                patch.dict("sys.modules", {"_pyrepl.main": mod}),
+                patch.object(os, "isatty", return_value=False),
+            ):
+                self.assertFalse(pdb._pyrepl_available(tty_stdin, tty_stdout))
 
 
-class ChecklineTests(unittest.TestCase):
+class ChecklineTests(PdbTestBase):
     def setUp(self):
         linecache.clearcache()  # Pdb.checkline() uses linecache.getline()
 
@@ -4988,7 +5414,7 @@ class ChecklineTests(unittest.TestCase):
 
 
 @support.requires_subprocess()
-class PdbTestInline(unittest.TestCase):
+class PdbTestInline(PdbTestBase):
     @unittest.skipIf(sys.flags.safe_path,
                      'PYTHONSAFEPATH changes default sys.path')
     def _run_script(self, script, commands,
@@ -5023,6 +5449,58 @@ class PdbTestInline(unittest.TestCase):
             f"Unexpected return code\nstdout: {stdout}\nstderr: {stderr}"
         )
         return stdout, stderr
+
+    @unittest.skipIf(sys.flags.safe_path,
+                     'PYTHONSAFEPATH changes default sys.path')
+    def test_sigint_after_program_finished(self):
+        # gh-129614: SIGINT is passed to the previous handler after
+        # the debugged program has finished.
+        filename = 'main.py'
+        with open(filename, 'w') as f:
+            # Pdb reads its commands from stdin with buffering, so pass
+            # them directly, and leave stdin for the interactive mode.
+            f.write('import pdb; pdb.Pdb().set_trace(commands=["continue"])\n')
+        self.addCleanup(os_helper.unlink, filename)
+        commands = textwrap.dedent("""
+            import signal; signal.raise_signal(signal.SIGINT)
+            print('still alive')
+        """)
+        with subprocess.Popen(
+                [sys.executable, '-i', filename],
+                stdout=subprocess.PIPE,
+                stdin=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                env={**os.environ, 'PYTHONIOENCODING': 'utf-8'}
+        ) as proc:
+            stdout, stderr = proc.communicate(commands.encode())
+        stdout = stdout.decode()
+        stderr = stderr.decode()
+        self.assertNotIn('Program interrupted', stdout)
+        self.assertIn('KeyboardInterrupt', stderr)
+        self.assertIn('still alive', stdout)
+
+    @support.force_not_colorized
+    def test_step_after_return_from_outermost_frame(self):
+        # gh-66196: Debugging ends after returning from the outermost frame.
+        script = """
+            import threading
+            def f():
+                breakpoint()
+            f()
+            x = 1
+        """
+        commands = """
+            return
+            next
+            next
+            step
+            step
+            step
+        """
+        stdout, _ = self._run_script(script, commands)
+        self.assertIn('-> x = 1', stdout)
+        self.assertIn('--Return--', stdout)
+        self.assertNotIn('threading.py', stdout)
 
     def test_quit(self):
         script = """
@@ -5110,6 +5588,27 @@ class PdbTestInline(unittest.TestCase):
         self.assertIn('42', stdout)
         self.assertEqual(stderr, '')
 
+    def test_set_trace_after_quit(self):
+        script = """
+            import bdb
+            import sys
+            # Make quit raise BdbQuit as in the interactive interpreter.
+            sys.ps1 = '>>> '
+            try:
+                breakpoint()
+            except bdb.BdbQuit:
+                pass
+            breakpoint()
+        """
+        commands = """
+            q
+            p 'stopped' + 'again'
+            c
+        """
+        stdout, stderr = self._run_script(script, commands)
+        self.assertIn("'stoppedagain'", stdout)
+        self.assertEqual(stderr, '')
+
     def test_readline_not_imported(self):
         """GH-138860
         Directly or indirectly importing readline might deadlock a subprocess
@@ -5147,7 +5646,7 @@ class PdbTestInline(unittest.TestCase):
 
 
 @support.force_colorized_test_class
-class PdbTestColorize(unittest.TestCase):
+class PdbTestColorize(PdbTestBase):
     def setUp(self):
         self._original_can_colorize = _colorize.can_colorize
         # Force colorize to be enabled because we are sending data
@@ -5189,9 +5688,15 @@ class PdbTestColorize(unittest.TestCase):
         p.set_trace(commands=['w', 'c'])
         self.assertIn("\x1b", output.getvalue())
 
-    @unittest.skipIf(not pdb._pyrepl_available(), "pyrepl is not available")
     def test_gen_colors(self):
+        # Check availability at runtime: unlike an import-time skipIf, this
+        # sees a sys.stdout replaced by the test runner (for example when
+        # --junit-xml enables output buffering).
+        if not pdb._pyrepl_available():
+            self.skipTest("pyrepl is not available")
         p = pdb.Pdb()
+        if p.pyrepl_input is None:
+            self.skipTest("pyrepl input is not available")
         gen_colors = p.pyrepl_input.gen_colors
 
         test_cases = [
@@ -5215,7 +5720,7 @@ class PdbTestColorize(unittest.TestCase):
 
 @support.force_not_colorized_test_class
 @support.requires_subprocess()
-class TestREPLSession(unittest.TestCase):
+class TestREPLSession(PdbTestBase):
     def test_return_from_inline_mode_to_REPL(self):
         # GH-124703: Raise BdbQuit when exiting pdb in REPL session.
         # This allows the REPL session to continue.
@@ -5238,10 +5743,11 @@ class TestREPLSession(unittest.TestCase):
 
 @support.force_not_colorized_test_class
 @support.requires_subprocess()
-class PdbTestReadline(unittest.TestCase):
+class PdbTestReadline(PdbTestBase):
 
     @classmethod
     def setUpClass(cls):
+        super().setUpClass()
         # Ensure that the readline module is loaded
         # If this fails, the test is skipped because SkipTest will be raised
         readline = import_module('readline')
@@ -5335,6 +5841,25 @@ class PdbTestReadline(unittest.TestCase):
 
         self.assertIn('<frame at 0x', output)
         self.assertIn('102', output)
+
+    def test_completion_in_recursive_debugger(self):
+        # gh-75261: The recursive debugger uses raw input too.
+        script = textwrap.dedent("""
+            value = "speci"
+            import pdb; pdb.Pdb().set_trace()
+        """)
+
+        input = b"debug print(1)\n"
+        # Complete: p value + 'al'
+        input += b"p val\t + 'al'\n"
+        # Exit from the recursive debugger.  Without raw input, it would
+        # read all remaining input, and the debugger would wait forever.
+        input += b"import os; os._exit(0)\n"
+
+        output = self._run_pty(script, input)
+
+        self.assertIn('ENTERING RECURSIVE DEBUGGER', output)
+        self.assertIn('special', output)
 
     def test_local_namespace(self):
         script = textwrap.dedent("""
@@ -5495,51 +6020,21 @@ def load_tests(loader, tests, pattern):
         def setUp(test):
             import pdb
             pdb.set_default_backend(backend)
-            test.original_sigint_handler = signal.getsignal(signal.SIGINT)
-            test.previous_sigint_handler = pdb.Pdb._previous_sigint_handler
+            PdbTestBase.setUpClass(test)
         return setUp
-
-    def tearDown(test):
-        # Restore signal state even if a SIGINT doctest fails.
-        signal.signal(signal.SIGINT, test.original_sigint_handler)
-        pdb.Pdb._previous_sigint_handler = test.previous_sigint_handler
-
-        # Ensure that asyncio state has been cleared at the end of the test.
-        # This prevents a "test altered the execution environment" warning if
-        # asyncio features are used.
-        set_event_loop(None)
-
-        # A doctest of pdb could have residues. For example, pdb could still
-        # be running, or breakpoints might be left uncleared. These residues
-        # could potentially interfere with the following test, especially
-        # when we switch backends. Here we clear all the residues to restore
-        # to its pre-test state.
-
-        # clear all the breakpoints left
-        import bdb
-        bdb.Breakpoint.clearBreakpoints()
-
-        # Stop tracing and clear the pdb instance cache
-        if pdb.Pdb._last_pdb_instance:
-            pdb.Pdb._last_pdb_instance.stop_trace()
-            pdb.Pdb._last_pdb_instance = None
-
-        # If garbage objects are collected right after we start tracing, we
-        # could stop at __del__ of the object which would fail the test.
-        gc.collect()
 
     tests.addTest(
         doctest.DocTestSuite(
             test_pdb,
             setUp=setUpPdbBackend('monitoring'),
-            tearDown=tearDown,
+            tearDown=PdbTestBase.tearDownClass,
         )
     )
     tests.addTest(
         doctest.DocTestSuite(
             test_pdb,
             setUp=setUpPdbBackend('settrace'),
-            tearDown=tearDown,
+            tearDown=PdbTestBase.tearDownClass,
         )
     )
     return tests

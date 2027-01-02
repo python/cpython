@@ -25,22 +25,27 @@
  * what Mozilla does for some common libs:
  * http://lxr.mozilla.org/seamonkey/source/modules/libimg/png/mozpngconf.h#115
  *
- * The list of relevant exported symbols can be had with this command:
+ * The list of relevant exported symbols can be had with this command
+ * (run from Modules/expat in the build directory):
  *
-       nm pyexpat.so \
-           | grep -v " [a-zBUA] " \
-           | grep -v "_fini\|_init\|initpyexpat"
+       nm -g *.o | grep -v ' U '
  *
  * If any of those symbols are NOT prefixed with "PyExpat_" then
- * a #define should be added for it here.
+ * a #define should be added for it here.  "make smelly" checks this.
  */
 
 #ifndef PYEXPATNS_H
 #define PYEXPATNS_H
 
+#define g_reparseDeferralEnabledDefault PyExpat_g_reparseDeferralEnabledDefault
+#define _INTERNAL_trim_to_complete_utf8_characters PyExpat__INTERNAL_trim_to_complete_utf8_characters
 #define testingAccountingGetCountBytesDirect PyExpat_testingAccountingGetCountBytesDirect
 #define testingAccountingGetCountBytesIndirect PyExpat_testingAccountingGetCountBytesIndirect
 #define unsignedCharToPrintable PyExpat_unsignedCharToPrintable
+#define xcscmp                          PyExpat_xcscmp
+#define xcslen                          PyExpat_xcslen
+#define xcsncmp                         PyExpat_xcsncmp
+#define xcsnstr                         PyExpat_xcsnstr
 #define XML_DefaultCurrent              PyExpat_XML_DefaultCurrent
 #define XML_ErrorString                 PyExpat_XML_ErrorString
 #define XML_ExpatVersion                PyExpat_XML_ExpatVersion
@@ -49,6 +54,7 @@
 #define XML_FreeContentModel            PyExpat_XML_FreeContentModel
 #define XML_GetBase                     PyExpat_XML_GetBase
 #define XML_GetBuffer                   PyExpat_XML_GetBuffer
+#define XML_GetBuffer64                 PyExpat_XML_GetBuffer64
 #define XML_GetCurrentByteCount         PyExpat_XML_GetCurrentByteCount
 #define XML_GetCurrentByteCount64       PyExpat_XML_GetCurrentByteCount64
 #define XML_GetCurrentByteIndex         PyExpat_XML_GetCurrentByteIndex
@@ -67,8 +73,12 @@
 #define XML_GetPropertyDouble           PyExpat_XML_GetPropertyDouble
 #define XML_GetPropertyUInt64           PyExpat_XML_GetPropertyUInt64
 #define XML_GetSpecifiedAttributeCount  PyExpat_XML_GetSpecifiedAttributeCount
+#define XmlGetUtf16BigEndianEncoding    PyExpat_XmlGetUtf16BigEndianEncoding
+#define XmlGetUtf16BigEndianEncodingNS  PyExpat_XmlGetUtf16BigEndianEncodingNS
 #define XmlGetUtf16InternalEncoding     PyExpat_XmlGetUtf16InternalEncoding
 #define XmlGetUtf16InternalEncodingNS   PyExpat_XmlGetUtf16InternalEncodingNS
+#define XmlGetUtf16LittleEndianEncoding PyExpat_XmlGetUtf16LittleEndianEncoding
+#define XmlGetUtf16LittleEndianEncodingNS PyExpat_XmlGetUtf16LittleEndianEncodingNS
 #define XmlGetUtf8InternalEncoding      PyExpat_XmlGetUtf8InternalEncoding
 #define XmlGetUtf8InternalEncodingNS    PyExpat_XmlGetUtf8InternalEncodingNS
 #define XmlInitEncoding                 PyExpat_XmlInitEncoding
@@ -79,7 +89,9 @@
 #define XML_MemMalloc                   PyExpat_XML_MemMalloc
 #define XML_MemRealloc                  PyExpat_XML_MemRealloc
 #define XML_Parse                       PyExpat_XML_Parse
+#define XML_Parse64                     PyExpat_XML_Parse64
 #define XML_ParseBuffer                 PyExpat_XML_ParseBuffer
+#define XML_ParseBuffer64               PyExpat_XML_ParseBuffer64
 #define XML_ParserCreate                PyExpat_XML_ParserCreate
 #define XML_ParserCreate_MM             PyExpat_XML_ParserCreate_MM
 #define XML_ParserCreateNS              PyExpat_XML_ParserCreateNS
@@ -113,6 +125,7 @@
 #define XML_SetExternalEntityRefHandler PyExpat_XML_SetExternalEntityRefHandler
 #define XML_SetExternalEntityRefHandlerArg  PyExpat_XML_SetExternalEntityRefHandlerArg
 #define XML_SetHashSalt                 PyExpat_XML_SetHashSalt
+#define XML_SetHashSalt16Bytes          PyExpat_XML_SetHashSalt16Bytes
 #define XML_SetNamespaceDeclHandler     PyExpat_XML_SetNamespaceDeclHandler
 #define XML_SetNotationDeclHandler      PyExpat_XML_SetNotationDeclHandler
 #define XML_SetNotStandaloneHandler     PyExpat_XML_SetNotStandaloneHandler

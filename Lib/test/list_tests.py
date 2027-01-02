@@ -285,6 +285,71 @@ class CommonTest(seq_tests.CommonTest):
         a.extend(CustomIter())
         self.assertEqual(a, [1,2,3,4])
 
+    def test_extend_types(self):
+        # Test the different code paths of _list_extend_impl()
+        asequence = (1, 2, 3, 'x', 'y', 'z', object())
+        adict_items = [('a', 1), ('b', 2), ('c', 3),
+                       ('d', 4), ('e', 5), ('f', 6)]
+        adict_keys = [item[0] for item in adict_items]
+        adict_values = [item[1] for item in adict_items]
+        adict = dict(adict_items)
+        afrozendict = frozendict(adict_items)
+        aset = set(asequence)
+        aset_list = list(aset)
+        afrozenset = frozenset(asequence)
+        afrozenset_list = list(afrozenset)
+
+        class Iterator:
+            def __init__(self, seq):
+                self.pos = 0
+                self.seq = seq
+
+            def __iter__(self):
+                return self
+
+            def __next__(self):
+                try:
+                    item = self.seq[self.pos]
+                except IndexError:
+                    raise StopIteration
+                self.pos += 1
+                return item
+
+        aiterator_list = list(asequence)
+        aiterator = Iterator(tuple(aiterator_list))
+
+        a = self.type2test(asequence)
+        a.extend(a)
+        self.assertEqual(a, list(asequence) * 2)
+
+        for iterable, expected in (
+            # list
+            (list(asequence), list(asequence)),
+            # tuple
+            (tuple(asequence), list(asequence)),
+            # set
+            (aset, aset_list),
+            # frozenset
+            (afrozenset, afrozenset_list),
+            # dict, frozendict
+            (adict, adict_keys),
+            (afrozendict, adict_keys),
+            # dict keys
+            (adict.keys(), adict_keys),
+            (afrozendict.keys(), adict_keys),
+            # dict values
+            (adict.values(), adict_values),
+            (afrozendict.values(), adict_values),
+            # dict items
+            (adict.items(), adict_items),
+            (afrozendict.items(), adict_items),
+            # generic iterator
+            (aiterator, aiterator_list),
+            ("abcdef", list("abcdef")),
+        ):
+            a = self.type2test()
+            a.extend(iterable)
+            self.assertEqual(a, expected)
 
     def test_insert(self):
         a = self.type2test([0, 1, 2])

@@ -1,6 +1,7 @@
 import unittest
 from test.support import (cpython_only, is_wasi, requires_limited_api, Py_DEBUG,
-                          set_recursion_limit, skip_on_s390x,
+                          set_recursion_limit, get_recursion_depth,
+                          skip_on_s390x,
                           skip_emscripten_stack_overflow,
                           skip_wasi_stack_overflow, skip_if_sanitizer,
                           skip_if_huge_c_stack, import_helper)
@@ -379,7 +380,7 @@ class TestCallingConventions(unittest.TestCase):
     def test_o_error_arg_kw(self):
         msg = r"meth_o\(\) takes no keyword arguments"
         self.assertRaisesRegex(
-            TypeError, msg, lambda: self.obj.meth_o(k=1),
+            TypeError, msg, lambda: self.obj.meth_o(1, k=1),
         )
 
     def test_noargs(self):
@@ -1271,6 +1272,125 @@ class TestRecursion(unittest.TestCase):
             recurse_kw(a=0)
         with self.assertRaises(RecursionError):
             recurse_kw()
+
+    def test_recursion_with_getitem(self):
+        # GH-155151: BINARY_OP_SUBSCR_GETITEM forgot to check the recursion
+        # limit.
+        reached = 0
+        class Recurse:
+            def __getitem__(self, depth):
+                nonlocal reached
+                reached = depth
+                return self[depth + 1]
+        def nested(n):
+            # Without the check, how far the recursion overshoots the limit
+            # depends on the starting depth, so try several.
+            if n:
+                return nested(n - 1)
+            with set_recursion_limit(get_recursion_depth() + 100):
+                with self.assertRaises(RecursionError):
+                    Recurse()[1]
+            self.assertLessEqual(reached, 100)
+        for n in range(0, 60, 3):
+            nested(n)
+
+    def test_recursion_with_star_args(self):
+        # GH-155151: CALL_EX_PY forgot to check the recursion limit.
+        def recurse_star_args(depth):
+            if depth:
+                recurse_star_args(*(depth - 1,))
+        with set_recursion_limit(50):
+            with self.assertRaises(RecursionError):
+                recurse_star_args(100)
+
+    def test_recursion_with_generator_chain(self):
+        # GH-155151: SEND_GEN and FOR_ITER_GEN forgot to check the recursion
+        # limit. The generators are created at a shallow depth, so only
+        # resuming them can notice how deep the chain goes.
+        def gen():
+            yield 1
+        def relay_yield_from(inner):
+            yield from inner
+        def relay_for(inner):
+            for x in inner:
+                yield x
+        def chain(relay, length):
+            g = gen()
+            for _ in range(length):
+                g = relay(g)
+            return g
+        for relay in relay_yield_from, relay_for:
+            with self.subTest(relay=relay.__name__):
+                with set_recursion_limit(get_recursion_depth() + 100):
+                    self.assertEqual(next(chain(relay, 50)), 1)
+                    with self.assertRaises(RecursionError):
+                        next(chain(relay, 200))
+
+    def test_recursion_with_star_kwargs(self):
+        # GH-155151: CALL_EX_PY forgot to check the recursion limit.
+        def recurse_star_kwargs(depth):
+            if depth:
+                recurse_star_kwargs(**{"depth": depth - 1})
+        with set_recursion_limit(50):
+            with self.assertRaises(RecursionError):
+                recurse_star_kwargs(100)
+
+    def test_recursion_with_property(self):
+        # GH-155151: LOAD_ATTR_PROPERTY forgot to check the recursion limit.
+        reached = 0
+        class Recurse:
+            @property
+            def attr(self):
+                nonlocal reached
+                reached += 1
+                return self.attr
+        def nested(n):
+            # Without the check, how far the recursion overshoots the limit
+            # depends on the starting depth, so try several.
+            if n:
+                return nested(n - 1)
+            nonlocal reached
+            reached = 0
+            with set_recursion_limit(get_recursion_depth() + 100):
+                with self.assertRaises(RecursionError):
+                    Recurse().attr
+            self.assertLessEqual(reached, 100)
+        for n in range(0, 60, 3):
+            nested(n)
+
+    def test_recursion_with_bound_method_kwargs(self):
+        # GH-155151: CALL_KW_BOUND_METHOD forgot to check the recursion limit.
+        class Recurse:
+            def recurse(self, depth):
+                if depth:
+                    recurse_bound_method(depth=depth - 1)
+        recurse_bound_method = Recurse().recurse
+        with set_recursion_limit(50):
+            with self.assertRaises(RecursionError):
+                recurse_bound_method(100)
+
+    def test_recursion_with_getattribute(self):
+        # GH-155151: LOAD_ATTR_GETATTRIBUTE_OVERRIDDEN forgot to check the
+        # recursion limit.
+        reached = 0
+        class Recurse:
+            def __getattribute__(self, name):
+                nonlocal reached
+                reached += 1
+                return self.attr
+        def nested(n):
+            # Without the check, how far the recursion overshoots the limit
+            # depends on the starting depth, so try several.
+            if n:
+                return nested(n - 1)
+            nonlocal reached
+            reached = 0
+            with set_recursion_limit(get_recursion_depth() + 100):
+                with self.assertRaises(RecursionError):
+                    Recurse().attr
+            self.assertLessEqual(reached, 100)
+        for n in range(0, 60, 3):
+            nested(n)
 
 
 class TestFunctionWithManyArgs(unittest.TestCase):

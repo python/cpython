@@ -29,19 +29,22 @@ from xml.etree import ElementTree
 
 from test.libregrtest.findtests import collect_cases
 from test.libregrtest.filter import set_match_tests
+from test.libregrtest.parallel_case import ParallelTestCase
 from test.libregrtest.run_workers import MultiprocessIterator
 from test import support
 from test.support import import_helper
 from test.support import os_helper
+from test.support import threading_helper
 from test.libregrtest import cmdline
 from test.libregrtest import main
 from test.libregrtest import setup
 from test.libregrtest import utils
 from test.libregrtest.filter import get_match_tests, match_test
 from test.libregrtest.reporter import GitHubActionsReporter
-from test.libregrtest.result import State, TestResult, TestStats
+from test.libregrtest.result import (
+    State, TestResult, TestStats, LOG_PEAK_MEMORY_MIN)
 from test.libregrtest.results import TestResults
-from test.libregrtest.utils import normalize_test_name
+from test.libregrtest.utils import normalize_test_name, get_peak_memory_usage
 
 if not support.has_subprocess_support:
     raise unittest.SkipTest("test module requires subprocess")
@@ -513,7 +516,7 @@ class ParseArgsTestCase(unittest.TestCase):
         args = ['--fast-ci', '--python', 'python -X dev']
         use_resources = dict.fromkeys(cmdline.ALL_RESOURCES)
         del use_resources['cpu']
-        regrtest = self.check_ci_mode(args, use_resources, rerun=False)
+        regrtest = self.check_ci_mode(args, use_resources)
         self.assertEqual(regrtest.timeout, 10 * 60)
         self.assertEqual(regrtest.python_cmd, ('python', '-X', 'dev'))
 
@@ -1010,7 +1013,9 @@ class ProgramsTestCase(BaseTestCase):
         # Tools\buildbot\test.bat
         script = os.path.join(ROOT_DIR, 'Tools', 'buildbot', 'test.bat')
         test_args = ['--testdir=%s' % self.tmptestdir]
-        if platform.machine() == 'ARM64':
+        if sysconfig.get_platform() == 'win-arm64ec':
+            test_args.append('-arm64ec')
+        elif platform.machine() == 'ARM64':
             test_args.append('-arm64') # ARM 64-bit build
         elif platform.machine() == 'ARM':
             test_args.append('-arm32')   # 32-bit ARM build
@@ -1024,12 +1029,14 @@ class ProgramsTestCase(BaseTestCase):
 
     @unittest.skipUnless(sys.platform == 'win32', 'Windows only')
     def test_pcbuild_rt(self):
-        # PCbuild\rt.bat
-        script = os.path.join(ROOT_DIR, r'PCbuild\rt.bat')
+        # Platforms\Windows\rt.bat
+        script = os.path.join(ROOT_DIR, r'Platforms\Windows\rt.bat')
         if not os.path.isfile(script):
             self.skipTest(f'File "{script}" does not exist')
         rt_args = ["-q"]             # Quick, don't run tests twice
-        if platform.machine() == 'ARM64':
+        if sysconfig.get_platform() == 'win-arm64ec':
+            rt_args.append('-arm64ec')
+        elif platform.machine() == 'ARM64':
             rt_args.append('-arm64') # ARM 64-bit build
         elif platform.machine() == 'ARM':
             rt_args.append('-arm32')   # 32-bit ARM build
@@ -1616,6 +1623,25 @@ class ArgsTestCase(BaseTestCase):
         subset = ['test_method1', 'test_method3']
         self.assertEqual(methods, subset)
 
+    def test_large_matchfile(self):
+        code = textwrap.dedent("""
+            import unittest
+
+            class Tests(unittest.TestCase):
+                def test_selected(self):
+                    pass
+                def test_other(self):
+                    pass
+        """)
+        testname = self.create_test(code=code)
+        filename = os.path.join(self.tmptestdir, 'matches.txt')
+        with open(filename, 'w', encoding='utf-8') as file:
+            # Use full test IDs to avoid compiling a large regular expression.
+            file.write(('test_missing.Tests.' + 'x' * 80 + '\n') * 2000)
+            file.write(f'{testname}.Tests.test_selected\n')
+        output = self.run_tests('-j2', '-v', '--matchfile', filename, testname)
+        self.assertEqual(self.parse_methods(output), ['test_selected'])
+
     def test_env_changed(self):
         code = textwrap.dedent("""
             import unittest
@@ -1739,6 +1765,37 @@ class ArgsTestCase(BaseTestCase):
                                               success=True),
                                   stats=TestStats(3, 1))
         os_helper.unlink(marker_filename)
+
+    def test_rerun_python_command(self):
+        # gh-94052: Failed tests are re-run with the custom Python command
+        marker_filename = os.path.abspath("regrtest_marker_filename")
+        self.addCleanup(os_helper.unlink, marker_filename)
+        self.assertFalse(os.path.exists(marker_filename))
+
+        code = textwrap.dedent(f"""
+            import os.path
+            import sys
+            import unittest
+
+            marker_filename = {marker_filename!r}
+
+            class Tests(unittest.TestCase):
+                def test_fail_once(self):
+                    self.assertTrue(sys.flags.dev_mode)
+                    if not os.path.exists(marker_filename):
+                        open(marker_filename, "w").close()
+                        self.fail("bug")
+        """)
+        testname = self.create_test(code=code)
+
+        python_cmd = shlex.join([sys.executable, '-X', 'dev'])
+        output = self.run_tests("--python", python_cmd, "-j1", "--rerun",
+                                testname, exitcode=0)
+        self.check_executed_tests(output, [testname],
+                                  rerun=Rerun(testname,
+                                              match="test_fail_once",
+                                              success=True),
+                                  stats=TestStats(2, 1), parallel=True)
 
     def test_rerun_setup_class_hook_failure(self):
         # FAILURE then FAILURE
@@ -2345,6 +2402,26 @@ class ArgsTestCase(BaseTestCase):
     def test_random_seed_workers(self):
         self._check_random_seed(run_workers=True)
 
+    def test_tempdir(self):
+        # The working directory of tests is created in the --tempdir
+        # directory, also in worker processes.
+        code = textwrap.dedent("""
+            import os
+            import unittest
+
+            class Tests(unittest.TestCase):
+                def test_cwd(self):
+                    print(f"cwd parent={os.path.dirname(os.getcwd())!a}")
+        """)
+        testname = self.create_test(code=code)
+        with os_helper.temp_dir() as tmp_dir:
+            tmp_dir = os.path.realpath(tmp_dir)
+            for args in [], ['-j1']:
+                with self.subTest(args=args):
+                    output = self.run_tests('--tempdir', tmp_dir, '-v',
+                                            *args, testname)
+                    self.assertIn(f"cwd parent={tmp_dir!a}", output)
+
     def test_python_command(self):
         code = textwrap.dedent(r"""
             import sys
@@ -2633,6 +2710,41 @@ class ArgsTestCase(BaseTestCase):
         for out in testcase.iter('system-out'):
             self.assertEqual(out.text, r"abc \x1b def")
 
+    def test_xml_subtest(self):
+        # gh-126237: failed subtests are reported in the XML output
+        code = textwrap.dedent(r"""
+            import unittest
+
+            class SubTests(unittest.TestCase):
+                def test_subtests(self):
+                    for x in range(3):
+                        with self.subTest(x=x):
+                            if x == 1:
+                                self.fail('failed')
+                            if x == 2:
+                                raise ValueError('error')
+        """)
+        testname = self.create_test(code=code)
+        filename = os_helper.TESTFN
+        self.addCleanup(os_helper.unlink, filename)
+
+        self.run_tests(testname, "--junit-xml", filename,
+                       exitcode=EXITCODE_BAD_TEST)
+        with open(filename, encoding="utf8") as fp:
+            testsuite = ElementTree.fromstring(fp.read())
+        testcases = list(testsuite[0])
+        self.assertEqual(len(testcases), 2)
+        name = f'{testname}.SubTests.test_subtests'
+        self.assertEqual(testcases[0].get('name'), f'{name} (x=1)')
+        self.assertEqual(testcases[0].find('failure').get('type'),
+                         'AssertionError')
+        self.assertEqual(testcases[1].get('name'), f'{name} (x=2)')
+        self.assertEqual(testcases[1].find('error').get('type'),
+                         'ValueError')
+        for testcase in testcases:
+            self.assertEqual(testcase.get('status'), 'run')
+            self.assertEqual(testcase.get('result'), 'completed')
+
     def test_nonascii(self):
         code = textwrap.dedent(r"""
             import unittest
@@ -2681,6 +2793,34 @@ class ArgsTestCase(BaseTestCase):
         testname = self.create_test()
         output = self.run_tests('--pythoninfo', testname)
         self.assertIn("Python build information", output)
+
+    def test_peak_memory_usage(self):
+        peak = get_peak_memory_usage()
+        if peak is None:
+            self.skipTest("get_peak_memory_usage() is not supported "
+                          "on this platform")
+
+        alloc_size = int(LOG_PEAK_MEMORY_MIN * 1.5)
+        code = textwrap.dedent(fr"""
+            import unittest
+
+            ALLOC_SIZE = {alloc_size}
+
+            class AllocTests(unittest.TestCase):
+                def test_alloc(self):
+                    large_obj = b'x' * ALLOC_SIZE
+        """)
+        testname = self.create_test(code=code)
+        output = self.run_tests('-j0', '--peak-memory-usage', testname)
+
+        # Check memory usage of the worker process
+        self.regex_search(r'\(peak memory: ', output)
+
+        # On Windows, get_peak_memory_usage() doesn't count the memory
+        # of child processes
+        if not support.MS_WINDOWS:
+            # Check total memory usage in the final report
+            self.regex_search(r'^Peak memory usage: ', output)
 
 
 class FindTestsTestCase(BaseTestCase):
@@ -2745,6 +2885,61 @@ class FindTestsTestCase(BaseTestCase):
                                                    test_dir=self.tmptestdir)
         self.assertEqual(cases_by_module, {})
         self.assertIn(testname, skipped)
+
+
+@threading_helper.requires_working_threading()
+class ParallelTestCaseTestCase(unittest.TestCase):
+    def test_cleanups_are_thread_local(self):
+        num_threads = 4
+        barrier = threading.Barrier(num_threads)
+        cases = []
+        lock = threading.Lock()
+
+        class Test(unittest.TestCase):
+            def setUp(self):
+                self.cleanup_calls = []
+                with lock:
+                    cases.append(self)
+                thread = threading.get_ident()
+                self.addCleanup(self.cleanup, thread, 1)
+                self.addCleanup(self.cleanup, thread, 2)
+
+            def cleanup(self, thread, value):
+                self.assertEqual(threading.get_ident(), thread)
+                self.cleanup_calls.append(value)
+
+            def test(self):
+                # All workers must register their cleanups before any runs them.
+                barrier.wait(timeout=support.SHORT_TIMEOUT)
+
+        case = Test('test')
+        result = unittest.TestResult()
+        ParallelTestCase(case, num_threads).run(result)
+        self.assertTrue(result.wasSuccessful(), (result.errors, result.failures))
+        self.assertEqual(result.testsRun, 1)
+        self.assertEqual(len(cases), num_threads)
+        self.assertEqual(len({id(case._cleanups) for case in cases}), num_threads)
+        for worker_case in cases:
+            self.assertEqual(worker_case.cleanup_calls, [2, 1])
+            self.assertEqual(worker_case._cleanups, [])
+        self.assertEqual(case._cleanups, [])
+
+    def test_existing_cleanups_are_preserved(self):
+        num_threads = 4
+        cleanup_calls = []
+        case = unittest.FunctionTestCase(lambda: None)
+        case.addCleanup(cleanup_calls.append, 1)
+        case.addCleanup(cleanup_calls.append, 2)
+        cleanups = case._cleanups.copy()
+
+        for _ in range(2):
+            cleanup_calls.clear()
+            result = unittest.TestResult()
+            ParallelTestCase(case, num_threads).run(result)
+            self.assertTrue(result.wasSuccessful(),
+                            (result.errors, result.failures))
+            self.assertCountEqual(cleanup_calls, [1, 2] * num_threads)
+            self.assertEqual(case._cleanups, cleanups)
 
 
 class MultiprocessIteratorTestCase(unittest.TestCase):
@@ -2995,6 +3190,17 @@ class TestUtils(unittest.TestCase):
                          'test_cmath')
         self.assertEqual(cleanup_test_name('test_asyncio.test_graph'),
                          'test_asyncio.test_graph')
+
+    def test_format_filesize(self):
+        format_filesize = utils.format_filesize
+        self.assertEqual(format_filesize(0),
+                         '0 B')
+        self.assertEqual(utils.format_filesize(1024),
+                         '1.0 kiB')
+        self.assertEqual(utils.format_filesize(12 * 1024 * 1024 + 700 * 1024),
+                         '12.7 MiB')
+        self.assertEqual(utils.format_filesize(8 * 1024 * 1024 * 1024 + 300 * 1024 * 1024),
+                         '8.3 GiB')
 
 
 class GitHubActionsReporterTestCase(unittest.TestCase):

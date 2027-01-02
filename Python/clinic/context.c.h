@@ -156,21 +156,20 @@ contextvar_tp_new_helper(PyTypeObject *type, PyObject *const *args,
     };
     #undef KWTUPLE
     PyObject *argsbuf[2];
-    PyObject * const *fastargs;
     Py_ssize_t noptargs = nargs + nkw - 1;
     PyObject *name;
     PyObject *def = NULL;
 
-    fastargs = _PyArg_UnpackKeywords(args, nargs, kwargs, kwnames, &_parser,
+    args = _PyArg_UnpackKeywords(args, nargs, kwargs, kwnames, &_parser,
             /*minpos*/ 1, /*maxpos*/ 1, /*minkw*/ 0, /*varpos*/ 0, argsbuf);
-    if (!fastargs) {
+    if (!args) {
         goto exit;
     }
-    name = fastargs[0];
+    name = args[0];
     if (!noptargs) {
         goto skip_optional_kwonly;
     }
-    def = fastargs[1];
+    def = args[1];
 skip_optional_kwonly:
     return_value = contextvar_tp_new_impl(type, name, def);
 
@@ -345,4 +344,4 @@ token_exit(PyObject *self, PyObject *const *args, Py_ssize_t nargs)
 exit:
     return return_value;
 }
-/*[clinic end generated code: output=488efab9f3932fbb input=a9049054013a1b77]*/
+/*[clinic end generated code: output=b9b3987641a02061 input=a9049054013a1b77]*/

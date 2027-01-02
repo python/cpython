@@ -6,7 +6,6 @@ preserve
 #  include "pycore_gc.h"          // PyGC_Head
 #  include "pycore_runtime.h"     // _Py_ID()
 #endif
-#include "pycore_abstract.h"      // _PyNumber_Index()
 #include "pycore_modsupport.h"    // _PyArg_CheckPositional()
 
 PyDoc_STRVAR(py_scanstring__doc__,
@@ -46,17 +45,9 @@ py_scanstring(PyObject *module, PyObject *const *args, Py_ssize_t nargs)
         goto exit;
     }
     pystr = args[0];
-    {
-        Py_ssize_t ival = -1;
-        PyObject *iobj = _PyNumber_Index(args[1]);
-        if (iobj != NULL) {
-            ival = PyLong_AsSsize_t(iobj);
-            Py_DECREF(iobj);
-        }
-        if (ival == -1 && PyErr_Occurred()) {
-            goto exit;
-        }
-        end = ival;
+    end = PyNumber_AsSsize_t(args[1], PyExc_OverflowError);
+    if (end == -1 && PyErr_Occurred()) {
+        goto exit;
     }
     if (nargs < 3) {
         goto skip_optional;
@@ -169,7 +160,6 @@ encoder_new_helper(PyTypeObject *type, PyObject *const *args,
     };
     #undef KWTUPLE
     PyObject *argsbuf[9];
-    PyObject * const *fastargs;
     PyObject *markers;
     PyObject *defaultfn;
     PyObject *encoder;
@@ -180,34 +170,34 @@ encoder_new_helper(PyTypeObject *type, PyObject *const *args,
     int skipkeys;
     int allow_nan;
 
-    fastargs = _PyArg_UnpackKeywords(args, nargs, kwargs, kwnames, &_parser,
+    args = _PyArg_UnpackKeywords(args, nargs, kwargs, kwnames, &_parser,
             /*minpos*/ 9, /*maxpos*/ 9, /*minkw*/ 0, /*varpos*/ 0, argsbuf);
-    if (!fastargs) {
+    if (!args) {
         goto exit;
     }
-    markers = fastargs[0];
-    defaultfn = fastargs[1];
-    encoder = fastargs[2];
-    indent = fastargs[3];
-    if (!PyUnicode_Check(fastargs[4])) {
-        _PyArg_BadArgument("make_encoder", "argument 'key_separator'", "str", fastargs[4]);
+    markers = args[0];
+    defaultfn = args[1];
+    encoder = args[2];
+    indent = args[3];
+    if (!PyUnicode_Check(args[4])) {
+        _PyArg_BadArgument("make_encoder", "argument 'key_separator'", "str", args[4]);
         goto exit;
     }
-    key_separator = fastargs[4];
-    if (!PyUnicode_Check(fastargs[5])) {
-        _PyArg_BadArgument("make_encoder", "argument 'item_separator'", "str", fastargs[5]);
+    key_separator = args[4];
+    if (!PyUnicode_Check(args[5])) {
+        _PyArg_BadArgument("make_encoder", "argument 'item_separator'", "str", args[5]);
         goto exit;
     }
-    item_separator = fastargs[5];
-    sort_keys = PyObject_IsTrue(fastargs[6]);
+    item_separator = args[5];
+    sort_keys = PyObject_IsTrue(args[6]);
     if (sort_keys < 0) {
         goto exit;
     }
-    skipkeys = PyObject_IsTrue(fastargs[7]);
+    skipkeys = PyObject_IsTrue(args[7]);
     if (skipkeys < 0) {
         goto exit;
     }
-    allow_nan = PyObject_IsTrue(fastargs[8]);
+    allow_nan = PyObject_IsTrue(args[8]);
     if (allow_nan < 0) {
         goto exit;
     }
@@ -282,4 +272,4 @@ encoder_vectorcall(PyObject *type, PyObject *const *args,
 exit:
     return return_value;
 }
-/*[clinic end generated code: output=19476c429c7246c1 input=a9049054013a1b77]*/
+/*[clinic end generated code: output=3a326450e85b6c12 input=a9049054013a1b77]*/

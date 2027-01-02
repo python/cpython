@@ -14,7 +14,9 @@ terms of the MIT license. A copy of the license can be found in the file
 #include <stdlib.h>  // atexit
 
 // xbox has no console IO and cannot use LoadLibrary or GetModuleHandle
-#if !defined(WINAPI_FAMILY_PARTITION) || WINAPI_FAMILY_PARTITION(WINAPI_PARTITION_DESKTOP | WINAPI_PARTITION_SYSTEM)
+#if !defined(WINAPI_FAMILY_PARTITION)
+#define MI_WIN_DESKTOP  1
+#elif WINAPI_FAMILY_PARTITION(WINAPI_PARTITION_DESKTOP | WINAPI_PARTITION_SYSTEM)
 #define MI_WIN_DESKTOP  1
 #endif
 
@@ -80,11 +82,7 @@ typedef BOOL (__stdcall *PGetPhysicallyInstalledSystemMemory)( PULONGLONG TotalM
 
 // Load a library
 static HMODULE mi_win_loadlibrary(const TCHAR* library) {
-  #if MI_WIN_DESKTOP
-    return LoadLibrary(library);
-  #else
-    return LoadPackagedLibrary(library, 0);
-  #endif
+  return LoadLibrary(library);
 }
 
 // Get a library handle (and possibly load it)

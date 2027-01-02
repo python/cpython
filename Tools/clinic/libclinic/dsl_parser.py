@@ -256,7 +256,7 @@ class DSLParser:
     preserve_output: bool
     critical_section: bool
     target_critical_section: list[str]
-    disable_fastcall: bool
+    disable_vectorcall: bool
     slot: SlotSpec | None
     # Line of the file which is being parsed.
     line_number: int | None
@@ -303,7 +303,7 @@ class DSLParser:
         self.preserve_output = False
         self.critical_section = False
         self.target_critical_section = []
-        self.disable_fastcall = False
+        self.disable_vectorcall = False
         self.vectorcall: bool = False
         self.slot = None
         self.permit_long_summary = False
@@ -443,9 +443,9 @@ class DSLParser:
         if not args:
             fail("@disable expects at least one argument")
         features = list(args)
-        if 'fastcall' in features:
-            features.remove('fastcall')
-            self.disable_fastcall = True
+        if 'vectorcall' in features:
+            features.remove('vectorcall')
+            self.disable_vectorcall = True
         if features:
             fail("invalid argument for @disable:", features[0])
 
@@ -783,11 +783,11 @@ class DSLParser:
             kind=self.kind,
             coexist=self.coexist,
             critical_section=self.critical_section,
-            disable_fastcall=self.disable_fastcall,
+            disable_vectorcall=self.disable_vectorcall,
             target_critical_section=self.target_critical_section,
             forced_text_signature=self.forced_text_signature,
             line_number=self.line_number,
-            vectorcall=self.vectorcall,
+            tp_vectorcall=self.vectorcall,
             slot=self.slot,
         )
         self.add_function(func)
@@ -1637,7 +1637,7 @@ class DSLParser:
 
     def check_vectorcall_parameters(self, lineno: int) -> None:
         assert self.function is not None
-        if not self.function.vectorcall:
+        if not self.function.tp_vectorcall:
             return
         for i, p in enumerate(self.function.parameters.values()):
             if p.group:

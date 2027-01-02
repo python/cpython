@@ -39,7 +39,7 @@ def _mock_console_init(self, f_in=0, f_out=1, term="", encoding="utf-8"):
     self._WindowsConsole__offset = 0
     self.posxy = (0, 0)
     self._WindowsConsole__vt_support = False
-    self._WindowsConsole_original_input_mode = 0
+    self._WindowsConsole__original_input_mode = 0
     self.event_queue = wc.EventQueue('utf-8')
 
 
@@ -398,7 +398,6 @@ class WindowsConsoleTests(TestCase):
         events = code_to_events(code)
         _, con = self.handle_events(events)
         con._WindowsConsole__vt_support = True
-        con._WindowsConsole__original_input_mode = 0
         with patch.object(wc._winapi, "SetConsoleMode"):
             con.restore()
         con.out.write.assert_any_call(ANSIColors.RESET.encode(con.encoding))

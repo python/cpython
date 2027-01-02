@@ -8,6 +8,7 @@
 #endif
 
 #include "Python.h"
+#include "pycore_abstract.h"      // _PyNumber_Index()
 #include "pycore_bytesobject.h"   // _PyBytes_RepeatBuffer
 #include "pycore_call.h"          // _PyObject_CallMethod()
 #include "pycore_ceval.h"         // _PyEval_GetBuiltin()
@@ -389,10 +390,10 @@ i_getitem(arrayobject *ap, Py_ssize_t i)
 static int
 i_setitem(arrayobject *ap, Py_ssize_t i, PyObject *v)
 {
-    int x;
-    /* 'i' == signed int, maps to PyArg_Parse's 'i' formatter */
-    if (!PyArg_Parse(v, "i;array item must be integer", &x))
+    int x = PyLong_AsInt(v);
+    if (x == -1 && PyErr_Occurred()) {
         return -1;
+    }
 
     CHECK_ARRAY_BOUNDS(ap, i);
 
@@ -460,9 +461,10 @@ l_getitem(arrayobject *ap, Py_ssize_t i)
 static int
 l_setitem(arrayobject *ap, Py_ssize_t i, PyObject *v)
 {
-    long x;
-    if (!PyArg_Parse(v, "l;array item must be integer", &x))
+    long x = PyLong_AsLong(v);
+    if (x == -1 && PyErr_Occurred()) {
         return -1;
+    }
 
     CHECK_ARRAY_BOUNDS(ap, i);
 
@@ -521,9 +523,10 @@ q_getitem(arrayobject *ap, Py_ssize_t i)
 static int
 q_setitem(arrayobject *ap, Py_ssize_t i, PyObject *v)
 {
-    long long x;
-    if (!PyArg_Parse(v, "L;array item must be integer", &x))
+    long long x = PyLong_AsLongLong(v);
+    if (x == -1 && PyErr_Occurred()) {
         return -1;
+    }
 
     CHECK_ARRAY_BOUNDS(ap, i);
 
@@ -586,8 +589,8 @@ e_getitem(arrayobject *ap, Py_ssize_t i)
 static int
 e_setitem(arrayobject *ap, Py_ssize_t i, PyObject *v)
 {
-    double x;
-    if (!PyArg_Parse(v, "d;array item must be float", &x)) {
+    double x = PyFloat_AsDouble(v);
+    if (x == -1.0 && PyErr_Occurred()) {
         return -1;
     }
 
@@ -603,15 +606,19 @@ e_setitem(arrayobject *ap, Py_ssize_t i, PyObject *v)
 static PyObject *
 f_getitem(arrayobject *ap, Py_ssize_t i)
 {
-    return PyFloat_FromDouble((double) ((float *)ap->ob_item)[i]);
+    double x = PyFloat_Unpack4(ap->ob_item + sizeof(float)*i,
+                               PY_LITTLE_ENDIAN);
+
+    return PyFloat_FromDouble(x);
 }
 
 static int
 f_setitem(arrayobject *ap, Py_ssize_t i, PyObject *v)
 {
-    double x;
-    if (!PyArg_Parse(v, "d;array item must be float", &x))
+    double x = PyFloat_AsDouble(v);
+    if (x == -1.0 && PyErr_Occurred()) {
         return -1;
+    }
 
     CHECK_ARRAY_BOUNDS(ap, i);
 
@@ -631,9 +638,10 @@ d_getitem(arrayobject *ap, Py_ssize_t i)
 static int
 d_setitem(arrayobject *ap, Py_ssize_t i, PyObject *v)
 {
-    double x;
-    if (!PyArg_Parse(v, "d;array item must be float", &x))
+    double x = PyFloat_AsDouble(v);
+    if (x == -1.0 && PyErr_Occurred()) {
         return -1;
+    }
 
     CHECK_ARRAY_BOUNDS(ap, i);
 
@@ -645,18 +653,18 @@ d_setitem(arrayobject *ap, Py_ssize_t i, PyObject *v)
 static PyObject *
 cf_getitem(arrayobject *ap, Py_ssize_t i)
 {
-    float f[2];
+    const char *p = ap->ob_item + i * 2 * sizeof(float);
+    double real = PyFloat_Unpack4(p, PY_LITTLE_ENDIAN);
+    double imag = PyFloat_Unpack4(p + sizeof(float), PY_LITTLE_ENDIAN);
 
-    memcpy(&f, ap->ob_item + i*sizeof(f), sizeof(f));
-    return PyComplex_FromDoubles(f[0], f[1]);
+    return PyComplex_FromDoubles(real, imag);
 }
 
 static int
 cf_setitem(arrayobject *ap, Py_ssize_t i, PyObject *v)
 {
-    Py_complex x;
-
-    if (!PyArg_Parse(v, "D;array item must be complex", &x)) {
+    Py_complex x = PyComplex_AsCComplex(v);
+    if (x.real == -1.0 && PyErr_Occurred()) {
         return -1;
     }
 
@@ -690,10 +698,9 @@ cd_getitem(arrayobject *ap, Py_ssize_t i)
 static int
 cd_setitem(arrayobject *ap, Py_ssize_t i, PyObject *v)
 {
-    Py_complex x;
+    Py_complex x = PyComplex_AsCComplex(v);
     double f[2];
-
-    if (!PyArg_Parse(v, "D;array item must be complex", &x)) {
+    if (x.real == -1.0 && PyErr_Occurred()) {
         return -1;
     }
 
@@ -1975,6 +1982,9 @@ array_array_fromunicode_impl(arrayobject *self, PyObject *ustr)
     }
 
     Py_ssize_t ustr_length = PyUnicode_GetLength(ustr);
+    if (ustr_length == 0) {
+        Py_RETURN_NONE;
+    }
     Py_ssize_t old_size = Py_SIZE(self);
     Py_ssize_t new_size = old_size + ustr_length;
 
@@ -2625,7 +2635,6 @@ static PyObject*
 array_subscr(PyObject *op, PyObject *item)
 {
     arrayobject *self = arrayobject_CAST(op);
-    array_state *state = find_array_state_by_type(Py_TYPE(self));
 
     if (PyIndex_Check(item)) {
         Py_ssize_t i = PyNumber_AsSsize_t(item, PyExc_IndexError);
@@ -2637,6 +2646,7 @@ array_subscr(PyObject *op, PyObject *item)
         return array_item(op, i);
     }
     else if (PySlice_Check(item)) {
+        array_state *state = find_array_state_by_type(Py_TYPE(self));
         Py_ssize_t start, stop, step, slicelength, i;
         size_t cur;
         PyObject* result;
@@ -2691,7 +2701,6 @@ array_ass_subscr(PyObject *op, PyObject *item, PyObject *value)
 {
     Py_ssize_t start, stop, step, slicelength, needed;
     arrayobject *self = arrayobject_CAST(op);
-    array_state* state = find_array_state_by_type(Py_TYPE(self));
     arrayobject* other;
     int itemsize;
 
@@ -2729,6 +2738,7 @@ array_ass_subscr(PyObject *op, PyObject *item, PyObject *value)
                         "array indices must be integers");
         return -1;
     }
+    array_state *state = find_array_state_by_type(Py_TYPE(self));
     if (value == NULL) {
         other = NULL;
         needed = 0;

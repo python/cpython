@@ -24,14 +24,12 @@ import math
 import os
 import socket
 import stat
-import subprocess
 import sys
 import threading
 import time
 import traceback
 import warnings
 import weakref
-import inspect
 
 try:
     import ssl
@@ -45,12 +43,15 @@ from . import exceptions
 from . import futures
 from . import protocols
 from . import sslproto
-from . import staggered
 from . import tasks
-from . import timeouts
 from . import transports
 from . import trsock
 from .log import logger
+
+lazy import inspect
+lazy import subprocess
+lazy from . import staggered
+lazy from . import timeouts
 
 
 __all__ = 'BaseEventLoop','Server',
@@ -188,7 +189,12 @@ def _run_until_complete_cb(fut):
             # Issue #22429: run_forever() already finished, no need to
             # stop it.
             return
-    futures._get_loop(fut).stop()
+    loop = futures._get_loop(fut)
+    # gh-158406: the callback can outlive the run_until_complete() call
+    # that registered it; it must not stop a later run of the loop.
+    current = loop._run_until_complete_fut
+    if current is not None and current.done():
+        loop.stop()
 
 
 if hasattr(socket, 'TCP_NODELAY'):
@@ -279,6 +285,28 @@ class _SendfileFallbackProtocol(protocols.Protocol):
             self._write_ready_fut.cancel()
         if self._should_resume_writing:
             self._proto.resume_writing()
+
+
+def _get_exception_context(context):
+    """Return the Context of the task/future/handle in an error context.
+
+    Return None if there is no such object or it has no usable context.
+    """
+    thing = context.get("task")
+    if thing is None:
+        # Even though Futures don't have a context,
+        # Task is a subclass of Future,
+        # and sometimes the 'future' key holds a Task.
+        thing = context.get("future")
+    if thing is None:
+        # Handles also have a context.
+        thing = context.get("handle")
+    if thing is None or not hasattr(thing, "get_context"):
+        return None
+    ctx = thing.get_context()
+    if ctx is None or not hasattr(ctx, "run"):
+        return None
+    return ctx
 
 
 class Server(events.AbstractServer):
@@ -431,6 +459,7 @@ class BaseEventLoop(events.AbstractEventLoop):
         self._timer_cancelled_count = 0
         self._closed = False
         self._stopping = False
+        self._run_until_complete_fut = None
         self._ready = collections.deque()
         self._scheduled = []
         self._default_executor = None
@@ -610,6 +639,8 @@ class BaseEventLoop(events.AbstractEventLoop):
         be given to finish joining. The default value is None, which means
         that the executor will be given an unlimited amount of time.
         """
+        if timeout is not None and math.isnan(timeout):
+            raise ValueError("timeout cannot be NaN")
         self._executor_shutdown_called = True
         if self._default_executor is None:
             return
@@ -713,6 +744,7 @@ class BaseEventLoop(events.AbstractEventLoop):
             future._log_destroy_pending = False
 
         future.add_done_callback(_run_until_complete_cb)
+        self._run_until_complete_fut = future
         try:
             self.run_forever()
         except:
@@ -723,6 +755,7 @@ class BaseEventLoop(events.AbstractEventLoop):
                 future.exception()
             raise
         finally:
+            self._run_until_complete_fut = None
             future.remove_done_callback(_run_until_complete_cb)
         if not future.done():
             raise RuntimeError('Event loop stopped before Future completed.')
@@ -814,6 +847,8 @@ class BaseEventLoop(events.AbstractEventLoop):
         """
         if when is None:
             raise TypeError("when cannot be None")
+        if math.isnan(when):
+            raise ValueError("when cannot be NaN")
         self._check_closed()
         if self._debug:
             self._check_thread()
@@ -911,6 +946,10 @@ class BaseEventLoop(events.AbstractEventLoop):
     def set_default_executor(self, executor):
         if not isinstance(executor, concurrent.futures.ThreadPoolExecutor):
             raise TypeError('executor must be ThreadPoolExecutor instance')
+        if (hasattr(concurrent.futures, 'InterpreterPoolExecutor') and
+                isinstance(executor, concurrent.futures.InterpreterPoolExecutor)):
+            raise TypeError(
+                'InterpreterPoolExecutor cannot be the default executor')
         self._default_executor = executor
 
     def _getaddrinfo_debug(self, host, port, family, type, proto, flags):
@@ -1115,8 +1154,15 @@ class BaseEventLoop(events.AbstractEventLoop):
             raise ValueError(
                 'ssl_shutdown_timeout is only meaningful with ssl')
 
+        sslproto._check_ssl_timeouts(ssl_handshake_timeout,
+                                     ssl_shutdown_timeout)
+
         if sock is not None:
             _check_ssl_socket(sock)
+
+        if (happy_eyeballs_delay is not None
+                and math.isnan(happy_eyeballs_delay)):
+            raise ValueError("happy_eyeballs_delay cannot be NaN")
 
         if happy_eyeballs_delay is not None and interleave is None:
             # If using happy eyeballs, default to interleave addresses by family
@@ -1147,32 +1193,32 @@ class BaseEventLoop(events.AbstractEventLoop):
                 infos = _interleave_addrinfos(infos, interleave)
 
             exceptions = []
-            if happy_eyeballs_delay is None:
-                # not using happy eyeballs
-                for addrinfo in infos:
-                    try:
-                        sock = await self._connect_sock(
-                            exceptions, addrinfo, laddr_infos)
-                        break
-                    except OSError:
-                        continue
-            else:  # using happy eyeballs
-                sock = (await staggered.staggered_race(
-                    (
-                        # can't use functools.partial as it keeps a reference
-                        # to exceptions
-                        lambda addrinfo=addrinfo: self._connect_sock(
-                            exceptions, addrinfo, laddr_infos
-                        )
-                        for addrinfo in infos
-                    ),
-                    happy_eyeballs_delay,
-                    loop=self,
-                ))[0]  # can't use sock, _, _ as it keeks a reference to exceptions
+            try:
+                if happy_eyeballs_delay is None:
+                    # not using happy eyeballs
+                    for addrinfo in infos:
+                        try:
+                            sock = await self._connect_sock(
+                                exceptions, addrinfo, laddr_infos)
+                            break
+                        except OSError:
+                            continue
+                else:  # using happy eyeballs
+                    sock = (await staggered.staggered_race(
+                        (
+                            # can't use functools.partial as it keeps a
+                            # reference to exceptions
+                            lambda addrinfo=addrinfo: self._connect_sock(
+                                exceptions, addrinfo, laddr_infos
+                            )
+                            for addrinfo in infos
+                        ),
+                        happy_eyeballs_delay,
+                        loop=self,
+                    ))[0]  # can't use sock, _, _ as it keeks a reference to exceptions
 
-            if sock is None:
-                exceptions = [exc for sub in exceptions for exc in sub]
-                try:
+                if sock is None:
+                    exceptions = [exc for sub in exceptions for exc in sub]
                     if all_errors:
                         raise ExceptionGroup("create_connection failed", exceptions)
                     if len(exceptions) == 1:
@@ -1189,8 +1235,9 @@ class BaseEventLoop(events.AbstractEventLoop):
                     else:
                         # No exceptions were collected, raise a timeout error
                         raise TimeoutError('create_connection failed')
-                finally:
-                    exceptions = None
+            finally:
+                # Break reference cycles with the exceptions.
+                exceptions = None
 
         else:
             if sock is None:
@@ -1367,15 +1414,14 @@ class BaseEventLoop(events.AbstractEventLoop):
         transport.pause_reading()
 
         # gh-142352: move buffered StreamReader data to SSLProtocol
-        if server_side:
-            from .streams import StreamReaderProtocol
-            if isinstance(protocol, StreamReaderProtocol):
-                stream_reader = getattr(protocol, '_stream_reader', None)
-                if stream_reader is not None:
-                    buffer = stream_reader._buffer
-                    if buffer:
-                        ssl_protocol._incoming.write(buffer)
-                        buffer.clear()
+        from .streams import StreamReaderProtocol
+        if isinstance(protocol, StreamReaderProtocol):
+            stream_reader = getattr(protocol, '_stream_reader', None)
+            if stream_reader is not None:
+                buffer = stream_reader._buffer
+                if buffer:
+                    ssl_protocol._incoming.write(buffer)
+                    buffer.clear()
 
         transport.set_protocol(ssl_protocol)
         conmade_cb = self.call_soon(ssl_protocol.connection_made, transport)
@@ -1502,7 +1548,12 @@ class BaseEventLoop(events.AbstractEventLoop):
                 else:
                     break
             else:
-                raise exceptions[0]
+                try:
+                    raise exceptions[0]
+                finally:
+                    exceptions = None
+            # Break reference cycles with the exceptions.
+            exceptions = None
 
         try:
             protocol = protocol_factory()
@@ -1535,6 +1586,8 @@ class BaseEventLoop(events.AbstractEventLoop):
                                family=0, type=socket.SOCK_STREAM,
                                proto=0, flags=0, loop):
         host, port = address[:2]
+        if isinstance(port, int) and not 0 <= port <= 0xffff:
+            raise OverflowError("port must be 0-65535.")
         info = _ipaddr_info(host, port, family, type, proto, *address[2:])
         if info is not None:
             # "host" is already a resolved IP.
@@ -1590,6 +1643,9 @@ class BaseEventLoop(events.AbstractEventLoop):
         if ssl_shutdown_timeout is not None and ssl is None:
             raise ValueError(
                 'ssl_shutdown_timeout is only meaningful with ssl')
+
+        sslproto._check_ssl_timeouts(ssl_handshake_timeout,
+                                     ssl_shutdown_timeout)
 
         if sock is not None:
             _check_ssl_socket(sock)
@@ -1712,6 +1768,9 @@ class BaseEventLoop(events.AbstractEventLoop):
             raise ValueError(
                 'ssl_shutdown_timeout is only meaningful with ssl')
 
+        sslproto._check_ssl_timeouts(ssl_handshake_timeout,
+                                     ssl_shutdown_timeout)
+
         _check_ssl_socket(sock)
 
         transport, protocol = await self._create_connection_transport(
@@ -1781,9 +1840,9 @@ class BaseEventLoop(events.AbstractEventLoop):
         logger.debug(' '.join(info))
 
     async def subprocess_shell(self, protocol_factory, cmd, *,
-                               stdin=subprocess.PIPE,
-                               stdout=subprocess.PIPE,
-                               stderr=subprocess.PIPE,
+                               stdin=constants.SUBPROCESS_PIPE,
+                               stdout=constants.SUBPROCESS_PIPE,
+                               stderr=constants.SUBPROCESS_PIPE,
                                universal_newlines=False,
                                shell=True, bufsize=0,
                                encoding=None, errors=None, text=None,
@@ -1817,8 +1876,10 @@ class BaseEventLoop(events.AbstractEventLoop):
         return transport, protocol
 
     async def subprocess_exec(self, protocol_factory, program, *args,
-                              stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                              stderr=subprocess.PIPE, universal_newlines=False,
+                              stdin=constants.SUBPROCESS_PIPE,
+                              stdout=constants.SUBPROCESS_PIPE,
+                              stderr=constants.SUBPROCESS_PIPE,
+                              universal_newlines=False,
                               shell=False, bufsize=0,
                               encoding=None, errors=None, text=None,
                               **kwargs):
@@ -1948,7 +2009,14 @@ class BaseEventLoop(events.AbstractEventLoop):
         """
         if self._exception_handler is None:
             try:
-                self.default_exception_handler(context)
+                ctx = _get_exception_context(context)
+                if ctx is not None:
+                    # Run in a copy: the context may already be entered
+                    # (e.g. when reporting from inside the task itself),
+                    # and Context.run() does not allow re-entering.
+                    ctx.copy().run(self.default_exception_handler, context)
+                else:
+                    self.default_exception_handler(context)
             except (SystemExit, KeyboardInterrupt):
                 raise
             except BaseException:
@@ -1959,20 +2027,9 @@ class BaseEventLoop(events.AbstractEventLoop):
                              exc_info=True)
         else:
             try:
-                ctx = None
-                thing = context.get("task")
-                if thing is None:
-                    # Even though Futures don't have a context,
-                    # Task is a subclass of Future,
-                    # and sometimes the 'future' key holds a Task.
-                    thing = context.get("future")
-                if thing is None:
-                    # Handles also have a context.
-                    thing = context.get("handle")
-                if thing is not None and hasattr(thing, "get_context"):
-                    ctx = thing.get_context()
-                if ctx is not None and hasattr(ctx, "run"):
-                    ctx.run(self._exception_handler, self, context)
+                ctx = _get_exception_context(context)
+                if ctx is not None:
+                    ctx.copy().run(self._exception_handler, self, context)
                 else:
                     self._exception_handler(self, context)
             except (SystemExit, KeyboardInterrupt):

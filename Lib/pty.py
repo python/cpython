@@ -75,15 +75,42 @@ def fork():
                 pass
         return pid, fd
 
+    # Resolve login_tty before forking: it is not available on all systems.
+    login_tty = os.login_tty
     master_fd, slave_fd = openpty()
-    pid = os.fork()
-    if pid == CHILD:
+    # On some systems, closing the slave can block until its output is
+    # drained. Make the child wait until the parent closes its copy.
+    r = None
+    try:
+        r, w = os.pipe()
+        pid = os.fork()
+    except BaseException:
         os.close(master_fd)
-        os.login_tty(slave_fd)
-    else:
         os.close(slave_fd)
+        if r is not None:
+            os.close(r)
+            os.close(w)
+        raise
 
-    # Parent and child process.
+    if pid == CHILD:
+        try:
+            os.close(w)
+            os.read(r, 1)
+            os.close(r)
+            os.close(master_fd)
+            login_tty(slave_fd)
+        except BaseException:
+            # A failed child must not continue running the caller.
+            os._exit(1)
+    else:
+        try:
+            os.close(r)
+            os.close(slave_fd)
+        except BaseException:
+            os.close(master_fd)
+            raise
+        finally:
+            os.close(w)  # Let the child continue on EOF.
     return pid, master_fd
 
 def _read(fd):

@@ -2,12 +2,12 @@
 #include "opcode.h"
 
 #include "pycore_code.h"          // _PyCodeConstructor
-#include "pycore_function.h"      // _PyFunction_ClearCodeByVersion()
 #include "pycore_hashtable.h"     // _Py_hashtable_t
 #include "pycore_index_pool.h"    // _PyIndexPool_Fini()
 #include "pycore_initconfig.h"    // _PyStatus_OK()
 #include "pycore_interp.h"        // PyInterpreterState.co_extra_freefuncs
 #include "pycore_interpframe.h"   // FRAME_SPECIALS_SIZE
+#include "pycore_object_deferred.h" // _PyObject_SetDeferredRefcount()
 #include "pycore_opcode_metadata.h" // _PyOpcode_Caches
 #include "pycore_opcode_utils.h"  // RESUME_AT_FUNC_START
 #include "pycore_optimizer.h"     // _Py_ExecutorDetach
@@ -200,6 +200,13 @@ intern_strings(PyObject *tuple)
             return -1;
         }
         _PyUnicode_InternImmortal(interp, &_PyTuple_ITEMS(tuple)[i]);
+        // Interning fails silently if memory runs out, but the names of
+        // a code object are assumed to be interned (see for example
+        // initialize_locals() in ceval.c).
+        if (!PyUnicode_CHECK_INTERNED(PyTuple_GET_ITEM(tuple, i))) {
+            PyErr_NoMemory();
+            return -1;
+        }
     }
     return 0;
 }
@@ -735,12 +742,7 @@ _PyCode_New(struct _PyCodeConstructor *con)
     }
 
     Py_ssize_t size = PyBytes_GET_SIZE(con->code) / sizeof(_Py_CODEUNIT);
-    PyCodeObject *co;
-#ifdef Py_GIL_DISABLED
-    co = PyObject_GC_NewVar(PyCodeObject, &PyCode_Type, size);
-#else
-    co = PyObject_NewVar(PyCodeObject, &PyCode_Type, size);
-#endif
+    PyCodeObject *co = PyObject_GC_NewVar(PyCodeObject, &PyCode_Type, size);
     if (co == NULL) {
         Py_XDECREF(replacement_locations);
         PyErr_NoMemory();
@@ -758,7 +760,15 @@ _PyCode_New(struct _PyCodeConstructor *con)
     }
 
 #ifdef Py_GIL_DISABLED
-    co->_co_unique_id = _PyObject_AssignUniqueId((PyObject *)co);
+    if (co->co_flags & CO_NESTED) {
+        // Nested code objects get the most benefit from per-thread
+        // refcounting.  Avoid IDs for other code objects to reduce the size
+        // of the unique ID pool.
+        co->_co_unique_id = _PyObject_AssignUniqueId((PyObject *)co);
+    }
+    else {
+        _PyObject_SetDeferredRefcount((PyObject *)co);
+    }
     _PyObject_GC_TRACK(co);
 #endif
     Py_XDECREF(replacement_locations);
@@ -2367,6 +2377,13 @@ code_new_impl(PyTypeObject *type, int argcount, int posonlyargcount,
                                                linetable,
                                                exceptiontable
                                               );
+#ifndef Py_GIL_DISABLED
+    // not tracked by default w/ GIL, but replace can create cycles
+    if (co) {
+        _PyObject_GC_TRACK(co);
+    }
+#endif
+
   cleanup:
     Py_XDECREF(ournames);
     Py_XDECREF(ourvarnames);
@@ -2411,11 +2428,8 @@ code_dealloc(PyObject *self)
         return;
     }
 
-#ifdef Py_GIL_DISABLED
     PyObject_GC_UnTrack(co);
-#endif
 
-    _PyFunction_ClearCodeByVersion(co->co_version);
     if (co->co_extra != NULL) {
         PyInterpreterState *interp = _PyInterpreterState_GET();
         _PyCodeObjectExtra *co_extra = co->co_extra;
@@ -2470,10 +2484,9 @@ code_dealloc(PyObject *self)
         PyMem_Free(co->co_tlbc);
     }
 #endif
-    PyObject_Free(co);
+    PyObject_GC_Del(co);
 }
 
-#ifdef Py_GIL_DISABLED
 static int
 code_traverse(PyObject *self, visitproc visit, void *arg)
 {
@@ -2481,7 +2494,6 @@ code_traverse(PyObject *self, visitproc visit, void *arg)
     Py_VISIT(co->co_consts);
     return 0;
 }
-#endif
 
 static PyObject *
 code_repr(PyObject *self)
@@ -2836,6 +2848,13 @@ code_replace_impl(PyCodeObject *self, int co_argcount,
         co_qualname, co_firstlineno,
         co_linetable, co_exceptiontable);
 
+#ifndef Py_GIL_DISABLED
+    // not tracked by default w/ GIL, but replace can create cycles
+    if (co) {
+        _PyObject_GC_TRACK(co);
+    }
+#endif
+
 error:
     Py_XDECREF(code);
     Py_XDECREF(varnames);
@@ -2901,17 +2920,9 @@ PyTypeObject PyCode_Type = {
     PyObject_GenericGetAttr,            /* tp_getattro */
     0,                                  /* tp_setattro */
     0,                                  /* tp_as_buffer */
-#ifdef Py_GIL_DISABLED
     Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC, /* tp_flags */
-#else
-    Py_TPFLAGS_DEFAULT,                 /* tp_flags */
-#endif
     code_new__doc__,                    /* tp_doc */
-#ifdef Py_GIL_DISABLED
     code_traverse,                      /* tp_traverse */
-#else
-    0,                                  /* tp_traverse */
-#endif
     0,                                  /* tp_clear */
     code_richcompare,                   /* tp_richcompare */
     offsetof(PyCodeObject, co_weakreflist),     /* tp_weaklistoffset */

@@ -39,7 +39,7 @@ do things manually.  The setuptools approach works well for most extensions;
 documentation on using ``setuptools`` to build and package extension modules
 is available in :ref:`setuptools-index`.  If you find you really need to do
 things manually, it may be instructive to study the project file for the
-:source:`winsound <PCbuild/winsound.vcxproj>` standard library module.
+:source:`winsound <Platforms/Windows/winsound.vcxproj>` standard library module.
 
 
 .. _dynamic-linking:
@@ -111,7 +111,7 @@ may not work.  The rest of this section is MSVC++ specific.
 
 When creating DLLs in Windows, you can use the CPython library in two ways:
 
-1. By default, inclusion of :file:`PC/pyconfig.h` directly or via
+1. By default, inclusion of :file:`Platforms/Windows/pyconfig.h` directly or via
    :file:`Python.h` triggers an implicit, configure-aware link with the
    library.  The header file chooses :file:`pythonXY_d.lib` for Debug,
    :file:`pythonXY.lib` for Release, and :file:`pythonX.lib` for Release with

@@ -528,36 +528,6 @@ class Stats:
             ),
         }
 
-    def get_optimizer_stats(self) -> dict[str, tuple[int, int | None]]:
-        attempts = self._data["Optimization optimizer attempts"]
-        successes = self._data["Optimization optimizer successes"]
-        no_memory = self._data["Optimization optimizer failure no memory"]
-        builtins_changed = self._data["Optimizer remove globals builtins changed"]
-        incorrect_keys = self._data["Optimizer remove globals incorrect keys"]
-
-        return {
-            Doc(
-                "Optimizer attempts",
-                "The number of times the trace optimizer (_Py_uop_analyze_and_optimize) was run.",
-            ): (attempts, None),
-            Doc(
-                "Optimizer successes",
-                "The number of traces that were successfully optimized.",
-            ): (successes, attempts),
-            Doc(
-                "Optimizer no memory",
-                "The number of optimizations that failed due to no memory.",
-            ): (no_memory, attempts),
-            Doc(
-                "Remove globals builtins changed",
-                "The builtins changed during optimization",
-            ): (builtins_changed, attempts),
-            Doc(
-                "Remove globals incorrect keys",
-                "The keys in the globals dictionary aren't what was expected",
-            ): (incorrect_keys, attempts),
-        }
-
     def get_jit_memory_stats(self) -> dict[Doc, tuple[int, int | None]]:
         jit_total_memory_size = self._data["JIT total memory size"]
         jit_code_size = self._data["JIT code size"]
@@ -1201,14 +1171,6 @@ def optimization_section() -> Section:
             for label, (value, den) in optimization_stats.items()
         ]
 
-    def calc_optimizer_table(stats: Stats) -> Rows:
-        optimizer_stats = stats.get_optimizer_stats()
-
-        return [
-            (label, Count(value), Ratio(value, den))
-            for label, (value, den) in optimizer_stats.items()
-        ]
-
     def calc_jit_memory_table(stats: Stats) -> Rows:
         jit_memory_stats = stats.get_jit_memory_stats()
 
@@ -1268,17 +1230,6 @@ def optimization_section() -> Section:
             reverse=True,
         )
 
-    def calc_error_in_opcodes_table(stats: Stats) -> Rows:
-        error_in_opcodes = stats.get_opcode_stats("error_in_opcode")
-        return sorted(
-            [
-                (opcode, Count(count))
-                for opcode, count in error_in_opcodes.get_opcode_counts().items()
-            ],
-            key=itemgetter(1),
-            reverse=True,
-        )
-
     def iter_optimization_tables(base_stats: Stats, head_stats: Stats | None = None):
         if not base_stats.get_optimization_stats() or (
             head_stats is not None and not head_stats.get_optimization_stats()
@@ -1286,7 +1237,6 @@ def optimization_section() -> Section:
             return
 
         yield Table(("", "Count:", "Ratio:"), calc_optimization_table, JoinMode.CHANGE)
-        yield Table(("", "Count:", "Ratio:"), calc_optimizer_table, JoinMode.CHANGE)
         yield Section(
             "JIT memory stats",
             "JIT memory stats",
@@ -1311,7 +1261,6 @@ def optimization_section() -> Section:
         )
         for name, den in [
             ("Trace length", "Optimization traces created"),
-            ("Optimized trace length", "Optimization traces created"),
             ("Trace run length", "Optimization traces executed"),
         ]:
             yield Section(
@@ -1347,11 +1296,6 @@ def optimization_section() -> Section:
                     JoinMode.CHANGE,
                 )
             ],
-        )
-        yield Section(
-            "Optimizer errored out with opcode",
-            "Optimization stopped after encountering this opcode",
-            [Table(("Opcode", "Count:"), calc_error_in_opcodes_table, JoinMode.CHANGE)],
         )
 
     return Section(

@@ -61,6 +61,9 @@ an event loop:
 
    .. versionchanged:: 3.14
       Raises a :exc:`RuntimeError` if there is no current event loop.
+      See :ref:`Replacing get_event_loop() <asyncio-replacing-get-event-loop>`
+      for how to update code which relied on the event loop being created
+      implicitly.
 
 .. function:: set_event_loop(loop)
 
@@ -69,6 +72,87 @@ an event loop:
 .. function:: new_event_loop()
 
    Create and return a new event loop object.
+
+
+.. _asyncio-replacing-get-event-loop:
+
+.. rubric:: Replacing get_event_loop()
+
+Since Python 3.14, :func:`get_event_loop` no longer implicitly creates
+an event loop.  There are a few patterns which relied on that, and most
+of them can be replaced with :func:`asyncio.run`.
+
+To run an async function, use :func:`asyncio.run`.
+
+Before::
+
+   async def main():
+       ...
+
+   loop = asyncio.get_event_loop()
+   try:
+       loop.run_until_complete(main())
+   finally:
+       loop.close()
+
+After::
+
+   async def main():
+       ...
+
+   asyncio.run(main())
+
+To start something, for example a server listening on a socket, and
+then run forever, use :func:`asyncio.run` and an :class:`asyncio.Event`.
+
+Before::
+
+   def start_server(loop): ...
+
+   loop = asyncio.get_event_loop()
+   try:
+       start_server(loop)
+       loop.run_forever()
+   finally:
+       loop.close()
+
+After::
+
+   def start_server(loop): ...
+
+   async def main():
+       start_server(asyncio.get_running_loop())
+       await asyncio.Event().wait()
+
+   asyncio.run(main())
+
+To run something in an event loop and then run some blocking code
+around it, use :class:`asyncio.Runner`.
+
+Before::
+
+   async def operation_one(): ...
+   def blocking_code(): ...
+   async def operation_two(): ...
+
+   loop = asyncio.get_event_loop()
+   try:
+       loop.run_until_complete(operation_one())
+       blocking_code()
+       loop.run_until_complete(operation_two())
+   finally:
+       loop.close()
+
+After::
+
+   async def operation_one(): ...
+   def blocking_code(): ...
+   async def operation_two(): ...
+
+   with asyncio.Runner() as runner:
+       runner.run(operation_one())
+       blocking_code()
+       runner.run(operation_two())
 
 
 .. rubric:: Contents
@@ -207,6 +291,9 @@ Running and stopping the loop
    .. versionchanged:: 3.12
       Added the *timeout* parameter.
 
+   .. versionchanged:: 3.16
+      Raises :exc:`ValueError` if *timeout* is :data:`~math.nan`.
+
 Scheduling callbacks
 ^^^^^^^^^^^^^^^^^^^^
 
@@ -309,6 +396,9 @@ clocks to track time.
       the *delay* could not exceed one day.
       This has been fixed in Python 3.8.
 
+   .. versionchanged:: 3.16
+      Raises :exc:`ValueError` if *delay* is :data:`~math.nan`.
+
 .. method:: loop.call_at(when, callback, *args, context=None)
 
    Schedule *callback* to be called at the given absolute timestamp
@@ -335,15 +425,13 @@ clocks to track time.
       the difference between *when* and the current time could not exceed
       one day.  This has been fixed in Python 3.8.
 
+   .. versionchanged:: 3.16
+      Raises :exc:`ValueError` if *when* is :data:`~math.nan`.
+
 .. method:: loop.time()
 
    Return the current time, as a :class:`float` value, according to
    the event loop's internal monotonic clock.
-
-.. note::
-   .. versionchanged:: 3.8
-      In Python 3.7 and earlier timeouts (relative *delay* or absolute *when*)
-      should not exceed one day.  This has been fixed in Python 3.8.
 
 .. seealso::
 
@@ -422,8 +510,8 @@ Creating futures and tasks
       *name* is no longer passed to task factories. *context* is no longer passed
       to task factories if it is ``None``.
 
-      .. versionchanged:: 3.14
-         *name* and *context* are now unconditionally passed on to task factories again.
+   .. versionchanged:: 3.14
+      *name* and *context* are now unconditionally passed on to task factories again.
 
 .. method:: loop.get_task_factory()
 
@@ -563,17 +651,6 @@ Opening network connections
 
       Added the *happy_eyeballs_delay* and *interleave* parameters.
 
-      Happy Eyeballs Algorithm: Success with Dual-Stack Hosts.
-      When a server's IPv4 path and protocol are working, but the server's
-      IPv6 path and protocol are not working, a dual-stack client
-      application experiences significant connection delay compared to an
-      IPv4-only client.  This is undesirable because it causes the
-      dual-stack client to have a worse user experience.  This document
-      specifies requirements for algorithms that reduce this user-visible
-      delay and provides an algorithm.
-
-      For more information: https://datatracker.ietf.org/doc/html/rfc6555
-
    .. versionchanged:: 3.11
 
       Added the *ssl_shutdown_timeout* parameter.
@@ -584,6 +661,12 @@ Opening network connections
    .. versionchanged:: 3.16
       Raises a ``ValueError`` if ``ssl.check_hostname`` is ``True``
       and ``server_hostname`` is not supplied.
+
+   .. versionchanged:: 3.16
+      Raises :exc:`ValueError` if *happy_eyeballs_delay* is :data:`~math.nan`.
+      An *ssl_handshake_timeout* or *ssl_shutdown_timeout* that is not a
+      positive number, :data:`~math.nan` included, is rejected when the
+      method is called rather than when the TLS handshake starts.
 
    .. seealso::
 
@@ -602,7 +685,8 @@ Opening network connections
 
    The socket family can be either :py:const:`~socket.AF_INET`,
    :py:const:`~socket.AF_INET6`, or :py:const:`~socket.AF_UNIX`,
-   depending on *host* (or the *family* argument, if provided).
+   depending on *local_addr* and *remote_addr* (or the *family* argument,
+   if provided).
 
    The socket type will be :py:const:`~socket.SOCK_DGRAM`.
 
@@ -628,7 +712,7 @@ Opening network connections
      *remote_port* are looked up using :meth:`getaddrinfo`.
 
    * *family*, *proto*, *flags* are the optional address family, protocol
-     and flags to be passed through to :meth:`getaddrinfo` for *host*
+     and flags to be passed through to :meth:`getaddrinfo` for address
      resolution. If given, these should all be integers from the
      corresponding :mod:`socket` module constants.
 
@@ -795,10 +879,6 @@ Creating network servers
    * *keep_alive* set to ``True`` keeps connections active by enabling the
      periodic transmission of messages.
 
-   .. versionchanged:: 3.13
-
-      Added the *keep_alive* parameter.
-
    * *ssl_handshake_timeout* is (for a TLS server) the time in seconds to wait
      for the TLS handshake to complete before aborting the connection.
      ``60.0`` seconds if ``None`` (default).
@@ -831,11 +911,21 @@ Creating network servers
 
       Added the *ssl_shutdown_timeout* parameter.
 
+   .. versionchanged:: 3.13
+
+      Added the *keep_alive* parameter.
+
+   .. versionchanged:: 3.16
+      An *ssl_handshake_timeout* or *ssl_shutdown_timeout* that is not a
+      positive number, :data:`~math.nan` included, is rejected when the
+      method is called rather than when a client connects.
+
    .. seealso::
 
       The :func:`start_server` function is a higher-level alternative API
-      that returns a pair of :class:`StreamReader` and :class:`StreamWriter`
-      that can be used in an async/await code.
+      that calls a callback with a pair of :class:`StreamReader` and
+      :class:`StreamWriter` for each client connection, which can be used
+      in async/await code.
 
 
 .. method:: loop.create_unix_server(protocol_factory, path=None, \
@@ -1053,8 +1143,17 @@ Watching file descriptors
    Stop monitoring the *fd* file descriptor for write availability. Returns
    ``True`` if *fd* was previously being monitored for writes.
 
+The callbacks may be invoked spuriously: *fd* was available when the event
+loop checked it, but may no longer be when the callback runs, for example
+because another callback already read the pending data.  Callbacks should
+use *fd* in non-blocking mode and handle :exc:`BlockingIOError`.
+
 See also :ref:`Platform Support <asyncio-platform-support>` section
 for some limitations of these methods.
+
+.. versionchanged:: next
+
+   Added support for these methods to :class:`ProactorEventLoop`.
 
 
 Working with socket objects directly
@@ -1289,6 +1388,13 @@ Working with pipes
    With :class:`SelectorEventLoop` event loop, the *pipe* is set to
    non-blocking mode.
 
+   .. note::
+
+      The transport closes *pipe* on end-of-file, even for files that can
+      be read again afterwards, such as a terminal after :kbd:`Ctrl-D`.
+      To keep reading, call :meth:`!connect_read_pipe` again with a
+      duplicate of the file (see :func:`os.dup`).
+
 .. method:: loop.connect_write_pipe(protocol_factory, pipe)
    :async:
 
@@ -1369,6 +1475,8 @@ Unix signals
 
    Like :func:`signal.signal`, this function must be invoked in the main
    thread.
+
+   .. availability:: Unix.
 
 .. method:: loop.remove_signal_handler(sig)
 
@@ -1467,12 +1575,18 @@ Executing code in thread or process pools
 
    Set *executor* as the default executor used by :meth:`run_in_executor`.
    *executor* must be an instance of
-   :class:`~concurrent.futures.ThreadPoolExecutor`, which includes
-   :class:`~concurrent.futures.InterpreterPoolExecutor`.
+   :class:`~concurrent.futures.ThreadPoolExecutor` that runs calls in the
+   same interpreter as the event loop.  To use an
+   :class:`~concurrent.futures.InterpreterPoolExecutor`, pass it explicitly
+   to :meth:`loop.run_in_executor`.
 
    .. versionchanged:: 3.11
       *executor* must be an instance of
       :class:`~concurrent.futures.ThreadPoolExecutor`.
+
+   .. versionchanged:: 3.16
+      Passing an :class:`~concurrent.futures.InterpreterPoolExecutor`
+      now raises :exc:`TypeError`.
 
 
 Error handling API
@@ -1493,13 +1607,23 @@ Allows customizing how exceptions are handled in the event loop.
    about context).
 
    If the handler is called on behalf of a :class:`~asyncio.Task` or
-   :class:`~asyncio.Handle`, it is run in the
+   :class:`~asyncio.Handle`, it is run in a copy of the
    :class:`contextvars.Context` of that task or callback handle.
 
    .. versionchanged:: 3.12
 
       The handler may be called in the :class:`~contextvars.Context`
       of the task or handle where the exception originated.
+
+   .. versionchanged:: next
+
+      The handler now runs in a copy of that context. Previously, reporting
+      an exception from inside the task's own context failed with
+      :exc:`RuntimeError` and the handler was not called; the failure was
+      logged as an unhandled error in the exception handler instead.
+      Because the handler runs in a copy, a
+      :meth:`~contextvars.ContextVar.set` made inside the handler is no
+      longer visible to the task afterwards.
 
 .. method:: loop.get_exception_handler()
 
@@ -1544,6 +1668,12 @@ Allows customizing how exceptions are handled in the event loop.
        This method should not be overloaded in subclassed
        event loops.  For custom exception handling, use
        the :meth:`set_exception_handler` method.
+
+   .. versionchanged:: next
+
+      When no custom exception handler is set, the default handler now runs
+      in a copy of the :class:`contextvars.Context` of the task or handle
+      where the exception originated, as a custom handler does.
 
 Enabling debug mode
 ^^^^^^^^^^^^^^^^^^^
@@ -1791,8 +1921,8 @@ Do not instantiate the :class:`Server` class directly.
 
    .. method:: close()
 
-      Stop serving: close listening sockets and set the :attr:`sockets`
-      attribute to ``None``.
+      Stop serving: close listening sockets, after which the
+      :attr:`sockets` attribute is empty.
 
       The sockets that represent existing incoming client connections
       are left open.
@@ -1896,8 +2026,8 @@ Do not instantiate the :class:`Server` class directly.
 
    .. attribute:: sockets
 
-      List of socket-like objects, ``asyncio.trsock.TransportSocket``, which
-      the server is listening on.
+      Tuple of socket-like objects, ``asyncio.trsock.TransportSocket``, which
+      the server is listening on.  It is empty if the server is closed.
 
       .. versionchanged:: 3.7
          Prior to Python 3.7 ``Server.sockets`` used to return an
@@ -2126,21 +2256,23 @@ using the :meth:`loop.add_signal_handler` method::
     import os
     import signal
 
-    def ask_exit(signame, loop):
-        print("got signal %s: exit" % signame)
-        loop.stop()
+    def ask_exit(signame, stop):
+        print(f"got signal {signame}: exit")
+        stop.set()
 
     async def main():
         loop = asyncio.get_running_loop()
+        stop = asyncio.Event()
 
         for signame in {'SIGINT', 'SIGTERM'}:
             loop.add_signal_handler(
                 getattr(signal, signame),
-                functools.partial(ask_exit, signame, loop))
+                functools.partial(ask_exit, signame, stop))
 
-        await asyncio.sleep(3600)
+        # Wait until one of the signals is received.
+        await stop.wait()
 
-    print("Event loop running for 1 hour, press Ctrl+C to interrupt.")
+    print("Event loop running, press Ctrl+C to interrupt.")
     print(f"pid {os.getpid()}: send SIGINT or SIGTERM to exit.")
 
     asyncio.run(main())

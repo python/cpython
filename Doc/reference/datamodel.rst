@@ -3163,8 +3163,8 @@ behaviour. An example of this can be found in the :mod:`enum` module::
    ...
    >>> # Enum classes have a custom metaclass:
    >>> type(Menu)
-   <class 'enum.EnumMeta'>
-   >>> # EnumMeta defines __getitem__,
+   <class 'enum.EnumType'>
+   >>> # EnumType defines __getitem__,
    >>> # so __class_getitem__ is not called,
    >>> # and the result is not a GenericAlias object:
    >>> Menu['SPAM']

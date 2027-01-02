@@ -83,8 +83,10 @@ and debuggers.
 .. function:: format_call_graph(future=None, /, *, depth=1, limit=None)
 
    Like :func:`print_call_graph`, but returns a string.
-   If *future* is ``None`` and there's no current task,
-   the function returns an empty string.
+   If *future* is ``None`` and there's no current task in the running
+   event loop, the function returns an empty string.
+   If *future* is ``None`` and there's no running event loop,
+   the function raises :exc:`RuntimeError`.
 
 
 .. function:: capture_call_graph(future=None, /, *, depth=1, limit=None)
@@ -94,27 +96,43 @@ and debuggers.
 
    The function receives an optional *future* argument.
    If not passed, the current running task will be used. If there's no
-   current task, the function returns ``None``.
+   current task in the running event loop, the function returns ``None``.
+   If *future* is ``None`` and there's no running event loop,
+   the function raises :exc:`RuntimeError`.
 
    If the function is called on *the current task*, the optional
    keyword-only *depth* argument can be used to skip the specified
    number of frames from top of the stack.
 
-   Returns a ``FutureCallGraph`` data class object:
+   Returns a :class:`FutureCallGraph` object.
 
-   * ``FutureCallGraph(future, call_stack, awaited_by)``
 
-      Where *future* is a reference to a :class:`Future` or
-      a :class:`Task` (or their subclasses.)
+.. class:: FutureCallGraph(future, call_stack, awaited_by)
 
-      ``call_stack`` is a tuple of ``FrameCallGraphEntry`` objects.
+   A frozen data class holding the async call graph of a future, as
+   returned by :func:`capture_call_graph`.
 
-      ``awaited_by`` is a tuple of ``FutureCallGraph`` objects.
+   .. attribute:: future
 
-   * ``FrameCallGraphEntry(frame)``
+      A reference to a :class:`Future` or a :class:`Task`
+      (or their subclasses.)
 
-      Where *frame* is a frame object of a regular Python function
-      in the call stack.
+   .. attribute:: call_stack
+
+      A tuple of :class:`FrameCallGraphEntry` objects.
+
+   .. attribute:: awaited_by
+
+      A tuple of :class:`FutureCallGraph` objects.
+
+
+.. class:: FrameCallGraphEntry(frame)
+
+   A frozen data class holding an entry of the call stack.
+
+   .. attribute:: frame
+
+      A frame object of a regular Python function in the call stack.
 
 
 Low level utility functions

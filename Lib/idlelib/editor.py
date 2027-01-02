@@ -182,8 +182,7 @@ class EditorWindow:
 
         # usetabs true  -> literal tab characters are used by indent and
         #                  dedent cmds, possibly mixed with spaces if
-        #                  indentwidth is not a multiple of tabwidth,
-        #                  which will cause Tabnanny to nag!
+        #                  indentwidth is not a multiple of tabwidth
         #         false -> tab characters are converted to spaces by indent
         #                  and dedent cmds, and ditto TAB keystrokes
         # Although use-spaces=0 can be configured manually in config-main.def,

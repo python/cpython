@@ -865,6 +865,55 @@ class LongTest(unittest.TestCase):
         self.assertEqual(12 // -3, -4)
         self.assertEqual(12 // 3, 4)
 
+    def test_floordiv_by_leading_digits(self):
+        # If x and y have about the same size, x // y first tries to find the
+        # quotient from the leading digits only.  divmod(x, y) doesn't do that.
+        def check(x, y):
+            for sx in 1, -1:
+                for sy in 1, -1:
+                    self.check_division(sx * x, sy * y)
+
+        # The leading digits of x are all of its digits.
+        numbers = [1, 2, MASK, BASE, BASE + 1, 7 * BASE, MASK * BASE,
+                   BASE**2 - 2, BASE**2 - 1]
+        for x in numbers[3:]:
+            for y in numbers:
+                check(x, y)
+
+        # The leading digits of x are q times those of y, plus r.  n more
+        # digits follow.  If r < q, the quotient can be smaller than q.
+        for n in 1, 2, 5:
+            low = BASE**n
+            for y in (1, BASE // 7, MASK, BASE, BASE + 1, BASE**2 // 7,
+                      BASE**2 - 1):
+                for q in 0, 1, 2, 9, 1000, MASK, BASE, BASE**2 // 7:
+                    for r in {0, 1, q - 1, q, q + 1, y - 1}:
+                        x = q * y + r
+                        if not (0 <= r < y and BASE <= x < BASE**2):
+                            continue
+                        for x0 in 0, low - 1:
+                            for y0 in 0, 1, low - 1:
+                                check(x * low + x0, y * low + y0)
+
+        # If the leading digits are not enough, the lower digits are used one
+        # at a time.  x = q * y + r, where r is small or negative, needs
+        # many or all of them.
+        for n in 1, 2, 3, 6:
+            for y in (BASE**n + 1, BASE**n + MASK, 7 * BASE**n + 1,
+                      BASE**(n + 1) - 1, BASE**(n + 1) // 7):
+                for q in 1, 2, 9, 1000, MASK - 1, MASK:
+                    for r in (-BASE**(n - 1), -BASE, -1, 0, 1, BASE,
+                              BASE**(n - 1), y - 1):
+                        check(q * y + r, y)
+
+        # Otherwise abs(x) is divided by abs(y) and the quotient q is rounded
+        # down.  Adding 1 to q can carry, even into a new digit.
+        for y in 1, 7, MASK, BASE + 1, BASE**2 - 1, BASE**5 + 1:
+            for q in 0, 1, MASK - 1, MASK, BASE**2 - 1, BASE**3:
+                for r in {0, 1, y - 1}:
+                    if r < y:
+                        check(q * y + r, y)
+
     def check_truediv(self, a, b, skip_small=True):
         """Verify that the result of a/b is correctly rounded, by
         comparing it with a pure Python implementation of correctly

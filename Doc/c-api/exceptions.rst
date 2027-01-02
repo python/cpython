@@ -707,6 +707,11 @@ Signal Handling
    :c:func:`!PyErr_CheckSignals` should be called by long-running C code
    frequently enough so that the response appears immediate to humans.
 
+   On the :term:`free-threaded build`, calling this function also allows some
+   memory freed by other threads to be reclaimed. Long-running C code that never
+   calls this function delays some reclamations until it returns to Python
+   code, potentially increasing memory use.
+
    Handlers invoked by this function currently include:
 
    - Signal handlers, including Python functions registered using
@@ -740,6 +745,10 @@ Signal Handling
 
    .. versionchanged:: 3.15
       The exception set by :c:func:`PyThreadState_SetAsyncExc` is now raised.
+
+   .. versionchanged:: next
+      On the free-threaded build, this function now allows memory freed by
+      other threads to be released.
 
 
 .. c:function:: void PyErr_SetInterrupt()
@@ -1136,6 +1145,9 @@ Exception types
    version in the *S.ABI* column (or since 3.2 when *S.ABI* is empty).
    Exceptions marked N/A are *not* part of the Stable ABI.
 
+   When compiling for Stable ABI 3.16 and above, these are defined as
+   macros that call :c:func:`Py_GetConstantBorrowed`.
+
 .. omit-stable-abi-notes::
 
    .. list-table::
@@ -1348,22 +1360,28 @@ to :c:data:`PyExc_OSError`.
    These pointers are part of the :ref:`Stable ABI <stable>` since the
    version in the *S.ABI* column (or since 3.2 when *S.ABI* is empty).
 
-.. c:var:: PyObject *PyExc_EnvironmentError
+   When compiling for Stable ABI 3.16 and above, they are defined as
+   aliases of :c:data:`PyExc_OSError`.
 
-   .. soft-deprecated:: 3.16
-      Use :c:data:`PyExc_OSError` instead.
 
-.. c:var:: PyObject *PyExc_IOError
+.. omit-stable-abi-notes::
 
-   .. soft-deprecated:: 3.16
-      Use :c:data:`PyExc_OSError` instead.
+   .. c:var:: PyObject *PyExc_EnvironmentError
 
-.. c:var:: PyObject *PyExc_WindowsError
+      .. soft-deprecated:: 3.16
+         Use :c:data:`PyExc_OSError` instead.
 
-   .. availability:: Windows
+   .. c:var:: PyObject *PyExc_IOError
 
-   .. soft-deprecated:: 3.16
-      Use :c:data:`PyExc_OSError` instead.
+      .. soft-deprecated:: 3.16
+         Use :c:data:`PyExc_OSError` instead.
+
+   .. c:var:: PyObject *PyExc_WindowsError
+
+      .. availability:: Windows
+
+      .. soft-deprecated:: 3.16
+         Use :c:data:`PyExc_OSError` instead.
 
 
 .. _standardwarningcategories:
@@ -1375,6 +1393,9 @@ Warning types
 
    These pointers are part of the :ref:`Stable ABI <stable>` since the
    version in the *S.ABI* column (or since 3.2 when *S.ABI* is empty).
+
+   When compiling for Stable ABI 3.16 and above, they are defined as
+   macros that call :c:func:`Py_GetConstantBorrowed`.
 
 .. omit-stable-abi-notes::
 

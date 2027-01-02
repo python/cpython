@@ -1266,17 +1266,20 @@ class SMTPSimTests(unittest.TestCase):
         smtp.quit()
 
     def test_with_statement(self):
-        with smtplib.SMTP(HOST, self.port) as smtp:
+        with smtplib.SMTP(HOST, self.port,
+                          local_hostname='localhost') as smtp:
             code, message = smtp.noop()
             self.assertEqual(code, 250)
         self.assertRaises(smtplib.SMTPServerDisconnected, smtp.send, b'foo')
-        with smtplib.SMTP(HOST, self.port) as smtp:
+        with smtplib.SMTP(HOST, self.port,
+                          local_hostname='localhost') as smtp:
             smtp.close()
         self.assertRaises(smtplib.SMTPServerDisconnected, smtp.send, b'foo')
 
     def test_with_statement_QUIT_failure(self):
         with self.assertRaises(smtplib.SMTPResponseException) as error:
-            with smtplib.SMTP(HOST, self.port) as smtp:
+            with smtplib.SMTP(HOST, self.port,
+                              local_hostname='localhost') as smtp:
                 smtp.noop()
                 self.serv._SMTPchannel.quit_response = '421 QUIT FAILED'
         self.assertEqual(error.exception.smtp_code, 421)

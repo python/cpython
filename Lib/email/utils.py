@@ -92,23 +92,19 @@ def formataddr(pair, charset='utf-8', *, strict=True):
             "invalid arguments; address parts cannot contain CR or LF")
     # The address MUST (per RFC) be ascii, so raise a UnicodeError if it isn't.
     address.encode('ascii')
-    if name:
-        try:
-            name.encode('ascii')
-        except UnicodeEncodeError:
-            if isinstance(charset, str):
-                # lazy import to improve module import time
-                from email.charset import Charset
-                charset = Charset(charset)
-            encoded_name = charset.header_encode(name)
-            return "%s <%s>" % (encoded_name, address)
-        else:
-            quotes = ''
-            if specialsre.search(name):
-                quotes = '"'
-            name = escapesre.sub(r'\\\g<0>', name)
-            return '%s%s%s <%s>' % (quotes, name, quotes, address)
-    return address
+    if not name:
+        return address
+    try:
+        name.encode('ascii')
+    except UnicodeEncodeError:
+        if isinstance(charset, str):
+            # lazy import to improve module import time
+            from email.charset import Charset
+            charset = Charset(charset)
+        name = charset.header_encode(name)
+    if specialsre.search(name):
+        name = '"' + escapesre.sub(r'\\\g<0>', name) + '"'
+    return f"{name} <{address}>"
 
 
 def _iter_escaped_chars(addr):

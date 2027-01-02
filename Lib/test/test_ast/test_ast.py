@@ -999,6 +999,11 @@ class AST_Tests(unittest.TestCase):
         with self.assertRaises(SyntaxError):
             ast.parse(code, feature_version=(3, 13))
 
+    def test_none_coalescing_operator_feature_version(self):
+        ast.parse("a ?? b", feature_version=(3, 16))
+        with self.assertRaises(SyntaxError):
+            ast.parse("a ?? b", feature_version=(3, 15))
+
     def test_conditional_context_managers_parse_with_low_feature_version(self):
         # regression test for gh-115881
         ast.parse('with (x() if y else z()): ...', feature_version=(3, 8))
@@ -1108,6 +1113,7 @@ class AST_Tests(unittest.TestCase):
             TUPLE = enum.auto()           # <expr1>, <expr2>
             YIELD = enum.auto()           # 'yield', 'yield from'
             TEST = enum.auto()            # 'if'-'else', 'lambda'
+            COALESCE = enum.auto()        # '??'
             OR = enum.auto()              # 'or'
             AND = enum.auto()             # 'and'
             NOT = enum.auto()             # 'not'
@@ -2299,6 +2305,11 @@ class ASTValidatorTests(unittest.TestCase):
         def fac(args):
             return ast.FunctionDef("x", args, [ast.Pass()], [], None, None, [])
         self._check_arguments(fac, self.stmt)
+
+    def test_none_type_param(self):
+        func = ast.parse("async def f(): pass").body[0]
+        func.type_params = [None]
+        self.stmt(func, "None disallowed in type parameter list")
 
     def test_funcdef_pattern_matching(self):
         # gh-104799: New fields on FunctionDef should be added at the end

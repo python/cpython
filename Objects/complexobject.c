@@ -96,7 +96,7 @@ _Py_c_prod(Py_complex z, Py_complex w)
     if (isnan(r.real) && isnan(r.imag)) {
         int recalc = 0;
 
-        if (isinf(a) || isinf(b)) {  /* z is infinite */
+        if (_Py_c_isinf(z)) {
             /* "Box" the infinity and change nans in the other factor to 0 */
             a = copysign(isinf(a) ? 1.0 : 0.0, a);
             b = copysign(isinf(b) ? 1.0 : 0.0, b);
@@ -108,7 +108,7 @@ _Py_c_prod(Py_complex z, Py_complex w)
             }
             recalc = 1;
         }
-        if (isinf(c) || isinf(d)) {  /* w is infinite */
+        if (_Py_c_isinf(w)) {
             /* "Box" the infinity and change nans in the other factor to 0 */
             c = copysign(isinf(c) ? 1.0 : 0.0, c);
             d = copysign(isinf(d) ? 1.0 : 0.0, d);
@@ -218,28 +218,22 @@ _Py_c_quot(Py_complex a, Py_complex b)
         /* At least one of b.real or b.imag is a NaN */
         r.real = r.imag = Py_NAN;
     }
-
     /* Recover infinities and zeros that computed as nan+nanj.  See e.g.
        the C11, Annex G.5.2, routine _Cdivd(). */
     if (isnan(r.real) && isnan(r.imag)) {
-        if ((isinf(a.real) || isinf(a.imag))
-            && isfinite(b.real) && isfinite(b.imag))
-        {
+        if (_Py_c_isinf(a) && _Py_c_isfinite(b)) {
             const double x = copysign(isinf(a.real) ? 1.0 : 0.0, a.real);
             const double y = copysign(isinf(a.imag) ? 1.0 : 0.0, a.imag);
             r.real = INFINITY * (x*b.real + y*b.imag);
             r.imag = INFINITY * (y*b.real - x*b.imag);
         }
-        else if ((isinf(abs_breal) || isinf(abs_bimag))
-                 && isfinite(a.real) && isfinite(a.imag))
-        {
+        else if (_Py_c_isinf(b) && _Py_c_isfinite(a)) {
             const double x = copysign(isinf(b.real) ? 1.0 : 0.0, b.real);
             const double y = copysign(isinf(b.imag) ? 1.0 : 0.0, b.imag);
             r.real = 0.0 * (a.real*x + a.imag*y);
             r.imag = 0.0 * (a.imag*x - a.real*y);
         }
     }
-
     return r;
 }
 
@@ -289,9 +283,7 @@ _Py_rc_quot(double a, Py_complex b)
         r.real = r.imag = Py_NAN;
     }
 
-    if (isnan(r.real) && isnan(r.imag) && isfinite(a)
-        && (isinf(abs_breal) || isinf(abs_bimag)))
-    {
+    if (isnan(r.real) && isnan(r.imag) && isfinite(a) && _Py_c_isinf(b)) {
         const double x = copysign(isinf(b.real) ? 1.0 : 0.0, b.real);
         const double y = copysign(isinf(b.imag) ? 1.0 : 0.0, b.imag);
         r.real = 0.0 * (a*x);
@@ -309,11 +301,11 @@ _Py_c_pow(Py_complex a, Py_complex b)
 {
     Py_complex r;
     double vabs,len,at,phase;
-    if (b.real == 0. && b.imag == 0.) {
+    if (_Py_c_iszero(b)) {
         r.real = 1.;
         r.imag = 0.;
     }
-    else if (a.real == 0. && a.imag == 0.) {
+    else if (_Py_c_iszero(a)) {
         if (b.imag != 0. || b.real < 0.)
             errno = EDOM;
         r.real = 0.;
@@ -334,9 +326,7 @@ _Py_c_pow(Py_complex a, Py_complex b)
         /* Don't rely on errno set by the math functions above, for
            example cos() and sin() set EDOM for an infinite phase. */
         errno = 0;
-        if (isfinite(a.real) && isfinite(a.imag)
-            && isfinite(b.real) && isfinite(b.imag))
-        {
+        if (_Py_c_isfinite(a) && _Py_c_isfinite(b)) {
             _Py_ADJUST_ERANGE2(r.real, r.imag);
         }
     }
@@ -383,7 +373,7 @@ _Py_c_abs(Py_complex z)
     double result;
     int saved_errno = errno;
 
-    if (!isfinite(z.real) || !isfinite(z.imag)) {
+    if (!_Py_c_isfinite(z)) {
         /* C99 rules: if either the real or the imaginary part is an
            infinity, return infinity, even if the other part is a
            NaN. */
@@ -772,7 +762,7 @@ complex_pow(PyObject *v, PyObject *w, PyObject *z)
         && fabs(b.real) <= INT_EXP_CUTOFF)
     {
         p = c_powi(a, (long)b.real);
-        if (isfinite(a.real) && isfinite(a.imag)) {
+        if (_Py_c_isfinite(a)) {
             _Py_ADJUST_ERANGE2(p.real, p.imag);
         }
     }
@@ -833,7 +823,7 @@ static int
 complex_bool(PyObject *op)
 {
     PyComplexObject *v = _PyComplexObject_CAST(op);
-    return v->cval.real != 0.0 || v->cval.imag != 0.0;
+    return !_Py_c_iszero(v->cval);
 }
 
 static PyObject *

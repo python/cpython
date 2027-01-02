@@ -242,7 +242,8 @@ pysqlite_row_hash(PyObject *op)
     if (hash_data == -1) {
         return -1;
     }
-    return hash_description ^ hash_data;
+    Py_hash_t hash = hash_description ^ hash_data;
+    return hash == -1 ? -2 : hash;
 }
 
 static PyObject *

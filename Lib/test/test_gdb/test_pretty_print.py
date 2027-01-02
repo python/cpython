@@ -71,6 +71,12 @@ class PrettyPrintTests(DebuggerTests):
         self.assertGdbRepr(1000000000000)
         self.assertGdbRepr(-1000000000000000)
 
+    @support.requires_resource('cpu')
+    def test_float(self):
+        'Verify the pretty-printing of various float values'
+        self.assertGdbRepr(1.5)
+        self.assertGdbRepr(1e-9)
+
     def test_singletons(self):
         'Verify the pretty-printing of True, False and None'
         self.assertGdbRepr(True)

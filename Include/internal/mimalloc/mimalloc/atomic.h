@@ -14,8 +14,15 @@ terms of the MIT license. A copy of the license can be found in the file
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <windows.h>
-#elif !defined(__wasi__) && (!defined(__EMSCRIPTEN__) || defined(__EMSCRIPTEN_PTHREADS__))
-#define  MI_USE_PTHREADS
+#endif
+#if !defined(MI_USE_PTHREADS)
+#if !defined(_WIN32) && !defined(__wasi__) && (!defined(__EMSCRIPTEN__) || defined(__EMSCRIPTEN_PTHREADS__))
+#define MI_USE_PTHREADS  1
+#else
+#define MI_USE_PTHREADS  0
+#endif
+#endif
+#if MI_USE_PTHREADS
 #include <pthread.h>
 #endif
 
@@ -215,9 +222,10 @@ static inline uintptr_t mi_atomic_exchange_explicit(_Atomic(uintptr_t)*p, uintpt
 static inline uintptr_t mi_atomic_load_explicit(_Atomic(uintptr_t) const* p, mi_memory_order mo) {
   (void)(mo);
   // assert(mo<=mi_memory_order_acquire); // others are not used by mimalloc
-  #if defined(_M_IX86) || defined(_M_X64)
+  // ARM64EC defines _M_X64 but needs ARM acquire/release instructions.
+  #if (defined(_M_IX86) || defined(_M_X64)) && !defined(_M_ARM64EC)
     return (uintptr_t)MI_MSC_XX(__iso_volatile_load)((volatile const intptr_t*)p);
-  #elif defined(_M_ARM) || defined(_M_ARM64)
+  #elif defined(_M_ARM) || defined(_M_ARM64) || defined(_M_ARM64EC)
     if (mo == mi_memory_order_relaxed) {
       return (uintptr_t)MI_MSC_XX(__iso_volatile_load)((volatile const intptr_t*)p);
     }
@@ -239,9 +247,9 @@ static inline uintptr_t mi_atomic_load_explicit(_Atomic(uintptr_t) const* p, mi_
 static inline void mi_atomic_store_explicit(_Atomic(uintptr_t)*p, uintptr_t x, mi_memory_order mo) {
   (void)(mo);
   // assert(mo<=mi_memory_order_release); // others are not used by mimalloc
-  #if defined(_M_IX86) || defined(_M_X64)
+  #if (defined(_M_IX86) || defined(_M_X64)) && !defined(_M_ARM64EC)
     MI_MSC_XX(__iso_volatile_store)((volatile intptr_t*)p, x);
-  #elif defined(_M_ARM) || defined(_M_ARM64)
+  #elif defined(_M_ARM) || defined(_M_ARM64) || defined(_M_ARM64EC)
     if (mo == mi_memory_order_relaxed) {
       MI_MSC_XX(__iso_volatile_store)((volatile intptr_t*)p, x);
     }
@@ -261,13 +269,13 @@ static inline void mi_atomic_store_explicit(_Atomic(uintptr_t)*p, uintptr_t x, m
 static inline int64_t mi_atomic_loadi64_explicit(_Atomic(int64_t)*p, mi_memory_order mo) {
   (void)(mo);
   // assert(mo<=mi_memory_order_acquire); // others are not used by mimalloc
-  #if defined(_M_IX86) || defined(_M_X64)
+  #if (defined(_M_IX86) || defined(_M_X64)) && !defined(_M_ARM64EC)
     return __iso_volatile_load64((volatile const int64_t*)p);
-  #elif defined(_M_ARM) || defined(_M_ARM64)
+  #elif defined(_M_ARM) || defined(_M_ARM64) || defined(_M_ARM64EC)
     if (mo == mi_memory_order_relaxed) {
       return __iso_volatile_load64((volatile const int64_t*)p);
     }
-    #if defined(_M_ARM64) && !defined(__clang__) // work around __ldar64 missing in clang-cl, see https://github.com/llvm/llvm-project/issues/121689
+    #if (defined(_M_ARM64) || defined(_M_ARM64EC)) && !defined(__clang__) // work around __ldar64 missing in clang-cl, see https://github.com/llvm/llvm-project/issues/121689
     else if (mo <= mi_memory_order_acquire) {
       return __ldar64((volatile const uintptr_t*)p);
     }
@@ -286,13 +294,13 @@ static inline int64_t mi_atomic_loadi64_explicit(_Atomic(int64_t)*p, mi_memory_o
 static inline void mi_atomic_storei64_explicit(_Atomic(int64_t)*p, int64_t x, mi_memory_order mo) {
   (void)(mo);
   // assert(mo<=mi_memory_order_release); // others are not used by mimalloc
-  #if defined(_M_IX86) || defined(_M_X64)
+  #if (defined(_M_IX86) || defined(_M_X64)) && !defined(_M_ARM64EC)
     __iso_volatile_store64((volatile int64_t*)p,x);
-  #elif defined(_M_ARM) || defined(_M_ARM64)
+  #elif defined(_M_ARM) || defined(_M_ARM64) || defined(_M_ARM64EC)
     if (mo == mi_memory_order_relaxed) {
       __iso_volatile_store64((volatile int64_t*)p,x);
     }
-    #if defined(_M_ARM64) && !defined(__clang__) // work around __stlr64 missing in clang-cl, see https://github.com/llvm/llvm-project/issues/121689
+    #if (defined(_M_ARM64) || defined(_M_ARM64EC)) && !defined(__clang__) // work around __stlr64 missing in clang-cl, see https://github.com/llvm/llvm-project/issues/121689
     else if (mo == mi_memory_order_release) {
       __stlr64((volatile uint64_t*)p, (uint64_t)x);
     }
@@ -511,7 +519,7 @@ static inline void mi_atomic_yield_sleep( size_t* ticks, const size_t ticks_unti
 // These should be light-weight in-process only locks.
 // Only used for reserving arena's and to maintain the abandoned list.
 // ----------------------------------------------------------------------
-#if _MSC_VER
+#if defined(_MSC_VER)
 #pragma warning(disable:26110)  // unlock with holding lock
 #endif
 
@@ -543,7 +551,7 @@ static inline void mi_lock_done(mi_lock_t* lock) {
   (void)(lock);
 }
 
-#elif defined(MI_USE_PTHREADS)
+#elif MI_USE_PTHREADS
 
 #include <string.h> // memcpy
 void _mi_error_message(int err, const char* fmt, ...);

@@ -899,6 +899,46 @@ class TestSSL(test_utils.TestCase):
                 asyncio.wait_for(client(srv.addr),
                                  timeout=self.TIMEOUT))
 
+    def test_buffered_proto_bytearray(self):
+        # gh-156275: decrypt into the caller's buffer, not a copy of a slice
+        CHUNKS = [b'A' * 30, b'B' * 30, b'C' * 30]
+
+        class ClientProto(asyncio.BufferedProtocol):
+            def __init__(self, done):
+                self.done = done
+                self.buf = bytearray(100)
+                self.data = b''
+
+            def get_buffer(self, sizehint):
+                return self.buf
+
+            def buffer_updated(self, nbytes):
+                self.data += self.buf[:nbytes]
+
+            def connection_lost(self, exc):
+                self.done.set_result(self.data)
+
+        async def serve(reader, writer):
+            for chunk in CHUNKS:
+                writer.write(chunk)
+            writer.close()
+
+        async def run():
+            server = await asyncio.start_server(
+                serve, '127.0.0.1', 0, ssl=test_utils.simple_server_sslcontext())
+            try:
+                done = self.loop.create_future()
+                await self.loop.create_connection(
+                    lambda: ClientProto(done),
+                    *server.sockets[0].getsockname()[:2],
+                    ssl=test_utils.simple_client_sslcontext())
+                self.assertEqual(await done, b''.join(CHUNKS))
+            finally:
+                server.close()
+                await server.wait_closed()
+
+        self.loop.run_until_complete(asyncio.wait_for(run(), timeout=self.TIMEOUT))
+
     def test_start_tls_slow_client_cancel(self):
         HELLO_MSG = b'1' * self.PAYLOAD_SIZE
 
@@ -1808,6 +1848,99 @@ class TestSSL(test_utils.TestCase):
                 done.clear()
                 with self.tcp_server(server) as srv:
                     loop.run_until_complete(client(srv.addr, close))
+
+    def test_close_after_eof_while_reading_paused(self):
+        # gh-161560: EOF from the peer while the application has paused
+        # reading leaves the connection waiting for resume_reading(), so
+        # that the application can still read what the peer sent before
+        # it.  The transport must report that it is closing, and close()
+        # must not wait for a resume_reading() which never comes.
+        loop = self.loop
+
+        def server(sock):
+            sslctx = self._create_server_ssl_context(
+                test_utils.ONLYCERT,
+                test_utils.ONLYKEY
+            )
+            sock = sslctx.wrap_socket(sock, server_side=True)
+            sock.send(b'hello')
+            # sending EOF here
+            sock.shutdown(socket.SHUT_WR)
+            # the client closes the connection without reading on
+            assert sock.recv(1024) == b''
+            sock.close()
+
+        class Protocol(asyncio.Protocol):
+            def __init__(self):
+                self.fut = loop.create_future()
+
+            def connection_made(self, transport):
+                self.transport = transport
+
+            def data_received(self, data):
+                # pause reading would leave the EOF unread
+                self.transport.pause_reading()
+
+            def connection_lost(self, exc):
+                self.fut.set_result(exc)
+
+        async def client(addr):
+            ctx = self._create_client_ssl_context()
+            tr, pr = await loop.create_connection(Protocol, *addr, ssl=ctx)
+            try:
+                async with asyncio.timeout(support.SHORT_TIMEOUT):
+                    while not tr.is_closing():
+                        await asyncio.sleep(0)
+                    tr.close()
+                    self.assertIsNone(await pr.fut)
+            finally:
+                tr.abort()
+
+        with self.tcp_server(server) as srv:
+            loop.run_until_complete(client(srv.addr))
+
+    def test_sendfile_fallback_after_eof(self):
+        # gh-161560: loop.sendfile() over TLS pauses reading for the whole
+        # transfer.  Data written after EOF from the peer is dropped, so
+        # sendfile() must fail instead of reporting it as sent.
+        loop = self.loop
+        # much more than is sent before the client sees the EOF
+        size = 16 * 1024 * 1024
+
+        def server(sock):
+            sslctx = self._create_server_ssl_context(
+                test_utils.ONLYCERT,
+                test_utils.ONLYKEY
+            )
+            sock = sslctx.wrap_socket(sock, server_side=True)
+            received = 0
+            while received < 1024 * 1024:
+                data = sock.recv(65536)
+                if not data:
+                    break
+                received += len(data)
+            # sending EOF here, but keep reading until the client closes
+            sock.shutdown(socket.SHUT_WR)
+            while sock.recv(65536):
+                pass
+            sock.close()
+
+        async def client(addr):
+            ctx = self._create_client_ssl_context()
+            tr, pr = await loop.create_connection(
+                asyncio.Protocol, *addr, ssl=ctx)
+            try:
+                with tempfile.TemporaryFile() as f:
+                    f.truncate(size)
+                    async with asyncio.timeout(support.SHORT_TIMEOUT):
+                        with self.assertRaises(ConnectionError):
+                            await loop.sendfile(tr, f)
+                    self.assertLess(f.tell(), size)
+            finally:
+                tr.abort()
+
+        with self.tcp_server(server) as srv:
+            loop.run_until_complete(client(srv.addr))
 
 
 ###############################################################################

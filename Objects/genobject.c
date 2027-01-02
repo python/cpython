@@ -209,16 +209,18 @@ gen_dealloc(PyObject *self)
 {
     PyGenObject *gen = _PyGen_CAST(self);
 
-    _PyObject_GC_UNTRACK(gen);
-
-    FT_CLEAR_WEAKREFS(self, gen->gi_weakreflist);
-
-    _PyObject_GC_TRACK(self);
-
-    if (PyObject_CallFinalizerFromDealloc(self))
+    /* gen_finalize() does nothing for a finished generator, so skip the
+       finalizer protocol and its temporary resurrection. */
+    if (!FRAME_STATE_FINISHED(gen->gi_frame_state)
+        && PyObject_CallFinalizerFromDealloc(self))
+    {
         return;                     /* resurrected.  :( */
+    }
 
     _PyObject_GC_UNTRACK(self);
+    /* Clear weakrefs only after the finalizer, which can resurrect
+       the generator. */
+    FT_CLEAR_WEAKREFS(self, gen->gi_weakreflist);
     if (PyAsyncGen_CheckExact(gen)) {
         /* We have to handle this case for asynchronous generators
            right here, because this code has to be between UNTRACK
@@ -468,7 +470,7 @@ gen_close(PyObject *self, PyObject *args)
     PyGenObject *gen = _PyGen_CAST(self);
 
     int8_t frame_state = FT_ATOMIC_LOAD_INT8_RELAXED(gen->gi_frame_state);
-    do {
+    for (;;) {
         if (frame_state == FRAME_CREATED) {
             // && (1) to avoid -Wunreachable-code warning on Clang
             if (!_Py_GEN_TRY_SET_FRAME_STATE(gen, frame_state, FRAME_CLEARED) && (1)) {
@@ -488,7 +490,10 @@ gen_close(PyObject *self, PyObject *args)
         }
 
         assert(FRAME_STATE_SUSPENDED(frame_state));
-    } while (!_Py_GEN_TRY_SET_FRAME_STATE(gen, frame_state, FRAME_EXECUTING));
+        if (_Py_GEN_TRY_SET_FRAME_STATE(gen, frame_state, FRAME_EXECUTING)) {
+            break;
+        }
+    }
 
     int err = 0;
     _PyInterpreterFrame *frame = &gen->gi_iframe;
@@ -1104,9 +1109,8 @@ PyTypeObject PyGen_Type = {
 };
 
 static PyObject *
-make_gen(PyTypeObject *type, PyFunctionObject *func)
+make_gen(PyTypeObject *type, PyFunctionObject *func, PyCodeObject *code)
 {
-    PyCodeObject *code = (PyCodeObject *)func->func_code;
     int slots = _PyFrame_NumSlotsForCodeObject(code);
     PyGenObject *gen = PyObject_GC_NewVar(PyGenObject, type, slots);
     if (gen == NULL) {
@@ -1127,18 +1131,23 @@ make_gen(PyTypeObject *type, PyFunctionObject *func)
     return (PyObject *)gen;
 }
 
+/* Create a generator object for a frame that is executing
+   RETURN_GENERATOR.  *code* must be the frame's code object.  The
+   function's __code__ may have been reassigned since the frame was
+   pushed, but the generator must be sized for the frame it will hold.
+*/
 PyObject *
-_Py_MakeCoro(PyFunctionObject *func)
+_Py_MakeCoro(PyFunctionObject *func, PyCodeObject *code)
 {
-    int coro_flags = ((PyCodeObject *)func->func_code)->co_flags &
+    int coro_flags = code->co_flags &
         (CO_GENERATOR | CO_COROUTINE | CO_ASYNC_GENERATOR);
     assert(coro_flags);
     if (coro_flags == CO_GENERATOR) {
-        return make_gen(&PyGen_Type, func);
+        return make_gen(&PyGen_Type, func, code);
     }
     if (coro_flags == CO_ASYNC_GENERATOR) {
         PyAsyncGenObject *ag;
-        ag = (PyAsyncGenObject *)make_gen(&PyAsyncGen_Type, func);
+        ag = (PyAsyncGenObject *)make_gen(&PyAsyncGen_Type, func, code);
         if (ag == NULL) {
             return NULL;
         }
@@ -1150,7 +1159,7 @@ _Py_MakeCoro(PyFunctionObject *func)
     }
 
     assert (coro_flags == CO_COROUTINE);
-    PyObject *coro = make_gen(&PyCoro_Type, func);
+    PyObject *coro = make_gen(&PyCoro_Type, func, code);
     if (!coro) {
         return NULL;
     }
@@ -1616,6 +1625,19 @@ typedef enum {
     AWAITABLE_STATE_ITER,   /* being iterated */
     AWAITABLE_STATE_CLOSED, /* closed */
 } AwaitableState;
+
+static PyObject *
+async_gen_awaitable_state(int8_t state)
+{
+    static PyObject *const state_strings[] = {
+        [AWAITABLE_STATE_INIT] = &_Py_ID(AGA_CREATED),
+        [AWAITABLE_STATE_ITER] = &_Py_ID(AGA_RUNNING),
+        [AWAITABLE_STATE_CLOSED] = &_Py_ID(AGA_CLOSED),
+    };
+
+    assert(state >= 0 && (size_t)state < Py_ARRAY_LENGTH(state_strings));
+    return state_strings[state];
+}
 
 #ifdef Py_GIL_DISABLED
 static bool
@@ -2194,6 +2216,20 @@ async_gen_asend_finalize(PyObject *self)
     }
 }
 
+static PyObject *
+async_gen_asend_getstate(PyObject *self, void *Py_UNUSED(ignored))
+{
+    PyAsyncGenASend *o = _PyAsyncGenASend_CAST(self);
+    int8_t state = FT_ATOMIC_LOAD_INT8_RELAXED(o->ags_state);
+    return async_gen_awaitable_state(state);
+}
+
+static PyGetSetDef async_gen_asend_getsetlist[] = {
+    {"aga_state", async_gen_asend_getstate, NULL,
+     PyDoc_STR("state of the async generator awaitable")},
+    {NULL}
+};
+
 static PyMemberDef async_gen_asend_memberlist[] = {
     {"aga_gen", Py_T_OBJECT_EX, offsetof(PyAsyncGenASend, ags_gen), Py_READONLY},
     {NULL}      /* Sentinel */
@@ -2244,7 +2280,7 @@ PyTypeObject _PyAsyncGenASend_Type = {
     async_gen_asend_iternext,                   /* tp_iternext */
     async_gen_asend_methods,                    /* tp_methods */
     async_gen_asend_memberlist,                 /* tp_members */
-    0,                                          /* tp_getset */
+    async_gen_asend_getsetlist,                 /* tp_getset */
     0,                                          /* tp_base */
     0,                                          /* tp_dict */
     0,                                          /* tp_descr_get */
@@ -2662,6 +2698,20 @@ async_gen_athrow_finalize(PyObject *op)
     }
 }
 
+static PyObject *
+async_gen_athrow_getstate(PyObject *self, void *Py_UNUSED(ignored))
+{
+    PyAsyncGenAThrow *o = _PyAsyncGenAThrow_CAST(self);
+    int8_t state = FT_ATOMIC_LOAD_INT8_RELAXED(o->agt_state);
+    return async_gen_awaitable_state(state);
+}
+
+static PyGetSetDef async_gen_athrow_getsetlist[] = {
+    {"aga_state", async_gen_athrow_getstate, NULL,
+     PyDoc_STR("state of the async generator awaitable")},
+    {NULL}
+};
+
 static PyMemberDef async_gen_athrow_memberlist[] = {
     {"aga_gen", Py_T_OBJECT_EX, offsetof(PyAsyncGenAThrow, agt_gen), Py_READONLY},
     {NULL}      /* Sentinel */
@@ -2715,7 +2765,7 @@ PyTypeObject _PyAsyncGenAThrow_Type = {
     async_gen_athrow_iternext,                  /* tp_iternext */
     async_gen_athrow_methods,                   /* tp_methods */
     async_gen_athrow_memberlist,                /* tp_members */
-    0,                                          /* tp_getset */
+    async_gen_athrow_getsetlist,                /* tp_getset */
     0,                                          /* tp_base */
     0,                                          /* tp_dict */
     0,                                          /* tp_descr_get */

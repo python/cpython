@@ -58,6 +58,12 @@ no longer available.
 
    .. index:: single: MethodType (in module types)
 
+   .. stable-abi-note::
+
+      When compiling for the :ref:`Stable ABI <stable>` 3.16 and above,
+      defined as a macro that calls :c:func:`Py_GetConstantBorrowed` with
+      :c:data:`Py_CONSTANT_Method_Type`.
+
    This instance of :c:type:`PyTypeObject` represents the Python method type.  This
    is exposed to Python programs as ``types.MethodType``.
 

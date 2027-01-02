@@ -79,6 +79,8 @@ struct _tracemalloc_runtime_state {
     } allocators;
 
     PyMutex tables_lock;
+    /* Serializes _PyTraceMalloc_Start() and _PyTraceMalloc_Stop(). */
+    PyMutex start_stop_lock;
     /* Size in bytes of currently traced memory.
        Protected by TABLES_LOCK(). */
     size_t traced_memory;

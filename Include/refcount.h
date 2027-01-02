@@ -507,8 +507,7 @@ static inline Py_ALWAYS_INLINE void Py_DECREF(PyObject *op)
         PyObject *_tmp_old_op; \
         memcpy(&_tmp_old_op, _tmp_op_ptr, sizeof(PyObject*)); \
         if (_tmp_old_op != _Py_NULL) { \
-            PyObject *_null_ptr = _Py_NULL; \
-            memcpy(_tmp_op_ptr, &_null_ptr, sizeof(PyObject*)); \
+            memset(_tmp_op_ptr, 0, sizeof(PyObject*)); \
             Py_DECREF(_tmp_old_op); \
         } \
     } while (0)

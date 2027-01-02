@@ -153,13 +153,14 @@ class Function:
     docstring_only: bool = False
     forced_text_signature: str | None = None
     critical_section: bool = False
-    disable_fastcall: bool = False
+    disable_vectorcall: bool = False
     target_critical_section: list[str] = dc.field(default_factory=list)
     # Line of the file on which the function is declared.
     line_number: int | None = None
     # Line on which the docstring starts (`None` if there is no docstring).
     docstring_line_number: int | None = None
-    vectorcall: bool = False
+    # Generate tp_vectorcall as well as tp_new/tp_init
+    tp_vectorcall: bool = False
     # The type slot which the function implements (kind is SLOT).
     slot: SlotSpec | None = None
 
@@ -247,9 +248,15 @@ class Function:
         return '|'.join(flags)
 
     @property
-    def fastcall(self) -> bool:
+    def vectorcall(self) -> bool:
+        """Whether the parser can take an array of arguments and a tuple of
+        keyword names.
+
+        This is the calling convention of both METH_FASTCALL methods and the
+        vectorcall protocol.
+        """
         # __new__, __init__ and **kwargs get a tuple and a dict.
-        return not (self.disable_fastcall or self.kind.new_or_init or
+        return not (self.disable_vectorcall or self.kind.new_or_init or
                     any(p.is_var_keyword() for p in self.parameters.values()))
 
     @property

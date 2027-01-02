@@ -183,11 +183,11 @@ their completion.
 
    * the :meth:`~asyncio.subprocess.Process.communicate` and
      :meth:`~asyncio.subprocess.Process.wait` methods don't have a
-     *timeout* parameter: use the :func:`~asyncio.wait_for` function;
+     *timeout* parameter: use :func:`asyncio.timeout`;
 
    * the :meth:`Process.wait() <asyncio.subprocess.Process.wait>` method
-     is asynchronous, whereas :meth:`subprocess.Popen.wait` method
-     is implemented as a blocking busy loop;
+     is asynchronous, whereas the :meth:`subprocess.Popen.wait` method
+     blocks the calling thread;
 
    * the *universal_newlines* parameter is not supported.
 
@@ -241,13 +241,13 @@ their completion.
       this method if the data size is large or unlimited.
 
       If this coroutine is cancelled (for example, when a timeout is
-      set with :func:`~asyncio.wait_for`), the output that was already
+      set with :func:`asyncio.timeout`), the output that was already
       read is not lost: call :meth:`!communicate` again to read the
       remaining output and get the complete data::
 
          try:
-             stdout, stderr = await asyncio.wait_for(
-                 proc.communicate(), timeout=5.0)
+             async with asyncio.timeout(5.0):
+                 stdout, stderr = await proc.communicate()
          except TimeoutError:
              proc.kill()
              stdout, stderr = await proc.communicate()

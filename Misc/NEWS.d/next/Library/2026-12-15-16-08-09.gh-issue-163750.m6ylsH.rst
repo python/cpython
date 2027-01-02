@@ -1,0 +1,4 @@
+:func:`sysconfig.get_path`/:func:`sysconfig.get_paths` now return the
+correct value for ``include`` and ``platinclude`` when running Python from
+source in a virtual environment. Since 3.11, they started incorrectly
+pointing to the system, isntead of the build directory.

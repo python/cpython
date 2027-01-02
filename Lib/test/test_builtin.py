@@ -6,6 +6,7 @@ import collections
 import contextlib
 import copy
 import decimal
+import errno
 import fractions
 import gc
 import io
@@ -1255,8 +1256,6 @@ class BuiltinTest(ComplexesAreIdenticalMixin, unittest.TestCase):
             f2 = filter(filter_char, "abcdeabcde")
             self.check_iter_pickle(f1, list(f2), proto)
 
-    @support.skip_wasi_stack_overflow()
-    @support.skip_emscripten_stack_overflow()
     @support.requires_resource('cpu')
     def test_filter_dealloc(self):
         # Tests recursive deallocation of nested filter objects using the
@@ -1618,11 +1617,10 @@ class BuiltinTest(ComplexesAreIdenticalMixin, unittest.TestCase):
         self.assertEqual(max(1, 2.0, 3), 3)
         self.assertEqual(max(1.0, 2, 3), 3)
 
-        with self.assertRaisesRegex(
-            TypeError,
-            'max expected at least 1 argument, got 0'
-        ):
-            max()
+        msg = r"max\(\) takes at least 1 positional argument \(0 given\)"
+        self.assertRaisesRegex(TypeError, msg, max)
+        self.assertRaisesRegex(TypeError, msg, max, key=int)
+        self.assertRaisesRegex(TypeError, msg, max, foo=1)
 
         self.assertRaises(TypeError, max, 42)
         with self.assertRaisesRegex(
@@ -1636,7 +1634,6 @@ class BuiltinTest(ComplexesAreIdenticalMixin, unittest.TestCase):
         self.assertRaises(ValueError, max, BadSeq())
 
         for stmt in (
-            "max(key=int)",                 # no args
             "max(default=None)",
             "max(1, 2, default=None)",      # require container for default
             "max(default=None, key=int)",
@@ -1681,11 +1678,10 @@ class BuiltinTest(ComplexesAreIdenticalMixin, unittest.TestCase):
         self.assertEqual(min(1, 2.0, 3), 1)
         self.assertEqual(min(1.0, 2, 3), 1.0)
 
-        with self.assertRaisesRegex(
-            TypeError,
-            'min expected at least 1 argument, got 0'
-        ):
-            min()
+        msg = r"min\(\) takes at least 1 positional argument \(0 given\)"
+        self.assertRaisesRegex(TypeError, msg, min)
+        self.assertRaisesRegex(TypeError, msg, min, key=int)
+        self.assertRaisesRegex(TypeError, msg, min, foo=1)
 
         self.assertRaises(TypeError, min, 42)
         with self.assertRaisesRegex(
@@ -1699,7 +1695,6 @@ class BuiltinTest(ComplexesAreIdenticalMixin, unittest.TestCase):
         self.assertRaises(ValueError, min, BadSeq())
 
         for stmt in (
-            "min(key=int)",                 # no args
             "min(default=None)",
             "min(1, 2, default=None)",      # require container for default
             "min(default=None, key=int)",
@@ -2865,7 +2860,13 @@ class PtyTests(unittest.TestCase):
 
         # Parent
         os.close(w)
-        os.write(fd, terminal_input)
+        try:
+            os.write(fd, terminal_input)
+        except OSError as exc:
+            # A prompt error can make the child exit without reading input.
+            # AIX raises EIO if the slave has already closed.
+            if exc.errno != errno.EIO:
+                raise
 
         # Get results from the pipe
         with open(r, encoding="utf-8") as rpipe:

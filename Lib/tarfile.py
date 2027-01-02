@@ -461,8 +461,13 @@ class _Stream:
             mtime = 0
         timestamp = struct.pack("<L", int(mtime))
         self.__write(b"\037\213\010\010" + timestamp + b"\002\377")
-        if self.name.endswith(".gz"):
+        # Like gunzip, match the suffix ignoring case, and turn ".tgz" into
+        # ".tar" instead of just stripping it.  (gzip._gunzip_name does the
+        # same, but importing gzip here would pull it into the w|gz path.)
+        if self.name[-3:].lower() == ".gz":
             self.name = self.name[:-3]
+        elif self.name[-4:].lower() == ".tgz":
+            self.name = self.name[:-4] + ".tar"
         # Honor "directory components removed" from RFC1952
         self.name = os.path.basename(self.name)
         # RFC1952 says we must use ISO-8859-1 for the FNAME field.
@@ -740,7 +745,7 @@ class _FileInFile(object):
         else:
             size = min(size, self.size - self.position)
 
-        buf = b""
+        chunks = []
         while size > 0:
             while True:
                 data, start, stop, offset = self.map[self.map_index]
@@ -759,12 +764,12 @@ class _FileInFile(object):
                     raise ReadError(f"invalid compressed data: {e}") from e
                 if len(b) != length:
                     raise ReadError("unexpected end of data")
-                buf += b
+                chunks.append(b)
             else:
-                buf += NUL * length
+                chunks.append(NUL * length)
             size -= length
             self.position += length
-        return buf
+        return b"".join(chunks)
 
     def readinto(self, b):
         buf = self.read(len(b))

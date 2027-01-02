@@ -30,136 +30,167 @@ avoid confusion, the terms used here are "pickling" and "unpickling".
    The ``pickle`` module **is not secure**. Only unpickle data you trust.
 
    It is possible to construct malicious pickle data which will **execute
-   arbitrary code during unpickling**. Never unpickle data that could have come
-   from an untrusted source, or that could have been tampered with.
-
-   Consider signing data with :mod:`hmac` if you need to ensure that it has not
-   been tampered with.
-
-   Safer serialization formats such as :mod:`json` may be more appropriate if
-   you are processing untrusted data. See :ref:`comparison-with-json`.
+   arbitrary code during unpickling**.  For more detail, read the
+   :ref:`security considerations <pickle-security>`.
 
 
-Relationship to other Python modules
-------------------------------------
-
-Comparison with ``marshal``
-^^^^^^^^^^^^^^^^^^^^^^^^^^^
-
-Python has a more primitive serialization module called :mod:`marshal`, but in
-general :mod:`!pickle` should always be the preferred way to serialize Python
-objects.  :mod:`marshal` exists primarily to support Python's :file:`.pyc`
-files.
-
-The :mod:`!pickle` module differs from :mod:`marshal` in several significant ways:
-
-* :mod:`marshal` cannot be used to serialize user-defined classes and their
-  instances.  :mod:`!pickle` can save and restore class instances transparently,
-  however the class definition must be importable and live in the same module as
-  when the object was pickled.
-
-* The :mod:`marshal` serialization format is not guaranteed to be portable
-  across Python versions.  Because its primary job in life is to support
-  :file:`.pyc` files, the Python implementers reserve the right to change the
-  serialization format in non-backwards compatible ways should the need arise.
-  The :mod:`!pickle` serialization format is guaranteed to be backwards compatible
-  across Python releases provided a compatible pickle protocol is chosen and
-  pickling and unpickling code deals with Python 2 to Python 3 type differences
-  if your data is crossing that unique breaking change language boundary.
-
-
-.. _comparison-with-json:
-
-Comparison with ``json``
-^^^^^^^^^^^^^^^^^^^^^^^^
-
-There are fundamental differences between the pickle protocols and
-`JSON (JavaScript Object Notation) <https://json.org>`_:
-
-* JSON is a text serialization format (it outputs unicode text, although
-  most of the time it is then encoded to ``utf-8``), while pickle is
-  a binary serialization format;
-
-* JSON is human-readable, while pickle is not;
-
-* JSON is interoperable and widely used outside of the Python ecosystem,
-  while pickle is Python-specific;
-
-* JSON, by default, can only represent a subset of the Python built-in
-  types, and no custom classes; pickle can represent an extremely large
-  number of Python types (many of them automatically, by clever usage
-  of Python's introspection facilities; complex cases can be tackled by
-  implementing :ref:`specific object APIs <pickle-inst>`);
-
-* Unlike pickle, deserializing untrusted JSON does not in itself create an
-  arbitrary code execution vulnerability.
-
-.. seealso::
-   The :mod:`json` module: a standard library module allowing JSON
-   serialization and deserialization.
-
-
+.. _data-stream-format:
 .. _pickle-protocols:
 
-Data stream format
-------------------
+The pickle protocol
+-------------------
 
 .. index::
    single: External Data Representation
 
-The data format used by :mod:`!pickle` is Python-specific.  This has the
-advantage that there are no restrictions imposed by external standards such as
-JSON (which can't represent pointer sharing); however it means that
-non-Python programs may not be able to reconstruct pickled Python objects.
+The "pickle protocol" is a versioned data format for encoding Python objects.
+The format is Python-specific: non-Python programs are not guaranteed to be able
+to reconstruct pickled Python objects.
 
 By default, the :mod:`!pickle` data format uses a relatively compact binary
-representation.  If you need optimal size characteristics, you can efficiently
+representation.  If you need optimal size characteristics, you can
 :doc:`compress <archiving>` pickled data.
+
+There are six different protocols which can be used for pickling.
+The higher the protocol used, the more recent the version of Python needed
+to read the pickle produced.
+
+.. list-table::
+   :header-rows: 1
+
+   * - Protocol
+     - Added in
+     - Default since
+   * - Version 0
+     - Python 1.2
+     - Python 1.2
+   * - Version 1
+     - Python 1.5
+     - (never)
+   * - Version 2
+     - Python 2.3
+     - (never)
+   * - Version 3
+     - Python 3.0
+     - Python 3.0
+   * - Version 4
+     - Python 3.4
+     - Python 3.8
+   * - Version 5
+     - Python 3.8
+     - Python 3.14
+
+For more detail, refer to the :ref:`history of the protocol <pickle-history>`.
+
+In order to get the best performance and most up-to-date features, users of
+:mod:`!pickle` should choose the latest version of the protocol that they can,
+based on their compatibility requirements.
+
+
+Pickle structure and opcodes
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+A pickled object is a program.  When executed by a Python interpreter, the
+process we call "unpickling", that program builds a Python object which is the
+same as the original.
+
+Pickled data consists of a series of opcodes, instructions for the unpickler,
+and their arguments.  An opcode is a single character in the data stream, and
+some opcodes consume an argument which immediately follows the opcode.
+
+For example, the following pickle call prints the encoding of the integer ``2``::
+
+   >>> import pickle
+   >>> pickle.dumps(2)
+   b'\x80\x05K\x02.'
+
+This data stream contains three instructions:
+
+.. code-block:: none
+
+    \x80 PROTO      5
+    K    BININT1    2
+    .    STOP
+
+The first instruction declares the protocol version, 5; the second one creates
+a small integer, 2; and the final instruction stops execution.  All pickle
+encoding is expressed in terms of opcodes.  Several dedicated codes, called
+"extension codes", allow users to customize unpickling by referring to a
+registry of objects and classes.  See :mod:`copyreg` for the interface to the
+extension registry.
 
 The module :mod:`pickletools` contains tools for analyzing data streams
 generated by :mod:`!pickle`.  :mod:`pickletools` source code has extensive
 comments about opcodes used by pickle protocols.
 
-There are currently 6 different protocols which can be used for pickling.
-The higher the protocol used, the more recent the version of Python needed
-to read the pickle produced.
 
-* Protocol version 0 is the original "human-readable" protocol and is
-  backwards compatible with earlier versions of Python.
+.. _pickle-picklable:
 
-* Protocol version 1 is an old binary format which is also compatible with
-  earlier versions of Python.
+What can be pickled and unpickled?
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-* Protocol version 2 was introduced in Python 2.3.  It provides much more
-  efficient pickling of :term:`new-style classes <new-style class>`.  Refer to :pep:`307` for
-  information about improvements brought by protocol 2.
+:mod:`!pickle` supports all of the builtin types by default, including:
 
-* Protocol version 3 was added in Python 3.0.  It has explicit support for
-  :class:`bytes` objects and cannot be unpickled by Python 2.x.  This was
-  the default protocol in Python 3.0--3.7.
+* built-in constants (``None``, ``True``, ``False``, ``Ellipsis``, and
+  :data:`NotImplemented`)
 
-* Protocol version 4 was added in Python 3.4.  It adds support for very large
-  objects, pickling more kinds of objects, and some data format
-  optimizations.  This was the default protocol in Python 3.8--3.13.
-  Refer to :pep:`3154` for information about improvements brought by
-  protocol 4.
+* integers, floating-point numbers, complex numbers
 
-* Protocol version 5 was added in Python 3.8.  It adds support for out-of-band
-  data and speedup for in-band data.  It is the default protocol starting with
-  Python 3.14.  Refer to :pep:`574` for information about improvements brought
-  by protocol 5.
+* strings, bytes, bytearrays
 
-.. note::
-   Serialization is a more primitive notion than persistence; although
-   :mod:`!pickle` reads and writes file objects, it does not handle the issue of
-   naming persistent objects, nor the (even more complicated) issue of concurrent
-   access to persistent objects.  The :mod:`!pickle` module can transform a complex
-   object into a byte stream and it can transform the byte stream into an object
-   with the same internal structure.  Perhaps the most obvious thing to do with
-   these byte streams is to write them onto a file, but it is also conceivable to
-   send them across a network or store them in a database.  The :mod:`shelve`
-   module provides a simple interface to pickle and unpickle objects on
-   DBM-style database files.
+* tuples, lists, sets, and dictionaries containing only picklable objects
+
+* functions (built-in and user-defined) accessible from the top level of a
+  module (but only those using :keyword:`def`, not :keyword:`lambda`)
+
+* classes accessible from the top level of a module
+
+Additionally, :mod:`!pickle` handles:
+
+* instances of classes which define the requisite hooks (see section
+  :ref:`pickle-inst` for details)
+
+* weak references and the weak containers from the :mod:`weakref` module,
+  provided that the weakly referenced objects are strongly referenced
+  elsewhere in the same pickle (see :class:`weakref.ref`)
+
+Note that functions and classes are pickled by fully :term:`qualified name`, not
+by value. [#]_  This means that only the function or class name is pickled,
+along with the name of the containing module and classes.  The defining module
+must be importable in the unpickling environment, and the module must contain
+the named object. [#]_
+
+Pickling and unpickling limitations
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Attempts to pickle unpicklable objects will raise the :exc:`PicklingError`
+exception.  When this happens, an unspecified number of bytes may have already
+been produced.  Trying to pickle a highly recursive data structure may exceed
+the maximum recursion depth and raise a :exc:`RecursionError`.
+
+Functions and classes are pickled by name, which means that function or class
+code and attributes are not pickled.  This means that function and class
+code can change between the environment which pickles an object and one which
+unpickles it.  For example, in the following example the class attribute
+``attr`` is not stored in the pickled data::
+
+   class Foo:
+       attr = 'A class attribute'
+
+   picklestring = pickle.dumps(Foo)
+
+These restrictions are why picklable functions and classes must be defined at
+the top level of a module.
+
+Relatedly, when class instances are pickled, their class's code and data are not
+pickled along with them.  Only the instance data is pickled.
+
+Pickling and unpickling does not do any checks on user-defined classes to see if
+the class definition has changed.  If you pickle an instance of a class, make
+changes to the class, and then unpickle the instance, new attributes may be
+missing and old ones may be present.  If you need to support such usage,
+consider using versioning or feature detection to identify and convert older
+data in a :meth:`~object.__setstate__` method at unpickling time.
 
 
 Module Interface
@@ -462,8 +493,7 @@ The :mod:`!pickle` module exports three classes, :class:`Pickler`,
       functions.
 
       Subclasses may override this to gain control over what type of objects and
-      how they can be loaded, potentially reducing security risks. Refer to
-      :ref:`pickle-restrict` for details.
+      how they can be loaded.
 
       .. audit-event:: pickle.find_class module,name pickle.Unpickler.find_class
 
@@ -493,70 +523,6 @@ The :mod:`!pickle` module exports three classes, :class:`Pickler`,
    .. method:: release()
 
       Release the underlying buffer exposed by the PickleBuffer object.
-
-
-.. _pickle-picklable:
-
-What can be pickled and unpickled?
-----------------------------------
-
-The following types can be pickled:
-
-* built-in constants (``None``, ``True``, ``False``, ``Ellipsis``, and
-  :data:`NotImplemented`);
-
-* integers, floating-point numbers, complex numbers;
-
-* strings, bytes, bytearrays;
-
-* tuples, lists, sets, and dictionaries containing only picklable objects;
-
-* functions (built-in and user-defined) accessible from the top level of a
-  module (using :keyword:`def`, not :keyword:`lambda`);
-
-* classes accessible from the top level of a module;
-
-* instances of such classes for which the result of calling :meth:`~object.__getstate__`
-  is picklable  (see section :ref:`pickle-inst` for details);
-
-* weak references and the weak containers from the :mod:`weakref` module,
-  provided that the weakly referenced objects are strongly referenced
-  elsewhere in the same pickle (see :class:`weakref.ref`).
-
-Attempts to pickle unpicklable objects will raise the :exc:`PicklingError`
-exception; when this happens, an unspecified number of bytes may have already
-been written to the underlying file.  Trying to pickle a highly recursive data
-structure may exceed the maximum recursion depth, a :exc:`RecursionError` will be
-raised in this case.  You can carefully raise this limit with
-:func:`sys.setrecursionlimit`.
-
-Note that functions (built-in and user-defined) are pickled by fully
-:term:`qualified name`, not by value. [#]_  This means that only the function name is
-pickled, along with the name of the containing module and classes.  Neither
-the function's code, nor any of its function attributes are pickled.  Thus the
-defining module must be importable in the unpickling environment, and the module
-must contain the named object, otherwise an exception will be raised. [#]_
-
-Similarly, classes are pickled by fully qualified name, so the same restrictions in
-the unpickling environment apply.  Note that none of the class's code or data is
-pickled, so in the following example the class attribute ``attr`` is not
-restored in the unpickling environment::
-
-   class Foo:
-       attr = 'A class attribute'
-
-   picklestring = pickle.dumps(Foo)
-
-These restrictions are why picklable functions and classes must be defined at
-the top level of a module.
-
-Similarly, when class instances are pickled, their class's code and data are not
-pickled along with them.  Only the instance data are pickled.  This is done on
-purpose, so you can fix bugs in a class or add methods to the class and still
-load objects that were created with an earlier version of the class.  If you
-plan to have long-lived objects that will see many versions of a class, it may
-be worthwhile to put a version number in the objects so that suitable
-conversions can be made by the class's :meth:`~object.__setstate__` method.
 
 
 .. _pickle-inst:
@@ -1077,86 +1043,26 @@ processes or systems.
 .. seealso:: :pep:`574` -- Pickle protocol 5 with out-of-band data
 
 
-.. _pickle-restrict:
+.. _pickle-security:
 
-Restricting Globals
--------------------
+Security considerations
+-----------------------
 
-.. index::
-   single: find_class() (pickle protocol)
+:mod:`pickle` is not suitable for use with untrusted data.  Other data
+serialization formats, like JSON, encode data but do not encode instructions on
+how to load that data.  The pickle protocol, by contrast, includes code for the
+unpickler to run when reconstituting objects from their pickled format.
 
-By default, unpickling will import any class or function that it finds in the
-pickle data.  For many applications, this behaviour is unacceptable as it
-permits the unpickler to import and invoke arbitrary code.  Just consider what
-this hand-crafted pickle data stream does when loaded::
+Treat unpickling as executing arbitrary code.  A pickled object is a set of
+instructions -- a subroutine -- for reconstructing the original object.
 
-    >>> import pickle
-    >>> pickle.loads(b"cos\nsystem\n(S'echo hello world'\ntR.")
-    hello world
-    0
+Only unpickle data from sources that you control, and ensure that your pickled
+data is not susceptible to tampering by malicious actors.  If pickled
+data is stored or sent somewhere it could be modified, consider signing
+it (for example, with :mod:`hmac`) and verifying the signature before unpickling.
 
-In this example, the unpickler imports the :func:`os.system` function and then
-apply the string argument "echo hello world".  Although this example is
-inoffensive, it is not difficult to imagine one that could damage your system.
-
-For this reason, you may want to control what gets unpickled by customizing
-:meth:`Unpickler.find_class`.  Unlike its name suggests,
-:meth:`Unpickler.find_class` is called whenever a global (i.e., a class or
-a function) is requested.  Thus it is possible to either completely forbid
-globals or restrict them to a safe subset.
-
-Here is an example of an unpickler allowing only few safe classes from the
-:mod:`builtins` module to be loaded::
-
-   import builtins
-   import io
-   import pickle
-
-   safe_builtins = {
-       'range',
-       'complex',
-       'set',
-       'frozenset',
-       'slice',
-   }
-
-   class RestrictedUnpickler(pickle.Unpickler):
-
-       def find_class(self, module, name):
-           # Only allow safe classes from builtins.
-           if module == "builtins" and name in safe_builtins:
-               return getattr(builtins, name)
-           # Forbid everything else.
-           raise pickle.UnpicklingError("global '%s.%s' is forbidden" %
-                                        (module, name))
-
-   def restricted_loads(s):
-       """Helper function analogous to pickle.loads()."""
-       return RestrictedUnpickler(io.BytesIO(s)).load()
-
-A sample usage of our unpickler working as intended::
-
-    >>> restricted_loads(pickle.dumps([1, 2, range(15)]))
-    [1, 2, range(0, 15)]
-    >>> restricted_loads(b"cos\nsystem\n(S'echo hello world'\ntR.")
-    Traceback (most recent call last):
-      ...
-    pickle.UnpicklingError: global 'os.system' is forbidden
-    >>> restricted_loads(b'cbuiltins\neval\n'
-    ...                  b'(S\'getattr(__import__("os"), "system")'
-    ...                  b'("echo hello world")\'\ntR.')
-    Traceback (most recent call last):
-      ...
-    pickle.UnpicklingError: global 'builtins.eval' is forbidden
-
-
-.. XXX Add note about how extension codes could evade our protection
-   mechanism (e.g. cached classes do not invokes find_class()).
-
-As our examples shows, you have to be careful with what you allow to be
-unpickled.  Therefore if security is a concern, you may want to consider
-alternatives such as the marshalling API in :mod:`xmlrpc.client` or
-third-party solutions.
+Prefer other serialization and deserialization libraries, like :mod:`json`, when
+you do not need the full capabilities of :mod:`pickle`.
 
 
 Performance
@@ -1226,6 +1132,20 @@ The following option is accepted:
    A pickle file to read, or ``-`` to indicate reading from standard input.
 
 
+.. _pickle-history:
+
+History of the pickle protocol
+------------------------------
+
+The protocol for ``pickle`` has evolved over the course of multiple iterations:
+
+- Version 0: the original "human-readable" protocol.
+- Version 1: updates pickle to a binary format.
+- Version 2: improves efficiency, establishes version numbers, and introduces extensions via :mod:`copyreg`. See :pep:`307`.
+- Verison 3: adds support for Python 3 features like :class:`bytes` objects.
+- Version 4: makes multiple improvements, especially for pickling large objects. See :pep:`3154`.
+- Version 5: makes further improvements for large objects and introduces :ref:`out-of-band buffer <pickle-oob>` support. See :pep:`574`.
+
 .. seealso::
 
    Module :mod:`copyreg`
@@ -1246,13 +1166,13 @@ The following option is accepted:
 
 .. rubric:: Footnotes
 
-.. [#] Don't confuse this with the :mod:`marshal` module
+.. [#] Don't confuse this with the :mod:`marshal` module.
 
 .. [#] This is why :keyword:`lambda` functions cannot be pickled:  all
     :keyword:`!lambda` functions share the same name:  ``<lambda>``.
 
-.. [#] The exception raised will likely be an :exc:`ImportError` or an
-   :exc:`AttributeError` but it could be something else.
+.. [#] If the class or name is missing, unpickling will raise an error -- most
+   likely an :exc:`ImportError` or an :exc:`AttributeError`.
 
 .. [#] The :mod:`copy` module uses this protocol for shallow and deep copying
    operations.

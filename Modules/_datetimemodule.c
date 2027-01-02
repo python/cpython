@@ -1030,7 +1030,7 @@ parse_hh_mm_ss_ff(const char *tstr, const char *tstr_end, int *hour,
         return -3;
     }
 
-    static int correction[] = {
+    static const int correction[] = {
         100000, 10000, 1000, 100, 10
     };
 
@@ -1089,7 +1089,7 @@ parse_isoformat_time(const char *dtstr, size_t dtlen, int *hour, int *minute,
         *tzoffset = 0;
         *tzmicrosecond = 0;
 
-        if (*(tzinfo_pos + 1) != '\0') {
+        if (tzinfo_pos + 1 != p_end) {
             return -5;
         } else {
             return 1;
@@ -6217,7 +6217,7 @@ datetime_datetime_fromisoformat_impl(PyTypeObject *type, PyObject *string)
 
     if ((hour == 24) && (month >= 1 && month <= 12))  {
         int d_in_month = days_in_month(year, month);
-        if (day <= d_in_month) {
+        if (day >= 1 && day <= d_in_month) {
             if (minute == 0 && second == 0 && microsecond == 0) {
                 // Calculate midnight of the next day
                 hour = 0;

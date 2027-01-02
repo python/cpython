@@ -180,8 +180,7 @@ class TimeoutExpired(SubprocessError):
         self.stderr = stderr
 
     def __str__(self):
-        return ("Command '%s' timed out after %s seconds" %
-                (self.cmd, self.timeout))
+        return f"Command {self.cmd!r} timed out after {self.timeout} seconds"
 
     @property
     def stdout(self):
@@ -946,6 +945,8 @@ def _can_use_kqueue():
 
 _CAN_USE_PIDFD_OPEN = not _mswindows and _can_use_pidfd_open()
 _CAN_USE_KQUEUE = not _mswindows and _can_use_kqueue()
+_CAN_WAIT_NOWAIT = (not _mswindows and hasattr(os, 'waitid')
+                    and hasattr(os, 'WNOWAIT'))
 
 # Maximum timeout passed to poll() / kqueue.control() by Popen._wait():
 # very large values (e.g. timeout=float('inf')) overflow the C timestamp
@@ -1039,7 +1040,9 @@ class Popen:
         # called from multiple threads at once.  After acquiring the lock,
         # code must re-check self.returncode to see if another thread just
         # finished a waitpid() call.
-        self._waitpid_lock = threading.Lock()
+        # It is reentrant because a signal handler can call poll() or wait()
+        # while the interrupted code holds the lock.
+        self._waitpid_lock = threading.RLock()
 
         self._input = None
         self._communication_started = False
@@ -1063,7 +1066,9 @@ class Popen:
         else:
             # POSIX
             if pass_fds and not close_fds:
-                warnings.warn("pass_fds overriding close_fds.", RuntimeWarning)
+                warnings.warn("pass_fds overriding close_fds.",
+                              RuntimeWarning,
+                              skip_file_prefixes=(__file__,))
                 close_fds = True
             if startupinfo is not None:
                 raise ValueError("startupinfo is only supported on Windows "
@@ -1234,11 +1239,17 @@ class Popen:
                 if self.text_mode:
                     self.stdout = io.TextIOWrapper(self.stdout,
                             encoding=encoding, errors=errors)
+                    if bufsize == 0:
+                        # Do not read ahead, so that the stream stays
+                        # in sync with the file descriptor (gh-85394).
+                        self.stdout._CHUNK_SIZE = 1
             if errread != -1:
                 self.stderr = io.open(errread, 'rb', bufsize)
                 if self.text_mode:
                     self.stderr = io.TextIOWrapper(self.stderr,
                             encoding=encoding, errors=errors)
+                    if bufsize == 0:
+                        self.stderr._CHUNK_SIZE = 1
 
             self._execute_child(args, executable, preexec_fn, close_fds,
                                 pass_fds, cwd, env,
@@ -1409,11 +1420,15 @@ class Popen:
             if self.stdin:
                 self._stdin_write(input)
             elif self.stdout:
-                stdout = self.stdout.read()
-                self.stdout.close()
+                try:
+                    stdout = self.stdout.read()
+                finally:
+                    self.stdout.close()
             elif self.stderr:
-                stderr = self.stderr.read()
-                self.stderr.close()
+                try:
+                    stderr = self.stderr.read()
+                finally:
+                    self.stderr.close()
             self.wait()
         else:
             if timeout is not None:
@@ -1444,6 +1459,8 @@ class Popen:
                 self.wait(timeout=_deadline_remaining(endtime))
             except TimeoutExpired as exc:
                 exc.timeout = timeout
+                exc.stdout = stdout
+                exc.stderr = stderr
                 raise
 
         return (stdout, stderr)
@@ -1501,9 +1518,9 @@ class Popen:
             if _mswindows:
                 if p2cread != -1:
                     stack.callback(p2cread.Close)
-                if c2pwrite != -1:
+                if c2pwrite != -1 and c2pwrite is not None:
                     stack.callback(c2pwrite.Close)
-                if errwrite != -1:
+                if errwrite != -1 and errwrite is not None:
                     stack.callback(errwrite.Close)
             else:
                 if p2cread != -1 and p2cwrite != -1 and p2cread != devnull_fd:
@@ -1558,6 +1575,7 @@ class Popen:
                 if stdin is None:
                     p2cread = _winapi.GetStdHandle(_winapi.STD_INPUT_HANDLE)
                     if p2cread is None:
+                        # A closed pipe, so that the child reads EOF.
                         p2cread, _ = _winapi.CreatePipe(None, 0)
                         p2cread = Handle(p2cread)
                         err_close_fds.append(p2cread)
@@ -1575,13 +1593,9 @@ class Popen:
                     p2cread = msvcrt.get_osfhandle(stdin.fileno())
                 p2cread = self._make_inheritable(p2cread)
 
+                # gh-128424: pass a missing stdout or stderr handle as NULL.
                 if stdout is None:
                     c2pwrite = _winapi.GetStdHandle(_winapi.STD_OUTPUT_HANDLE)
-                    if c2pwrite is None:
-                        _, c2pwrite = _winapi.CreatePipe(None, 0)
-                        c2pwrite = Handle(c2pwrite)
-                        err_close_fds.append(c2pwrite)
-                        _winapi.CloseHandle(_)
                 elif stdout == PIPE:
                     c2pread, c2pwrite = _winapi.CreatePipe(None, 0)
                     c2pread, c2pwrite = Handle(c2pread), Handle(c2pwrite)
@@ -1593,15 +1607,11 @@ class Popen:
                 else:
                     # Assuming file-like object
                     c2pwrite = msvcrt.get_osfhandle(stdout.fileno())
-                c2pwrite = self._make_inheritable(c2pwrite)
+                if c2pwrite is not None:
+                    c2pwrite = self._make_inheritable(c2pwrite)
 
                 if stderr is None:
                     errwrite = _winapi.GetStdHandle(_winapi.STD_ERROR_HANDLE)
-                    if errwrite is None:
-                        _, errwrite = _winapi.CreatePipe(None, 0)
-                        errwrite = Handle(errwrite)
-                        err_close_fds.append(errwrite)
-                        _winapi.CloseHandle(_)
                 elif stderr == PIPE:
                     errread, errwrite = _winapi.CreatePipe(None, 0)
                     errread, errwrite = Handle(errread), Handle(errwrite)
@@ -1615,7 +1625,8 @@ class Popen:
                 else:
                     # Assuming file-like object
                     errwrite = msvcrt.get_osfhandle(stderr.fileno())
-                errwrite = self._make_inheritable(errwrite)
+                if stderr != STDOUT and errwrite is not None:
+                    errwrite = self._make_inheritable(errwrite)
 
             return (p2cread, p2cwrite,
                     c2pread, c2pwrite,
@@ -1623,11 +1634,16 @@ class Popen:
 
 
         def _make_inheritable(self, handle):
-            """Return a duplicate of handle, which is inheritable"""
+            """Return a duplicate of handle, which is inheritable.
+
+            If handle is a Handle, it is closed.
+            """
             h = _winapi.DuplicateHandle(
                 _winapi.GetCurrentProcess(), handle,
                 _winapi.GetCurrentProcess(), 0, 1,
                 _winapi.DUPLICATE_SAME_ACCESS)
+            if isinstance(handle, Handle):
+                handle.Close()
             return Handle(h)
 
 
@@ -1713,14 +1729,17 @@ class Popen:
                     list(attribute_list.get("handle_list", []))
 
                 if use_std_handles:
-                    handle_list += [int(p2cread), int(c2pwrite), int(errwrite)]
+                    handle_list += [int(handle)
+                                    for handle in (p2cread, c2pwrite, errwrite)
+                                    if handle is not None]
 
                 handle_list[:] = self._filter_handle_list(handle_list)
 
                 if handle_list:
                     if not close_fds:
                         warnings.warn("startupinfo.lpAttributeList['handle_list'] "
-                                      "overriding close_fds", RuntimeWarning)
+                                      "overriding close_fds", RuntimeWarning,
+                                      skip_file_prefixes=(__file__,))
 
                     # When using the handle_list we always request to inherit
                     # handles but the only handles that will be inherited are
@@ -1748,7 +1767,9 @@ class Popen:
                 else:
                     comspec = executable
 
-                args = '{} /c "{}"'.format (comspec, args)
+                if not comspec.startswith('"'):
+                    comspec = f'"{comspec}"'
+                args = '{} /c "{}"'.format(comspec, args)
 
             if cwd is not None:
                 cwd = os.fsdecode(cwd)
@@ -1831,8 +1852,14 @@ class Popen:
 
 
         def _readerthread(self, fh, buffer):
-            buffer.append(fh.read())
-            fh.close()
+            # Failures such as UnicodeDecodeError in text mode have to reach
+            # the calling thread instead of dying with this one, see gh-158006.
+            try:
+                buffer.append(fh.read())
+            except BaseException as exc:
+                buffer.append(exc)
+            finally:
+                fh.close()
 
 
         def _writerthread(self, input):
@@ -1898,7 +1925,19 @@ class Popen:
                 stderr = self._stderr_buff
                 self.stderr.close()
 
+            # Re-raise an exception from a reader thread.  Remove all
+            # exceptions from the buffers to break reference cycles.
+            errors = [buff.pop() for buff in (stdout, stderr)
+                      if buff and isinstance(buff[-1], BaseException)]
+            if errors:
+                try:
+                    raise errors[0]
+                finally:
+                    errors = None
+
             # All data exchanged.  Translate lists into strings.
+            # Keep the output in the buffers, since communicate() can still
+            # time out in wait() and be called again.
             stdout = stdout[0] if stdout else None
             stderr = stderr[0] if stderr else None
 
@@ -2217,6 +2256,8 @@ class Popen:
             """All callers to this function MUST hold self._waitpid_lock."""
             # This method is called (indirectly) by __del__, so it cannot
             # refer to anything outside of its local scope.
+            if self.returncode is not None:
+                return  # Already set by wait() in a signal handler.
             if _del_safe.WIFSTOPPED(sts):
                 self.returncode = -_del_safe.WSTOPSIG(sts)
             else:
@@ -2231,7 +2272,15 @@ class Popen:
 
             """
             if self.returncode is None:
-                if not self._waitpid_lock.acquire(False):
+                # If waitid(WNOWAIT) is available, wait() never holds the
+                # lock while blocking, so poll() can safely wait for it
+                # (gh-127050).  __del__ (_deadstate is not None) never blocks.
+                blocking = _deadstate is None and _CAN_WAIT_NOWAIT
+                if self._waitpid_lock._is_owned():
+                    # Called from a signal handler which interrupted
+                    # poll() or wait() in the same thread (gh-165043).
+                    return None
+                if not self._waitpid_lock.acquire(blocking):
                     # Something else is busy calling waitpid.  Don't allow two
                     # at once.  We know nothing yet.
                     return None
@@ -2250,7 +2299,8 @@ class Popen:
                         # disabled for our process.  This child is dead, we
                         # can't get the status.
                         # http://bugs.python.org/issue15756
-                        self.returncode = 0
+                        if self.returncode is None:
+                            self.returncode = 0
                 finally:
                     self._waitpid_lock.release()
             return self.returncode
@@ -2355,8 +2405,6 @@ class Popen:
                 return self.returncode
 
             if timeout is not None:
-                if timeout < 0:
-                    raise TimeoutExpired(self.args, timeout)
                 started = _time()
                 endtime = started + timeout
 
@@ -2380,8 +2428,6 @@ class Popen:
                         # even though poll() / kqueue() said so. Very
                         # rare and mostly theoretical. Fallback to busy
                         # polling.
-                        elapsed = _time() - started
-                        endtime -= elapsed
 
                 # Enter a busy loop if we have a timeout.  This busy loop was
                 # cribbed from Lib/threading.py in Thread.wait() at r71065.
@@ -2405,10 +2451,21 @@ class Popen:
                     time.sleep(delay)
             else:
                 while self.returncode is None:
+                    wait_flags = 0
+                    if _CAN_WAIT_NOWAIT:
+                        # gh-127050: Block without reaping and without
+                        # holding the lock, so that a concurrent poll()
+                        # can reap the child instead of returning None.
+                        try:
+                            os.waitid(os.P_PID, self.pid,
+                                      os.WEXITED | os.WNOWAIT)
+                        except ChildProcessError:
+                            pass
+                        wait_flags = os.WNOHANG
                     with self._waitpid_lock:
                         if self.returncode is not None:
                             break  # Another thread waited.
-                        (pid, sts) = self._try_wait(0)
+                        (pid, sts) = self._try_wait(wait_flags)
                         # Check the pid and loop as waitpid has been known to
                         # return 0 even without WNOHANG in odd situations.
                         # http://bugs.python.org/issue14396.
@@ -2496,6 +2553,8 @@ class Popen:
                 self.wait(timeout=_deadline_remaining(endtime))
             except TimeoutExpired as exc:
                 exc.timeout = orig_timeout
+                exc.stdout = b''.join(stdout) if stdout else None
+                exc.stderr = b''.join(stderr) if stderr else None
                 raise
 
             # All data exchanged.  Translate lists into strings.

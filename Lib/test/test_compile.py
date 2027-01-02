@@ -85,6 +85,30 @@ class TestSpecifics(unittest.TestCase):
         """)
         script_helper.assert_python_ok('-c', code)
 
+    @support.requires_subprocess()
+    @support.nomemtest
+    def test_jump_thread_allocation_failure(self):
+        code = textwrap.dedent("""
+            from test import support
+
+            # Vary the size of the block that ends with the threaded jump,
+            # so that appending the new jump has to grow the block.
+            for size in range(16):
+                source = "a\\n" * size + "(a or b) or c\\n"
+                for n in range(1, 1000):
+                    with support.inject_memory_error_cm(n, n + 1):
+                        try:
+                            compile(source, "<test>", "exec")
+                        except MemoryError:
+                            continue
+                    break
+                else:
+                    raise AssertionError("compile() never succeeded")
+                if n == 1:
+                    raise AssertionError("no MemoryError raised")
+        """)
+        script_helper.assert_python_ok('-c', code)
+
     def test_other_newlines(self):
         compile("\r\n", "<test>", "exec")
         compile("\r", "<test>", "exec")
@@ -614,10 +638,10 @@ class TestSpecifics(unittest.TestCase):
         # make all instruction locations the same to create redundancies
         for node in ast.walk(tree):
             if hasattr(node,"lineno"):
-                 del node.lineno
-                 del node.end_lineno
-                 del node.col_offset
-                 del node.end_col_offset
+                del node.lineno
+                del node.end_lineno
+                del node.col_offset
+                del node.end_col_offset
 
         compile(ast.fix_missing_locations(tree), "<file>", "exec")
 
@@ -639,10 +663,35 @@ class TestSpecifics(unittest.TestCase):
         # make all instruction locations the same to create redundancies
         for node in ast.walk(tree):
             if hasattr(node,"lineno"):
-                 del node.lineno
-                 del node.end_lineno
-                 del node.col_offset
-                 del node.end_col_offset
+                del node.lineno
+                del node.end_lineno
+                del node.col_offset
+                del node.end_col_offset
+
+        compile(ast.fix_missing_locations(tree), "<file>", "exec")
+
+    def test_compile_fallthrough_to_unreachable_block_after_convert_pseudo_ops(self):
+        # See gh-162952
+        code=textwrap.dedent("""
+            while name_2:
+                break
+            else:
+                try:
+                    pass
+                finally:
+                    pass
+            lambda: 0
+            """)
+
+        tree = ast.parse(code)
+
+        # make all instruction locations the same to create redundancies
+        for node in ast.walk(tree):
+            if hasattr(node,"lineno"):
+                del node.lineno
+                del node.end_lineno
+                del node.col_offset
+                del node.end_col_offset
 
         compile(ast.fix_missing_locations(tree), "<file>", "exec")
 
@@ -1916,6 +1965,22 @@ class TestSpecifics(unittest.TestCase):
                     pass
             [[]]
 
+    def test_regression_gh_164130(self):
+        cases = (
+            "async def unique_name_0():\n"
+            "    (0 if unique_name_1 else {0 async for unique_name_2 in unique_name_3} or 0) and 0\n",
+
+            "async def unique_name_0():\n"
+            "    ([0] and {0 async for unique_name_1 in unique_name_2} or ()) and unique_name_3\n",
+
+            "async def unique_name_0():\n"
+            "    (0 if (lambda: 0) else {0 async for unique_name_2 in unique_name_3} and 0) or 0\n",
+        )
+
+        for index, source in enumerate(cases):
+            with self.subTest(case=index + 1):
+                compile(source, "<gh-164130>", "exec")
+
     def test_globals_dict_subclass(self):
         # gh-132386
         class WeirdDict(dict):
@@ -2672,6 +2737,9 @@ class TestBooleanExpression(unittest.TestCase):
     class No(Value):
         value = False
 
+    class NoneValue(Value):
+        value = None
+
     def test_short_circuit_and(self):
         v = [self.Yes(), self.No(), self.Yes()]
         res = v[0] and v[1] and v[0]
@@ -2684,6 +2752,11 @@ class TestBooleanExpression(unittest.TestCase):
         self.assertIs(res, v[1])
         self.assertEqual([e.called for e in v], [1, 1, 0])
 
+    def test_short_circuit_coalesce(self):
+        v = [None, self.No(), self.Yes()]
+        res = v[0] ?? v[1] ?? v[2]
+        self.assertIs(res, v[1])
+
     def test_compound(self):
         # See gh-124285
         v = [self.No(), self.Yes(), self.Yes(), self.Yes()]
@@ -2695,6 +2768,13 @@ class TestBooleanExpression(unittest.TestCase):
         res = v[0] or v[1] and v[2] or v[3] or v[4]
         self.assertIs(res, v[3])
         self.assertEqual([e.called for e in v], [1, 1, 0, 1, 0])
+
+        v = [None, self.No(), self.Yes()]
+        res = v[0] ?? v[1] or v[2]
+        self.assertIs(res, v[2])
+
+        res = v[0] or v[1] ?? v[2]
+        self.assertIs(res, v[1])
 
     def test_exception(self):
         # See gh-137288

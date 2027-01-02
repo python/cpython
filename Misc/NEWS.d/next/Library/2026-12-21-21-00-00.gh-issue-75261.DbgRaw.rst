@@ -1,0 +1,3 @@
+The recursive debugger created by the :mod:`pdb` ``debug`` command now uses
+raw input if the parent debugger uses it, so readline editing and completion
+work in it.

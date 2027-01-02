@@ -1638,7 +1638,7 @@ _testclinic_TestClass_defclass_posonly_varpos_impl(PyObject *self,
  *   varpos_no_fastcall(PyObject *type, PyObject *const *args, Py_ssize_t nargs)
  *   flags = METH_FASTCALL|METH_CLASS
  *
- * [3] Without __new__ + "@disable fastcall" (what we want)
+ * [3] Without __new__ + "@disable vectorcall" (what we want)
  *
  *   varpos_no_fastcall(PyObject *type, PyObject *args)
  *   varpos_no_fastcall_impl(PyTypeObject *type, PyObject *args)
@@ -1665,7 +1665,7 @@ _testclinic_TestClass_defclass_posonly_varpos_impl(PyObject *self,
  */
 
 /*[clinic input]
-@disable fastcall
+@disable vectorcall
 @classmethod
 _testclinic.TestClass.varpos_no_fastcall
 
@@ -1676,14 +1676,14 @@ _testclinic.TestClass.varpos_no_fastcall
 static PyObject *
 _testclinic_TestClass_varpos_no_fastcall_impl(PyTypeObject *type,
                                               PyObject *args)
-/*[clinic end generated code: output=edfacec733aeb9c5 input=3f298d143aa98048]*/
+/*[clinic end generated code: output=edfacec733aeb9c5 input=2e3ce4b7d5bb1cda]*/
 {
     return Py_NewRef(args);
 }
 
 
 /*[clinic input]
-@disable fastcall
+@disable vectorcall
 @classmethod
 _testclinic.TestClass.posonly_varpos_no_fastcall
 
@@ -1699,14 +1699,14 @@ _testclinic_TestClass_posonly_varpos_no_fastcall_impl(PyTypeObject *type,
                                                       PyObject *a,
                                                       PyObject *b,
                                                       PyObject *args)
-/*[clinic end generated code: output=2c5184aebe020085 input=3621dd172c5193d8]*/
+/*[clinic end generated code: output=2c5184aebe020085 input=d6041655dd815bd3]*/
 {
     return pack_arguments_newref(3, a, b, args);
 }
 
 
 /*[clinic input]
-@disable fastcall
+@disable vectorcall
 @classmethod
 _testclinic.TestClass.posonly_req_opt_varpos_no_fastcall
 
@@ -1722,14 +1722,14 @@ _testclinic_TestClass_posonly_req_opt_varpos_no_fastcall_impl(PyTypeObject *type
                                                               PyObject *a,
                                                               PyObject *b,
                                                               PyObject *args)
-/*[clinic end generated code: output=08e533d59bceadf6 input=922fa7851b32e2dd]*/
+/*[clinic end generated code: output=08e533d59bceadf6 input=466f23909c8f25eb]*/
 {
     return pack_arguments_newref(3, a, b, args);
 }
 
 
 /*[clinic input]
-@disable fastcall
+@disable vectorcall
 @classmethod
 _testclinic.TestClass.posonly_poskw_varpos_no_fastcall
 
@@ -1745,14 +1745,14 @@ _testclinic_TestClass_posonly_poskw_varpos_no_fastcall_impl(PyTypeObject *type,
                                                             PyObject *a,
                                                             PyObject *b,
                                                             PyObject *args)
-/*[clinic end generated code: output=8ecfda20850e689f input=60443fe0bb8fe3e0]*/
+/*[clinic end generated code: output=8ecfda20850e689f input=9dfa87dd76e85533]*/
 {
     return pack_arguments_newref(3, a, b, args);
 }
 
 
 /*[clinic input]
-@disable fastcall
+@disable vectorcall
 @classmethod
 _testclinic.TestClass.varpos_array_no_fastcall
 
@@ -1764,14 +1764,14 @@ static PyObject *
 _testclinic_TestClass_varpos_array_no_fastcall_impl(PyTypeObject *type,
                                                     PyObject * const *args,
                                                     Py_ssize_t args_length)
-/*[clinic end generated code: output=27c9da663e942617 input=9ba5ae1f1eb58777]*/
+/*[clinic end generated code: output=27c9da663e942617 input=2338f1a1b728b19d]*/
 {
     return PyTuple_FromArray(args, args_length);
 }
 
 
 /*[clinic input]
-@disable fastcall
+@disable vectorcall
 @classmethod
 _testclinic.TestClass.posonly_varpos_array_no_fastcall
 
@@ -1788,14 +1788,14 @@ _testclinic_TestClass_posonly_varpos_array_no_fastcall_impl(PyTypeObject *type,
                                                             PyObject *b,
                                                             PyObject * const *args,
                                                             Py_ssize_t args_length)
-/*[clinic end generated code: output=71e676f1870b5a7e input=18eadf4c6eaab613]*/
+/*[clinic end generated code: output=71e676f1870b5a7e input=1224979395539fba]*/
 {
     return pack_arguments_2pos_varpos(a, b, args, args_length);
 }
 
 
 /*[clinic input]
-@disable fastcall
+@disable vectorcall
 @classmethod
 _testclinic.TestClass.posonly_req_opt_varpos_array_no_fastcall
 
@@ -1812,14 +1812,14 @@ _testclinic_TestClass_posonly_req_opt_varpos_array_no_fastcall_impl(PyTypeObject
                                                                     PyObject *b,
                                                                     PyObject * const *args,
                                                                     Py_ssize_t args_length)
-/*[clinic end generated code: output=abb395cae91d48ac input=5bf791fdad70b480]*/
+/*[clinic end generated code: output=abb395cae91d48ac input=e4458672f22edda2]*/
 {
     return pack_arguments_2pos_varpos(a, b, args, args_length);
 }
 
 
 /*[clinic input]
-@disable fastcall
+@disable vectorcall
 @classmethod
 _testclinic.TestClass.posonly_poskw_varpos_array_no_fastcall
 
@@ -1836,7 +1836,7 @@ _testclinic_TestClass_posonly_poskw_varpos_array_no_fastcall_impl(PyTypeObject *
                                                                   PyObject *b,
                                                                   PyObject * const *args,
                                                                   Py_ssize_t args_length)
-/*[clinic end generated code: output=aaddd9530048b229 input=9ed3842f4d472d45]*/
+/*[clinic end generated code: output=aaddd9530048b229 input=7adacb2e6a775788]*/
 {
     return pack_arguments_2pos_varpos(a, b, args, args_length);
 }
