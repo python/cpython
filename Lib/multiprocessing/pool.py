@@ -130,7 +130,14 @@ def worker(inqueue, outqueue, initializer=None, initargs=(), maxtasks=None,
         try:
             put((job, i, result))
         except Exception as e:
-            wrapped = MaybeEncodingError(e, result[1])
+            value = result[1]
+            if isinstance(value, ExceptionWithTraceback):
+                # Report the original exception rather than its wrapper,
+                # and keep its traceback.
+                value.exc = MaybeEncodingError(e, value.exc)
+                wrapped = value
+            else:
+                wrapped = MaybeEncodingError(e, value)
             util.debug("Possible encoding error while sending result: %s" % (
                 wrapped))
             put((job, i, (False, wrapped)))

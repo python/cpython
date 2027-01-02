@@ -3643,6 +3643,14 @@ def raise_with_context(exc):
 def unpickleable_result():
     return lambda: 42
 
+class UnpickleableError(Exception):
+    def __init__(self, msg):
+        super().__init__(msg)
+        self.lock = threading.Lock()
+
+def raise_unpickleable_exception():
+    raise UnpickleableError('original message')
+
 class _TestPoolCallbackErrors(BaseTestCase):
     ALLOWED_TYPES = ('processes', )
 
@@ -3770,6 +3778,18 @@ class _TestPoolWorkerErrors(BaseTestCase):
 
         p.close()
         p.join()
+
+    @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
+    def test_unpickleable_exception(self):
+        # gh-88543: the original exception must not be lost.
+        from multiprocessing.pool import MaybeEncodingError
+        with multiprocessing.Pool(1) as p:
+            res = p.apply_async(raise_unpickleable_exception)
+            with self.assertRaises(MaybeEncodingError) as cm:
+                res.get(support.SHORT_TIMEOUT)
+        self.assertIn('original message', cm.exception.value)
+        self.assertIn('cannot pickle', cm.exception.exc)
+        self.assertIn('original message', str(cm.exception.__cause__))
 
 class _TestPoolWorkerLifetime(BaseTestCase):
     ALLOWED_TYPES = ('processes', )
