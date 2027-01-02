@@ -460,9 +460,19 @@ def _eval_type(t, globalns, localns, type_params, *, recursive_guard=frozenset()
         # prefer_fwd_module flag), so that the default behavior remains more straightforward.
         if prefer_fwd_module and t.__forward_module__ is not None:
             globalns = None
+            if is_typeddict(t.__owner__) and t.__owner__ is not owner:
+                # A TypedDict merges the annotations of its bases into the
+                # subclass, so this forward reference may have been declared
+                # in a different (possibly generic) TypedDict. Resolve it in
+                # the scope of the class that declared it.
+                owner = t.__owner__
+                if owner.__type_params__:
+                    localns = dict(localns or {})
+                    for type_param in owner.__type_params__:
+                        localns[type_param.__name__] = type_param
             # If there are type params on the owner, we need to add them back, because
             # annotationlib won't.
-            if owner_type_params := getattr(owner, "__type_params__", None):
+            elif owner_type_params := getattr(owner, "__type_params__", None):
                 globalns = getattr(
                     sys.modules.get(t.__forward_module__, None), "__dict__", None
                 )
@@ -3286,7 +3296,7 @@ class _TypedDictMeta(type):
                     own_annotate, format, owner=tp_dict)
                 if format != annotationlib.Format.STRING:
                     own = {
-                        n: _type_check(tp, msg, module=tp_dict.__module__)
+                        n: _type_check(tp, msg, owner=tp_dict, module=tp_dict.__module__)
                         for n, tp in own.items()
                     }
             elif format == annotationlib.Format.STRING:

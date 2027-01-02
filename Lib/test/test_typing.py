@@ -7439,6 +7439,21 @@ class GetTypeHintsTests(BaseTestCase):
         self.assertEqual(TD.__annotations__, {'a': EqualToForwardRef('UniqueT', owner=TD, module=TD.__module__)})
         self.assertEqual(get_type_hints(TD), {'a': TD.__type_params__[0]})
 
+    def test_stringified_typeddict_no_future(self):
+        # gh-164103: like the test above, but without
+        # `from __future__ import annotations`, so the annotations come
+        # from the class's lazy __annotate__ function. Forward references
+        # must still be owned by the class and resolve its type parameters.
+        class TD[UniqueT](TypedDict):
+            a: "UniqueT"
+
+        UniqueT, = TD.__type_params__
+        self.assertEqual(TD.__annotations__,
+                         {'a': EqualToForwardRef('UniqueT', owner=TD, module=TD.__module__)})
+        self.assertIs(TD.__annotations__['a'].__owner__, TD)
+        self.assertIs(TD.__annotations__['a'].evaluate(), UniqueT)
+        self.assertEqual(get_type_hints(TD), {'a': UniqueT})
+
     def test_get_type_hints_order(self):
         """Ensure that the order of function annotations matches the order they're defined"""
         def f(positional: int, /, normal: str, *args: bytes, kwarg: list, **kwargs: bool) -> tuple:
@@ -9193,6 +9208,26 @@ class TypedDictTests(BaseTestCase):
         self.assertEqual(A[str].__parameters__, ())
         self.assertEqual(A[str].__args__, (str,))
 
+    def test_pep695_generic_typeddict_inherited_forward_ref(self):
+        # gh-164103: a TypedDict merges the annotations of its bases into
+        # the subclass, so a string annotation referring to a base's type
+        # parameter must still resolve through the subclass.
+        class A[T](TypedDict):
+            a: "T"
+
+        class B[U](A):
+            b: "U"
+
+        T, = A.__type_params__
+        U, = B.__type_params__
+        self.assertEqual(get_type_hints(A), {'a': T})
+        self.assertEqual(get_type_hints(B), {'a': T, 'b': U})
+
+        class C(A):
+            c: int
+
+        self.assertEqual(get_type_hints(C), {'a': T, 'c': int})
+
     def test_generic_inheritance(self):
         class A(TypedDict, Generic[T]):
             a: T
@@ -9534,7 +9569,7 @@ class TypedDictTests(BaseTestCase):
         class Y(TypedDict):
             a: None
             b: "int"
-        fwdref = EqualToForwardRef('int', module=__name__)
+        fwdref = EqualToForwardRef('int', owner=Y, module=__name__)
         self.assertEqual(Y.__annotations__, {'a': type(None), 'b': fwdref})
         self.assertEqual(Y.__annotate__(annotationlib.Format.FORWARDREF), {'a': type(None), 'b': fwdref})
 
