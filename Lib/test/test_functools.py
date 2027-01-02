@@ -2314,6 +2314,134 @@ class TestLRUC(TestLRU, unittest.TestCase):
         def cached_staticmeth(x, y):
             return 3 * x + y
 
+    def test_lru_cache_reentrant_eviction(self):
+        # gh-164740: during an eviction, a key's __eq__ calls the function
+        # again with the key that is being evicted.
+        class Key:
+            def __hash__(self):
+                return 1
+            def __eq__(self, other):
+                nonlocal action
+                if action is not None:
+                    action, call = None, action
+                    call()
+                return False
+
+        def hit():
+            f(b)
+
+        def hit_and_clear():
+            f(b)
+            f.cache_clear()
+            # Reuse memory that was freed.
+            keep.append([(i, i) for i in range(5000)])
+
+        keep = []
+        for reenter in hit, hit_and_clear:
+            with self.subTest(reenter=reenter.__name__):
+                @self.module.lru_cache(maxsize=2)
+                def f(x):
+                    return [x]
+
+                action = None
+                a, b = Key(), Key()
+                f(a)
+                f(b)
+                f(a)
+                action = reenter
+                self.assertEqual(f(0), [0])
+                self.assertIsNone(action)
+                for i in range(10):
+                    self.assertEqual(f(i), [i])
+                    self.assertLessEqual(f.cache_info().currsize, 2)
+                self.assertIs(f(9), f(9))
+                f.cache_clear()
+                self.assertEqual(f.cache_info().currsize, 0)
+
+    @threading_helper.requires_working_threading()
+    def test_lru_cache_eviction_in_two_threads(self):
+        # gh-164740: during an eviction, while a key's __eq__ runs, another
+        # thread calls the function with the key that is being evicted.
+        # The keys themselves are ordinary.
+        class Key:
+            def __init__(self, value):
+                self.value = value
+            def __hash__(self):
+                return 1
+            def __eq__(self, other):
+                nonlocal armed
+                if armed:
+                    armed = False
+                    thread = threading.Thread(target=hit_and_clear)
+                    thread.start()
+                    thread.join()
+                return self.value == other.value
+
+        def hit_and_clear():
+            f(Key('b'))
+            f.cache_clear()
+            # Reuse memory that was freed.
+            keep.append([(i, i) for i in range(5000)])
+
+        @self.module.lru_cache(maxsize=2)
+        def f(key):
+            return [key]
+
+        keep = []
+        armed = False
+        for value in 'aba':
+            f(Key(value))
+        armed = True
+        self.assertEqual(f(0), [0])
+        self.assertFalse(armed)
+        for i in range(10):
+            self.assertEqual(f(i), [i])
+            self.assertLessEqual(f.cache_info().currsize, 2)
+        f.cache_clear()
+        self.assertEqual(f.cache_info().currsize, 0)
+
+    def test_lru_cache_reentrant_insertion(self):
+        # gh-164740: while a new result is being added to the cache, it takes
+        # the place of an old one, whose __del__ calls the function again and
+        # finds the new entry.  This needs an inconsistent __eq__.
+        class Key:
+            def __init__(self, name):
+                self.name = name
+            def __hash__(self):
+                return 1
+            def __eq__(self, other):
+                nonlocal count
+                pair = self.name + other.name
+                if pair == 'BF' and f.cache_info().currsize == 1:
+                    f(G)
+                if pair == 'BG':
+                    count += 1
+                    return count == 3
+                return pair in equal
+
+        class Result:
+            def __init__(self, name):
+                self.name = name
+            def __del__(self):
+                if self.name == 'C':
+                    f(B)
+
+        @self.module.lru_cache(maxsize=2)
+        def f(key):
+            return Result(key.name)
+
+        A, B, C, D, E, F, G = map(Key, 'ABCDEFG')
+        equal = set()
+        count = 0
+        f(A); f(B); f(A)
+        equal |= {'AB', 'CA'}
+        f(C); f(D); f(E); f(F)
+        self.assertEqual(count, 3)
+        for key in A, B, C, D, E, F, G:
+            self.assertIsInstance(f(key), Result)
+        f.cache_clear()
+        self.assertEqual(f.cache_info().currsize, 0)
+
 
 class TestSingleDispatch(unittest.TestCase):
     def test_simple_overloads(self):
