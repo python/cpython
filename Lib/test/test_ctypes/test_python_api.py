@@ -3,7 +3,8 @@ import sys
 import unittest
 from test import support
 from ctypes import (pythonapi, POINTER, create_string_buffer, sizeof,
-                    py_object, c_char_p, c_char, c_long, c_size_t)
+                    py_object, c_char_p, c_char, c_long, c_size_t,
+                    c_double)
 
 
 class PythonAPITestCase(unittest.TestCase):
@@ -64,6 +65,9 @@ class PythonAPITestCase(unittest.TestCase):
         buf = create_string_buffer(256)
         PyOS_snprintf(buf, sizeof(buf), b"Hello from %s", b"ctypes")
         self.assertEqual(buf.value, b"Hello from ctypes")
+
+        PyOS_snprintf(buf, sizeof(buf), b"%s %d %.2f", b"abc", -5, c_double(1.25))
+        self.assertEqual(buf.value, b"abc -5 1.25")
 
         PyOS_snprintf(buf, sizeof(buf), b"Hello from %s (%d, %d, %d)", b"ctypes", 1, 2, 3)
         self.assertEqual(buf.value, b"Hello from ctypes (1, 2, 3)")
