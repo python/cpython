@@ -2150,6 +2150,11 @@ _Py_write_impl(int fd, const void *buf, size_t count, int gil_held)
                 errno = EAGAIN;
                 c /= 2;
             } while (c > 0);
+            // write() to a pipe whose read end is closed fails with EINVAL,
+            // which is mapped from the Windows error code ERROR_NO_DATA.
+            if (n < 0 && errno == EINVAL && _doserrno == ERROR_NO_DATA) {
+                errno = EPIPE;
+            }
 #else
             n = write(fd, buf, count);
 #endif
@@ -2176,6 +2181,11 @@ _Py_write_impl(int fd, const void *buf, size_t count, int gil_held)
                 errno = EAGAIN;
                 c /= 2;
             } while (c > 0);
+            // write() to a pipe whose read end is closed fails with EINVAL,
+            // which is mapped from the Windows error code ERROR_NO_DATA.
+            if (n < 0 && errno == EINVAL && _doserrno == ERROR_NO_DATA) {
+                errno = EPIPE;
+            }
 #else
             n = write(fd, buf, count);
 #endif

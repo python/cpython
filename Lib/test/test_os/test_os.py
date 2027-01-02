@@ -411,6 +411,15 @@ class FileTests(unittest.TestCase):
             self.assertEqual(fobj.read().splitlines(),
                 [b"bacon", b"eggs", b"spam"])
 
+    @unittest.skipUnless(hasattr(os, 'pipe'), 'requires os.pipe()')
+    def test_write_broken_pipe(self):
+        r, w = os.pipe()
+        self.addCleanup(os.close, w)
+        os.close(r)
+        self.assertRaises(BrokenPipeError, os.write, w, b'x')
+        with open(w, 'wb', buffering=0, closefd=False) as f:
+            self.assertRaises(BrokenPipeError, f.write, b'x')
+
     def write_windows_console(self, *args):
         retcode = subprocess.call(args,
             # use a new console to not flood the test output

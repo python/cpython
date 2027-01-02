@@ -4573,8 +4573,7 @@ class ContextManagerTests(BaseTestCase):
         # buffer until closed.
         proc.stdin.write(b'x' * support.PIPE_MAX_SIZE)
         self.assertIsNone(proc.returncode)
-        # EPIPE expected under POSIX; EINVAL under Windows
-        self.assertRaises(OSError, proc.__exit__, None, None, None)
+        self.assertRaises(BrokenPipeError, proc.__exit__, None, None, None)
         self.assertEqual(proc.returncode, 0)
         self.assertTrue(proc.stdin.closed)
 

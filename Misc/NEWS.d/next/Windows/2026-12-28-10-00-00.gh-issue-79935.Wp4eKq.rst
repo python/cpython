@@ -1,0 +1,1 @@
+Writing to a pipe whose read end is closed now raises :exc:`BrokenPipeError` instead of :exc:`OSError` with ``EINVAL`` on Windows.
