@@ -1881,22 +1881,21 @@ static digit
 v_isub(digit *x, Py_ssize_t m, digit *y, Py_ssize_t n)
 {
     Py_ssize_t i;
-    digit borrow = 0;
+    stwodigits acc = 0;
 
     assert(m >= n);
+    /* After each shift, acc is the negated borrow (0 or -1). */
     for (i = 0; i < n; ++i) {
-        borrow = x[i] - y[i] - borrow;
-        x[i] = borrow & PyLong_MASK;
-        borrow >>= PyLong_SHIFT;
-        borrow &= 1;            /* keep only 1 sign bit */
+        acc += (stwodigits)x[i] - y[i];
+        x[i] = (digit)acc & PyLong_MASK;
+        acc = Py_ARITHMETIC_RIGHT_SHIFT(stwodigits, acc, PyLong_SHIFT);
     }
-    for (; borrow && i < m; ++i) {
-        borrow = x[i] - borrow;
-        x[i] = borrow & PyLong_MASK;
-        borrow >>= PyLong_SHIFT;
-        borrow &= 1;
+    for (; acc && i < m; ++i) {
+        acc += (stwodigits)x[i];
+        x[i] = (digit)acc & PyLong_MASK;
+        acc = Py_ARITHMETIC_RIGHT_SHIFT(stwodigits, acc, PyLong_SHIFT);
     }
-    return borrow;
+    return (digit)-acc;
 }
 
 /* Shift digit vector a[0:m] d bits left, with 0 <= d < PyLong_SHIFT.  Put
@@ -3927,7 +3926,7 @@ x_sub(PyLongObject *a, PyLongObject *b)
     PyLongObject *z;
     Py_ssize_t i;
     int sign = 1;
-    digit borrow = 0;
+    stwodigits acc = 0;
 
     /* Ensure a is the larger of the two: */
     if (size_a < size_b) {
@@ -3954,20 +3953,17 @@ x_sub(PyLongObject *a, PyLongObject *b)
     if (z == NULL)
         return NULL;
     for (i = 0; i < size_b; ++i) {
-        /* The following assumes unsigned arithmetic
-           works module 2**N for some N>PyLong_SHIFT. */
-        borrow = a->long_value.ob_digit[i] - b->long_value.ob_digit[i] - borrow;
-        z->long_value.ob_digit[i] = borrow & PyLong_MASK;
-        borrow >>= PyLong_SHIFT;
-        borrow &= 1; /* Keep only one sign bit */
+        acc += ((stwodigits)a->long_value.ob_digit[i]
+                - b->long_value.ob_digit[i]);
+        z->long_value.ob_digit[i] = (digit)acc & PyLong_MASK;
+        acc = Py_ARITHMETIC_RIGHT_SHIFT(stwodigits, acc, PyLong_SHIFT);
     }
     for (; i < size_a; ++i) {
-        borrow = a->long_value.ob_digit[i] - borrow;
-        z->long_value.ob_digit[i] = borrow & PyLong_MASK;
-        borrow >>= PyLong_SHIFT;
-        borrow &= 1; /* Keep only one sign bit */
+        acc += (stwodigits)a->long_value.ob_digit[i];
+        z->long_value.ob_digit[i] = (digit)acc & PyLong_MASK;
+        acc = Py_ARITHMETIC_RIGHT_SHIFT(stwodigits, acc, PyLong_SHIFT);
     }
-    assert(borrow == 0);
+    assert(acc == 0);
     if (sign < 0) {
         _PyLong_FlipSign(z);
     }
