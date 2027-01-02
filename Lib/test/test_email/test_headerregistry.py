@@ -1817,6 +1817,16 @@ class TestFolding(TestHeaderBase):
              "Only A. Friend" <no@yes.com>
              """))
 
+    def test_fold_address_list_no_space_after_comma(self):
+        # gh-89714: folding must not produce a continuation line that
+        # does not start with whitespace.
+        h = self.make_header(
+            'To', ','.join(['Ab Ć<abc@def.com>'] * 4))
+        self.assertEqual(h.fold(policy=policy.default), textwrap.dedent("""\
+            To: Ab =?utf-8?q?=C4=86?=<abc@def.com>,Ab =?utf-8?q?=C4=86?=<abc@def.com>,
+             Ab =?utf-8?q?=C4=86?=<abc@def.com>,Ab =?utf-8?q?=C4=86?=<abc@def.com>
+             """))
+
     def test_fold_date_header(self):
         h = self.make_header('Date', 'Sat, 2 Feb 2002 17:00:06 -0800')
         self.assertEqual(h.fold(policy=policy.default),
