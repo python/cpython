@@ -13617,6 +13617,16 @@ major_minor_check(dev_t value)
     return (dev_t)(unsigned int)value == value;
 }
 
+#if defined(_AIX) && defined(__64BIT__)
+   /* In 64-bit mode dev_t uses a different encoding. */
+#  undef major
+#  undef minor
+#  undef makedev
+#  define major(dev) major64(dev)
+#  define minor(dev) minor64(dev)
+#  define makedev(maj, min) makedev64(maj, min)
+#endif
+
 /*[clinic input]
 os.major
 
