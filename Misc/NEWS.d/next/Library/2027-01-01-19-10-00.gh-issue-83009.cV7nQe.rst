@@ -1,0 +1,4 @@
+Fix :exc:`TypeError` in :mod:`http.cookiejar` when adding cookies to a request
+if the cookie jar contains a cookie whose
+:attr:`~http.cookiejar.Cookie.version` is ``None``. Such cookies are now not
+sent.

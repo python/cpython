@@ -1065,6 +1065,21 @@ class CookieTests(unittest.TestCase):
                             False, None, True, None, None, {}))
         self.assertEqual(interact_netscape(c, "http://www.python.org/"), "")
 
+    def test_version_none(self):
+        # A cookie without a version is not returned, and does not prevent
+        # other cookies from being returned.
+        for rfc2965 in False, True:
+            with self.subTest(rfc2965=rfc2965):
+                c = CookieJar(DefaultCookiePolicy(rfc2965=rfc2965))
+                interact_netscape(c, "http://www.example.com/", "spam=eggs")
+                c.set_cookie(Cookie(None, "foo", "bar", None, False,
+                                    "www.example.com", False, False, "/", True,
+                                    False, None, True, None, None, {}))
+                self.assertEqual(len(c), 2)
+                self.assertEqual(
+                    interact_netscape(c, "http://www.example.com/"),
+                    "spam=eggs")
+
     def test_strict_domain(self):
         # Cookies whose domain is a country-code tld like .co.uk should
         # not be set if CookiePolicy.strict_domain is true.
