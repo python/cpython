@@ -39,18 +39,26 @@ class Headers:
             raise TypeError("Headers must be a list of name/value tuples")
         self._headers = headers
         for k, v in headers:
-            self._convert_string_type(k, name=True)
-            self._convert_string_type(v, name=False)
+            self._checked_name(k)
+            self._checked_value(v)
 
-    def _convert_string_type(self, value, *, name):
-        """Convert/check value type."""
-        if type(value) is str:
-            regex = (_name_disallowed_re if name else _value_disallowed_re)
-            if regex.search(value):
-                raise ValueError("Control characters not allowed in headers")
-            return value
-        raise AssertionError("Header names/values must be"
-            " of type str (got {0})".format(repr(value)))
+    def _checked_name(self, name):
+        """Return the header name if it is valid, raise an exception if not."""
+        if type(name) is not str:
+            raise AssertionError("Header names/values must be"
+                " of type str (got {0})".format(repr(name)))
+        if _name_disallowed_re.search(name):
+            raise ValueError("Control characters not allowed in headers")
+        return name
+
+    def _checked_value(self, value):
+        """Return the header value if it is valid, raise an exception if not."""
+        if type(value) is not str:
+            raise AssertionError("Header names/values must be"
+                " of type str (got {0})".format(repr(value)))
+        if _value_disallowed_re.search(value):
+            raise ValueError("Control characters not allowed in headers")
+        return value
 
     def __len__(self):
         """Return the total number of headers, including duplicates."""
@@ -60,14 +68,14 @@ class Headers:
         """Set the value of a header."""
         del self[name]
         self._headers.append(
-            (self._convert_string_type(name, name=True), self._convert_string_type(val, name=False)))
+            (self._checked_name(name), self._checked_value(val)))
 
     def __delitem__(self,name):
         """Delete all occurrences of a header, if present.
 
         Does *not* raise an exception if the header is missing.
         """
-        name = self._convert_string_type(name.lower(), name=True)
+        name = self._checked_name(name.lower())
         self._headers[:] = [kv for kv in self._headers if kv[0].lower() != name]
 
     def __getitem__(self,name):
@@ -94,13 +102,13 @@ class Headers:
         fields deleted and re-inserted are always appended to the header list.
         If no fields exist with the given name, returns an empty list.
         """
-        name = self._convert_string_type(name.lower(), name=True)
+        name = self._checked_name(name.lower())
         return [kv[1] for kv in self._headers if kv[0].lower()==name]
 
 
     def get(self,name,default=None):
         """Get the first header value for 'name', or return 'default'"""
-        name = self._convert_string_type(name.lower(), name=True)
+        name = self._checked_name(name.lower())
         for k,v in self._headers:
             if k.lower()==name:
                 return v
@@ -155,8 +163,8 @@ class Headers:
         and value 'value'."""
         result = self.get(name)
         if result is None:
-            self._headers.append((self._convert_string_type(name, name=True),
-                self._convert_string_type(value, name=False)))
+            self._headers.append((self._checked_name(name),
+                self._checked_value(value)))
             return value
         else:
             return result
@@ -179,13 +187,13 @@ class Headers:
         """
         parts = []
         if _value is not None:
-            _value = self._convert_string_type(_value, name=False)
+            _value = self._checked_value(_value)
             parts.append(_value)
         for k, v in _params.items():
-            k = self._convert_string_type(k, name=True)
+            k = self._checked_name(k)
             if v is None:
                 parts.append(k.replace('_', '-'))
             else:
-                v = self._convert_string_type(v, name=False)
+                v = self._checked_value(v)
                 parts.append(_formatparam(k.replace('_', '-'), v))
-        self._headers.append((self._convert_string_type(_name, name=True), "; ".join(parts)))
+        self._headers.append((self._checked_name(_name), "; ".join(parts)))
