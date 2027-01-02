@@ -1680,6 +1680,13 @@ that may require changes to your code.
   and :meth:`~asyncio.loop.create_datagram_endpoint`.
   (Contributed by Serhiy Storchaka in :gh:`68357`.)
 
+* Assigning an object of a wrong type to the
+  :attr:`~ctypes._Pointer.contents` attribute of a :mod:`ctypes` pointer,
+  or passing it to the constructor of a pointer type,
+  now raises :exc:`TypeError`.
+  Use :func:`ctypes.cast` to convert the pointer type.
+  (Contributed by Serhiy Storchaka in :gh:`165329`.)
+
 
 Build changes
 =============

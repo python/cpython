@@ -3836,6 +3836,11 @@ Arrays and pointers
 
         Returns the object to which to pointer points.  Assigning to this
         attribute changes the pointer to point to the assigned object.
+        It must be an instance of the type that is pointed to,
+        or an array of such instances.
+
+        .. versionchanged:: next
+           Raise :exc:`TypeError` if the assigned object has a wrong type.
 
 
 .. _ctypes-exceptions:
