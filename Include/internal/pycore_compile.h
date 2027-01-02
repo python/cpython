@@ -11,7 +11,7 @@ extern "C" {
 #include <stdbool.h>
 
 #include "pycore_ast.h"       // mod_ty
-#include "pycore_symtable.h"  // _Py_SourceLocation
+#include "pycore_symtable.h"  // _PyST_ScopeMap, _PyST_ScopeInfo, _Py_SourceLocation
 #include "pycore_instruction_sequence.h"
 
 /* A soft limit for stack use, to avoid excessive
@@ -81,13 +81,6 @@ typedef struct {
 
 struct _PyCompiler;
 
-typedef enum {
-    COMPILE_OP_FAST,
-    COMPILE_OP_GLOBAL,
-    COMPILE_OP_DEREF,
-    COMPILE_OP_NAME,
-} _PyCompile_optype;
-
 /* _PyCompile_FBlockInfo tracks the current frame block.
  *
  * A frame block is used to handle loops, try/except, and try/finally.
@@ -133,11 +126,9 @@ void _PyCompile_PopFBlock(struct _PyCompiler *c, enum _PyCompile_FBlockType t,
 _PyCompile_FBlockInfo *_PyCompile_TopFBlock(struct _PyCompiler *c);
 bool _PyCompile_InExceptionHandler(struct _PyCompiler *c);
 
-int _PyCompile_EnterScope(struct _PyCompiler *c, identifier name, int scope_type,
-                          void *key, int lineno, PyObject *private,
-                          _PyCompile_CodeUnitMetadata *umd);
+int _PyCompile_EnterScope(struct _PyCompiler *c, const _PyST_ScopeInfo *scope,
+                          int lineno);
 void _PyCompile_ExitScope(struct _PyCompiler *c);
-int _PyCompile_SetQualname(struct _PyCompiler *c);
 Py_ssize_t _PyCompile_AddConst(struct _PyCompiler *c, PyObject *o);
 _PyInstructionSequence *_PyCompile_InstrSequence(struct _PyCompiler *c);
 int _PyCompile_StartAnnotationSetup(struct _PyCompiler *c);
@@ -149,44 +140,26 @@ void _PyCompile_DeferredAnnotations(
 PyObject *_PyCompile_Mangle(struct _PyCompiler *c, PyObject *name);
 PyObject *_PyCompile_MaybeMangle(struct _PyCompiler *c, PyObject *name);
 int _PyCompile_MaybeAddStaticAttributeToClass(struct _PyCompiler *c, expr_ty e);
-int _PyCompile_GetRefType(struct _PyCompiler *c, PyObject *name);
 int _PyCompile_LookupCellvar(struct _PyCompiler *c, PyObject *name);
 int _PyCompile_ResolveNameop(struct _PyCompiler *c, PyObject *mangled,
-                             _PyCompile_optype *optype, Py_ssize_t *arg);
+                             _PyST_NameOpKind *optype, Py_ssize_t *arg);
+int _PyCompile_CheckNameScope(struct _PyCompiler *c, PyObject *name,
+                              _PyST_NameOpKind *out_op, bool *out_is_gi);
+
+int _PyCompile_PushInlinedComp(struct _PyCompiler *c,
+                               const _PyST_InlinedCompPlan *plan);
+void _PyCompile_PopInlinedComp(struct _PyCompiler *c);
+int _PyCompile_IsInInlinedComp(struct _PyCompiler *c);
 
 int _PyCompile_IsInteractiveTopLevel(struct _PyCompiler *c);
-int _PyCompile_ScopeType(struct _PyCompiler *c);
 int _PyCompile_OptimizationLevel(struct _PyCompiler *c);
 int _PyCompile_LookupArg(struct _PyCompiler *c, PyCodeObject *co, PyObject *name);
 PyObject *_PyCompile_Qualname(struct _PyCompiler *c);
 _PyCompile_CodeUnitMetadata *_PyCompile_Metadata(struct _PyCompiler *c);
+const _PyST_ScopeInfo *_PyCompile_Scope(struct _PyCompiler *c);
+const _PyST_ScopeMap *_PyCompile_GetScopeMap(struct _PyCompiler *c);
 PyObject *_PyCompile_StaticAttributesAsTuple(struct _PyCompiler *c);
 
-struct symtable *_PyCompile_Symtable(struct _PyCompiler *c);
-PySTEntryObject *_PyCompile_SymtableEntry(struct _PyCompiler *c);
-
-enum {
-    COMPILE_SCOPE_MODULE,
-    COMPILE_SCOPE_CLASS,
-    COMPILE_SCOPE_FUNCTION,
-    COMPILE_SCOPE_ASYNC_FUNCTION,
-    COMPILE_SCOPE_LAMBDA,
-    COMPILE_SCOPE_COMPREHENSION,
-    COMPILE_SCOPE_ANNOTATIONS,
-};
-
-
-typedef struct {
-    PyObject *pushed_locals;
-    _PyJumpTargetLabel cleanup;
-    PySTEntryObject *saved_ste;
-} _PyCompile_InlinedComprehensionState;
-
-int _PyCompile_EnterInlinedComprehensionScope(struct _PyCompiler *c,
-                                              PySTEntryObject *entry,
-                                              _PyCompile_InlinedComprehensionState *state);
-int _PyCompile_ExitInlinedComprehensionScope(struct _PyCompiler *c,
-                                             _PyCompile_InlinedComprehensionState *state);
 int _PyCompile_AddDeferredAnnotation(struct _PyCompiler *c, stmt_ty s,
                                      PyObject **conditional_annotation_index);
 void _PyCompile_EnterConditionalBlock(struct _PyCompiler *c);
