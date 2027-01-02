@@ -982,6 +982,31 @@ class RoundTestCase(unittest.TestCase, FloatsAreIdenticalMixin):
 
     @unittest.skipUnless(getattr(sys, 'float_repr_style', '') == 'short',
                          "applies only when using short float repr style")
+    def test_round_boundaries(self):
+        # round-half-even
+        self.assertFloatsAreIdentical(round(-0.5, 0), -0.0)
+        self.assertEqual(round(0.125, 2), 0.12)
+        self.assertEqual(round(0.375, 2), 0.38)
+
+        # multiplying by 100 rounds these products to ties
+        self.assertEqual(round(2.605, 2), 2.60)
+        self.assertEqual(round(2.615, 2), 2.62)
+        self.assertEqual(round(2.675, 2), 2.67)
+        self.assertEqual(round(-2.675, 2), -2.67)
+        self.assertEqual(round(2.685, 2), 2.69)
+
+        self.assertEqual(round(1.5e-22, 22), 1e-22)
+        self.assertEqual(round(1.5e-22, 23), 1.5e-22)
+
+        # scaled products near 2**52 and 2**53
+        self.assertEqual(round(450359962737049.56, 1), 450359962737049.6)
+        self.assertEqual(round(450359962737049.7, 1), 450359962737049.7)
+        self.assertEqual(round(900719925.4740993, 7), 900719925.4740993)
+
+        self.assertEqual(round(1e308, 2), 1e308)
+
+    @unittest.skipUnless(getattr(sys, 'float_repr_style', '') == 'short',
+                         "applies only when using short float repr style")
     def test_matches_float_format(self):
         # round should give the same results as float formatting
         for i in range(500):
