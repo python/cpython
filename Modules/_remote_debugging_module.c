@@ -18,6 +18,7 @@
 #include <internal/pycore_debug_offsets.h>  // _Py_DebugOffsets
 #include <internal/pycore_global_objects.h>
 #include <internal/pycore_frame.h>          // FRAME_SUSPENDED_YIELD_FROM
+#include <internal/pycore_genobject.h>      // PyAsyncGenASend, PyAsyncGenAThrow
 #include <internal/pycore_interpframe.h>    // FRAME_OWNED_BY_CSTACK
 #include <internal/pycore_llist.h>          // struct llist_node
 #include <internal/pycore_stackref.h>       // Py_TAG_BITS
@@ -1469,14 +1470,32 @@ get_coro_like_address(
 
     if (strcmp(name, "coroutine") == 0) {
         *coro_addr = addr;
+        return 0;
     }
-    else if (strcmp(name, "async_generator_asend") == 0
-             || strcmp(name, "async_generator_athrow") == 0)
+
+    size_t state_offset;
+    if (strcmp(name, "async_generator_asend") == 0) {
+        state_offset = offsetof(PyAsyncGenASend, ags_state)
+                     - offsetof(PyAsyncGenASend, ags_gen);
+    }
+    else if (strcmp(name, "async_generator_athrow") == 0) {
+        state_offset = offsetof(PyAsyncGenAThrow, agt_state)
+                     - offsetof(PyAsyncGenAThrow, agt_gen);
+    }
+    else {
+        return 0;
+    }
+
+    uintptr_t gen_addr = addr + (uintptr_t)unwinder->debug_offsets.pyobject.size;
+    AwaitableState state;
+    if (_Py_RemoteDebug_PagedReadRemoteMemory(&unwinder->handle,
+            gen_addr + state_offset, sizeof(state), &state) < 0)
     {
-        // asend and athrow are separate wrapper objects: read the pointer
-        // to their parent async generator, stored right after PyObject_HEAD
-        return read_ptr(unwinder, addr + (uintptr_t)unwinder->debug_offsets.pyobject.size,
-                        coro_addr);
+        set_exception_cause(unwinder, PyExc_RuntimeError, "Failed to read awaitable state");
+        return -1;
+    }
+    if (state == AWAITABLE_STATE_ITER) {
+        return read_ptr(unwinder, gen_addr, coro_addr);
     }
     return 0;
 }
