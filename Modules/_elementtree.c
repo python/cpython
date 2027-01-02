@@ -18,6 +18,7 @@
 #include "Python.h"
 #include "pycore_ceval.h"         // _Py_EnterRecursiveCall()
 #include "pycore_dict.h"          // _PyDict_CopyAsDict()
+#include "pycore_object.h"        // _PyObject_IsUniquelyReferenced()
 #include "pycore_pyhash.h"        // _Py_HashSecret
 #include "pycore_runtime.h"       // _Py_ID()
 #include "pycore_tuple.h"         // _PyTuple_FromPair
@@ -2738,10 +2739,67 @@ treebuilder_extend_element_text_or_tail(elementtreestate *st, PyObject *element,
             return 0;
         }
         else if (JOIN_GET(*dest)) {
-            if (PyList_SetSlice(dest_obj, PY_SSIZE_T_MAX, PY_SSIZE_T_MAX, *data) < 0) {
-                return -1;
+            assert(PyList_CheckExact(dest_obj));
+            if (!_PyObject_IsUniquelyReferenced(dest_obj)) {
+                PyObject *copy = PyList_GetSlice(dest_obj, 0,
+                                                 PyList_GET_SIZE(dest_obj));
+                if (copy == NULL) {
+                    return -1;
+                }
+                *dest = JOIN_SET(copy, 1);
+                Py_DECREF(dest_obj);
+                dest_obj = copy;
+            }
+            if (PyList_CheckExact(*data)) {
+                if (PyList_SetSlice(dest_obj, PY_SSIZE_T_MAX, PY_SSIZE_T_MAX,
+                                    *data) < 0)
+                {
+                    return -1;
+                }
+            }
+            else {
+                if (PyList_Append(dest_obj, *data) < 0) {
+                    return -1;
+                }
             }
             Py_CLEAR(*data);
+            return 0;
+        }
+        else if (PyUnicode_CheckExact(dest_obj) &&
+                 (PyUnicode_CheckExact(*data) || PyList_CheckExact(*data)))
+        {
+            if (PyList_CheckExact(*data)) {
+                if (_PyObject_IsUniquelyReferenced(*data)) {
+                    if (PyList_Insert(*data, 0, dest_obj) < 0) {
+                        return -1;
+                    }
+                    *dest = JOIN_SET(*data, 1);
+                    *data = NULL;
+                    Py_DECREF(dest_obj);
+                    return 0;
+                }
+                Py_ssize_t n = PyList_GET_SIZE(*data);
+                PyObject *list = PyList_New(n + 1);
+                if (list == NULL) {
+                    return -1;
+                }
+                PyList_SET_ITEM(list, 0, dest_obj);
+                for (Py_ssize_t i = 0; i < n; i++) {
+                    PyList_SET_ITEM(list, i + 1,
+                                    Py_NewRef(PyList_GET_ITEM(*data, i)));
+                }
+                *dest = JOIN_SET(list, 1);
+                Py_CLEAR(*data);
+                return 0;
+            }
+            PyObject *list = PyList_New(2);
+            if (list == NULL) {
+                return -1;
+            }
+            PyList_SET_ITEM(list, 0, dest_obj);
+            PyList_SET_ITEM(list, 1, *data);
+            *dest = JOIN_SET(list, 1);
+            *data = NULL;
             return 0;
         }
     }
@@ -2753,7 +2811,7 @@ treebuilder_extend_element_text_or_tail(elementtreestate *st, PyObject *element,
         PyObject* previous = PyObject_GetAttr(element, name);
         if (!previous)
             return -1;
-        joined = list_join(*data);
+        joined = PyUnicode_CheckExact(*data) ? Py_NewRef(*data) : list_join(*data);
         if (!joined) {
             Py_DECREF(previous);
             return -1;
@@ -3620,6 +3678,13 @@ expat_comment_handler(void *op, const XML_Char *comment_in)
     if (TreeBuilder_CheckExact(st, self->target)) {
         /* shortcut */
         TreeBuilderObject *target = (TreeBuilderObject*) self->target;
+
+        if (!self->comment_event_obj && !target->insert_comments &&
+            (target->comment_factory == NULL ||
+             target->comment_factory == st->comment_factory))
+        {
+            return;
+        }
 
         comment = PyUnicode_DecodeUTF8(comment_in, strlen(comment_in), "strict");
         if (!comment)

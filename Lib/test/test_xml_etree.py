@@ -4567,6 +4567,43 @@ class TreeBuilderTest(unittest.TestCase):
         e = parser.close()
         self._check_sample1_element(e)
 
+    def test_comments_in_text_and_tail(self):
+        # Multiple comments interspersed with text or tail chunks must produce
+        # the exact concatenated text/tail without quadratic copying.
+        n = 500
+        xml = '<root>' + 'a<!--c-->' * n + '<child/>' + 'b<!--c-->' * n + '</root>'
+        root = ET.fromstring(xml)
+        self.assertEqual(root.text, 'a' * n)
+        self.assertEqual(root[0].tail, 'b' * n)
+
+        pull = ET.XMLPullParser(events=('comment', 'end'))
+        pull.feed(xml)
+        events = list(pull.read_events())
+        pull.close()
+        self.assertEqual(sum(1 for ev, _ in events if ev == 'comment'), 2 * n)
+        end_root = [el for ev, el in events if ev == 'end' and el.tag == 'root'][0]
+        self.assertEqual(end_root.text, 'a' * n)
+        self.assertEqual(end_root[0].tail, 'b' * n)
+
+    def test_element_copy_mid_parse_text_isolation(self):
+        # Copying an Element while its text buffer is still accumulating must
+        # not alias the internal list so later chunks mutate the copy.
+        tb = ET.TreeBuilder()
+        elem = tb.start('root', {})
+        tb.data('first')
+        tb.data('second')
+        tb.comment('c1')
+        copied = copy.copy(elem)
+        tb.data('third')
+        tb.comment('c2')
+        tb.end('root')
+        tb.close()
+        if ET is pyET:
+            self.assertIsNone(copied.text)
+        else:
+            self.assertEqual(copied.text, 'firstsecond')
+        self.assertEqual(elem.text, 'firstsecondthird')
+
     def test_element_factory(self):
         lst = []
         def myfactory(tag, attrib):
