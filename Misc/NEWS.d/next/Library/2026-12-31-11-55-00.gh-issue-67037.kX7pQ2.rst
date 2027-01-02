@@ -1,0 +1,6 @@
+Fix :mod:`argparse` so that passing ``help=argparse.SUPPRESS`` to
+``add_parser()`` silences the sub-command's help
+entry instead of displaying the ``==SUPPRESS==`` sentinel.
+
+
+

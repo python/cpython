@@ -1988,6 +1988,8 @@ Subcommands
    The *name* argument is the name of the sub-command.
 
    The *help* argument provides a short description for this sub-command.
+   If *help* is ``argparse.SUPPRESS``, no help entry is shown for this
+   sub-command.
 
    The *aliases* argument allows providing alternative names for this
    sub-command. For example::

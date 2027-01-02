@@ -1395,8 +1395,11 @@ class _SubParsersAction(Action):
         # create a pseudo-action to hold the choice help
         if 'help' in kwargs:
             help = kwargs.pop('help')
-            choice_action = self._ChoicesPseudoAction(name, aliases, help)
-            self._choices_actions.append(choice_action)
+            if help is SUPPRESS:
+                choice_action = None
+            else:
+                choice_action = self._ChoicesPseudoAction(name, aliases, help)
+                self._choices_actions.append(choice_action)
         else:
             choice_action = None
 
