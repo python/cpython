@@ -1,0 +1,2 @@
+Fix :meth:`csv.Sniffer.sniff` mistaking spaces next to stray quotes on
+different lines for delimiters when another separator occurs consistently.

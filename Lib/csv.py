@@ -338,6 +338,24 @@ class Sniffer:
             delim = ''
             skipinitialspace = 0
 
+        # Stray quotes on different lines can look like a single quoted
+        # field surrounded by spaces.  If there are no other spaces
+        # outside the field, check the separator before it (e.g. '|'
+        # in "| '") against the other lines.
+        if delim == ' ' and len(matches) == 1:
+            match = regexp.search(data)
+            field = match[0]
+            prefix = data[:match.start()].lstrip('\n')
+            if (field[0] == field[-1] == ' ' and '\n' in field
+                    and ' ' not in prefix and data.find(' ', match.end()) < 0
+                    and '\n' in prefix and not prefix.startswith(('"', "'"))):
+                candidate = prefix[-1]
+                if (re.fullmatch(r'[^\w\n"\']', candidate)
+                        and (delimiters is None or candidate in delimiters)):
+                    other, skip = self._guess_delimiter(data, candidate)
+                    if other:
+                        return ('', False, other, skip)
+
         # A doubled quote character inside a quoted field means
         # a double quoted format.  Match whole fields, so that a match
         # cannot slide across field boundaries.
