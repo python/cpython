@@ -539,6 +539,8 @@ class StdOutputFile(StdioFile):
 
 
 class StdInputFile(StdioFile):
+    # Track reads across copies of the stream in this execution process.
+    _used = False
     _line_buffer = ''
 
     def readable(self):
@@ -551,6 +553,9 @@ class StdInputFile(StdioFile):
             size = -1
         elif not isinstance(size, int):
             raise TypeError('must be int, not ' + type(size).__name__)
+        if size == 0:
+            return ''
+        StdInputFile._used = True
         result = self._line_buffer
         self._line_buffer = ''
         if size < 0:
@@ -572,6 +577,9 @@ class StdInputFile(StdioFile):
             size = -1
         elif not isinstance(size, int):
             raise TypeError('must be int, not ' + type(size).__name__)
+        if size == 0:
+            return ''
+        StdInputFile._used = True
         line = self._line_buffer or self.shell.readline()
         if size < 0:
             size = len(line)
@@ -642,7 +650,10 @@ class Executive:
             self.locals = {}
 
     def runcode(self, code):
+        """Return True only if the Shell can run the next queued command."""
         global interruptible
+        # A buffered read can satisfy input() without calling the GUI.
+        StdInputFile._used = False
         try:
             self.user_exc_info = None
             interruptible = True
@@ -673,6 +684,7 @@ class Executive:
                 self.rpchandler.interp.open_remote_stack_viewer()
         else:
             flush_stdout()
+            return not StdInputFile._used
 
     def setup_last_exception(self, exc):
         "Set sys.last_* for an exception caught in the GUI process (gh-89723)."

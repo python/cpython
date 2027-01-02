@@ -163,7 +163,7 @@ class ExpandingButton(tk.Button):
         index = self.text.index(self)
         self.base_text.insert(index, self.s, self.tags)
         self.base_text.delete(self)
-        self.editwin.on_squeezed_expand(index, self.s, self.tags)
+        self.editwin.on_squeeze()
         self.squeezer.expandingbuttons.remove(self)
 
     def copy(self, event=None):
@@ -261,18 +261,22 @@ class Squeezer:
             # Create an ExpandingButton instance.
             expandingbutton = ExpandingButton(s, tags, numoflines, self)
 
-            # Insert the ExpandingButton into the Text widget.
-            text.mark_gravity("iomark", tk.RIGHT)
-            text.window_create("iomark", window=expandingbutton,
-                               padx=3, pady=5)
+            self._insert_button("iomark", expandingbutton)
+            self.expandingbuttons.append(expandingbutton)
+            editwin.on_squeeze()
             text.see("iomark")
             text.update()
-            text.mark_gravity("iomark", tk.LEFT)
-
-            # Add the ExpandingButton to the Squeezer's list.
-            self.expandingbuttons.append(expandingbutton)
 
         editwin.write = mywrite
+
+    def _insert_button(self, index, button):
+        # A folded output may end exactly at the start of pending input.
+        # Keep the button on the output side before processing Tk events.
+        self.text.mark_gravity("iomark", tk.RIGHT)
+        try:
+            self.text.window_create(index, window=button, padx=3, pady=5)
+        finally:
+            self.text.mark_gravity("iomark", tk.LEFT)
 
     def count_lines(self, s):
         """Count the number of lines in a given text.
@@ -319,9 +323,7 @@ class Squeezer:
         numoflines = self.count_lines(s)
         expandingbutton = ExpandingButton(s, tag_name, numoflines, self)
 
-        # insert the ExpandingButton to the Text
-        self.text.window_create(start, window=expandingbutton,
-                                padx=3, pady=5)
+        self._insert_button(start, expandingbutton)
 
         # Insert the ExpandingButton to the list of ExpandingButtons,
         # while keeping the list ordered according to the position of
@@ -331,6 +333,7 @@ class Squeezer:
                                           ">", expandingbutton):
             i -= 1
         self.expandingbuttons.insert(i, expandingbutton)
+        self.editwin.on_squeeze()
 
         return "break"
 

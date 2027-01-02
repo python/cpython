@@ -107,11 +107,235 @@ class PyShellTest(unittest.TestCase):
         del cls.root
 
     def setUp(self):
-        text = self.shell.text
+        self.text = text = self.shell.text
         self.shell.per.bottom.delete('1.0', 'end')
         text.mark_set('iomark', '1.0')  # As after begin().
         text.mark_gravity('iomark', 'left')
         self.shell.undo.reset_undo()
+        self.shell.history.history.clear()
+
+    def submit(self, line=''):
+        self.text.insert('insert', line, 'stdin')
+        self.assertEqual(self.shell.enter_callback(None), 'break')
+
+    def start_command(self, source='1'):
+        """Use the real compiler and control when the subprocess replies."""
+        shell = self.shell
+        self.addCleanup(setattr, shell, 'executing', False)
+        self.enterContext(mock.patch.dict('linecache.cache'))
+        self.enterContext(mock.patch.object(pyshell, 'use_subprocess', True))
+        self.enterContext(mock.patch.object(shell.interp, 'active_seq', None))
+        self.enterContext(mock.patch.object(shell.interp, '_afterid', None))
+        rpc = self.enterContext(mock.patch.object(shell.interp, 'rpcclt'))
+        self.submit(source)
+        self.assertTrue(shell.executing)
+        return rpc.asyncqueue
+
+    def finish(self, result=True):
+        interp = self.shell.interp
+        interp.rpcclt.pollresponse.return_value = ('OK', result)
+        interp.poll_subprocess()
+        self.text.after_cancel(interp._afterid)
+        interp._afterid = None
+
+    def draft(self):
+        return self.text.get('iomark', 'end-1c')
+
+    def test_empty_prompts(self):
+        self.shell.write('header\n', 'stdout')
+        self.shell.showprompt()
+        with mock.patch.object(self.shell.interp, 'runcode') as run:
+            for line in ('', ' \t ', ''):
+                self.submit(line)
+            run.assert_not_called()
+        self.assertEqual(self.shell.shell_sidebar.line_prompts,
+                         {2: '>>>', 3: '>>>', 4: '>>>', 5: '>>>'})
+
+    def test_typeahead(self):
+        # gh-165394: Pending input stays editable and out of history.
+        shell = self.shell
+        shell.write('header\n', 'stdout')
+        shell.showprompt()
+        self.start_command('1+0')
+        self.text.insert('insert', '12345', 'stdin')
+        shell.write('1\n', 'stdout')
+        self.finish()
+        self.assertEqual(self.text.get('2.0', 'end-1c'), '1+0\n1\n12345')
+        self.assertEqual(shell.shell_sidebar.line_prompts,
+                         {2: '>>>', 4: '>>>'})
+        self.text.delete('iomark', 'insert')
+        self.assertEqual(self.draft(), '')
+        shell.history.history_prev(None)
+        self.assertEqual(self.draft(), '1+0')
+
+    def test_rapid_enter(self):
+        # The first command can finish on either side of the third Return.
+        for early in (True, False):
+            with self.subTest(early=early):
+                start = self.text.index('iomark')
+                run = self.start_command()
+                self.submit('2')
+                if early:
+                    self.text.mark_set('insert', 'insert-1c')
+                    self.finish()
+                self.submit('3')
+                self.text.insert('insert', 'draft', 'stdin')
+                if not early:
+                    self.finish()
+                self.assertEqual(self.draft(), '3\ndraft')
+                self.finish()
+                self.finish()
+                self.assertEqual(run.call_count, 3)
+                self.assertEqual(self.text.get(start, 'iomark'), '1\n2\n3\n')
+                self.assertEqual(self.draft(), 'draft')
+                self.shell.undo.undo_event(None)
+                self.assertEqual(self.draft(), '')
+
+    def test_typeahead_multiline(self):
+        run = self.start_command()
+        self.submit('if True:')
+        self.finish()
+        self.assertEqual(self.draft(), 'if True:\n    ')
+        self.shell.undo.undo_event(None)
+        self.assertEqual(self.draft(), 'if True:\n')
+        self.shell.undo.redo_event(None)
+        self.submit('pass')
+        run.assert_called_once()
+        self.submit()
+        self.assertEqual(run.call_count, 2)
+        self.finish()
+
+    def test_typeahead_after_output(self):
+        # Finish an unterminated output line before the incomplete draft.
+        self.start_command()
+        self.submit('(')
+        self.text.insert('insert', '35', 'stdin')
+        self.text.mark_set('insert', 'insert-1c')
+        self.shell.write('out', 'stdout')
+        self.finish()
+        self.assertEqual(self.text.get('1.0', 'iomark'), '1\nout\n')
+        self.assertEqual(self.draft(), '(\n35')
+        self.assertEqual(self.text.index('insert'), self.text.index('end-2c'))
+        self.shell.undo.undo_event(None)
+        self.assertEqual(self.draft(), '')
+
+    def test_typeahead_empty_lines(self):
+        # Batch actual Returns but leave Ctrl-J and pasted newlines alone.
+        self.start_command()
+        self.submit()
+        self.submit()
+        self.shell.linefeed_callback(None)
+        self.text.insert('insert', '\n', 'stdin')
+        with mock.patch.object(self.shell.interp, 'runsource') as run:
+            self.finish()
+            run.assert_not_called()
+        self.assertEqual(self.text.index('iomark'), '4.0')
+        self.assertEqual(self.draft(), '\n\n')
+
+    def test_typeahead_readline(self):
+        run = self.start_command()
+        for line in ('first', 'second', 'third'):
+            self.submit(line)
+        self.text.mark_set('insert', 'iomark+1c')
+        with mock.patch.object(self.shell.top, 'mainloop') as loop:
+            self.assertEqual(self.shell.readline(), 'first\n')
+            self.assertTrue(self.text.compare('insert', '>=', 'iomark'))
+            self.assertEqual(self.shell.readline(), 'second\n')
+            loop.assert_not_called()
+        # Neither the second answer nor the output is a continuation.
+        self.shell.write('result\n', 'stdout')
+        self.assertNotIn('stdin', self.text.tag_names('2.end'))
+        self.assertNotIn('stdin', self.text.tag_names('3.end'))
+        self.finish(False)  # Subprocess read from stdin.
+        run.assert_called_once()
+        self.assertEqual(self.draft(), 'third\n')
+
+    def test_squeezed_output(self):
+        shell = self.shell
+        self.start_command()
+        self.text.after(0, self.text.insert, 'insert', 'draft', 'stdin')
+        with mock.patch.object(shell.squeezer, 'auto_squeeze_min_lines', 2):
+            shell.write('a\nb\nc', 'stdout')
+        shell.write('\n', 'stdout')
+        self.finish()
+        self.assertEqual(self.draft(), 'draft')
+        shell.squeezer.expandingbuttons[-1].expand()
+        shell.undo.undo_event(None)
+        self.assertEqual(self.draft(), '')
+        self.assertEqual(self.text.get('1.0', 'iomark'), '1\na\nb\nc\n')
+
+    def test_squeeze_before_queued_input(self):
+        shell = self.shell
+        self.start_command()
+        shell.write('1+', 'stdout')
+        self.submit('2')
+        self.text.mark_set('insert', 'iomark-1c')
+        shell.squeezer.squeeze_current_text()
+        shell.squeezer.expandingbuttons[-1].expand()
+        self.assertEqual(self.draft(), '2\n')
+        self.finish()
+        self.assertEqual(self.text.get('1.0', 'iomark'), '1\n1+\n2\n')
+        self.finish()
+
+    def test_typeahead_cancel(self):
+        shell = self.shell
+        for action in ('edit', 'undo', 'interrupt', 'syntax', 'exception'):
+            with self.subTest(action=action):
+                run = self.start_command()
+                if action == 'syntax':
+                    self.submit('1 +')
+                self.submit('123')
+                if action == 'syntax':
+                    self.text.mark_set('insert', 'insert-2c')
+                if action == 'edit':
+                    self.text.insert('iomark', '4', 'stdin')
+                elif action == 'undo':
+                    shell.undo.undo_event(None)
+                    shell.undo.redo_event(None)
+                elif action == 'interrupt':
+                    with mock.patch.object(shell.interp,
+                                           'interrupt_subprocess'):
+                        shell.cancel_callback()
+                self.finish(None if action == 'exception' else True)
+                run.assert_called_once()
+                self.assertEqual(self.draft(), '4123\n' if action == 'edit'
+                                 else '123\n')
+                if action == 'syntax':
+                    self.assertEqual(self.text.get('insert', 'end-1c'), '3\n')
+                self.assertFalse(self.text.tag_ranges('pending-enter'))
+                self.text.delete('iomark', 'end-1c')
+
+    def test_typeahead_run_module(self):
+        # Run Module does not queue Shell submissions.
+        self.shell.beginexecuting()
+        self.text.insert('insert', '123', 'stdin')
+        action = self.shell.enter_callback(None)
+        self.shell.endexecuting()
+        self.assertIsNone(action)
+        self.assertEqual(self.draft(), '123')
+
+    def test_typeahead_undo(self):
+        self.start_command('pass')
+        self.text.insert('insert', 'abc', 'stdin')
+        self.shell.undo.undo_event(None)
+        self.shell.undo.undo_event(None)
+        self.finish()
+        self.assertEqual(self.text.get('1.0', 'iomark'), 'pass\n')
+        self.assertEqual(self.draft(), '')
+        self.shell.undo.redo_event(None)
+        self.assertEqual(self.draft(), 'abc')
+
+    def test_output_events(self):
+        # Don't reenter the Shell while reporting an error. Background
+        # output still needs to service Tk events between writes.
+        self.start_command()
+        self.submit('1 +')
+        callback = mock.Mock()
+        self.addCleanup(self.text.after_cancel, self.text.after(0, callback))
+        self.finish()
+        callback.assert_not_called()
+        self.shell.write('output\n', 'stdout')
+        callback.assert_called_once_with()
 
     def test_output_at_prompt(self):
         # gh-75512: output from a thread while a prompt is shown goes

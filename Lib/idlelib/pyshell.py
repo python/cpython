@@ -46,7 +46,7 @@ from idlelib.outwin import OutputWindow
 from idlelib import replace
 from idlelib import rpc
 from idlelib.run import idle_formatwarning, StdInputFile, StdOutputFile
-from idlelib.undo import UndoDelegator
+from idlelib.undo import InsertCommand, UndoDelegator
 from idlelib.util import fix_word_breaks
 
 # Default for testing; defaults to True in main() for running.
@@ -363,6 +363,9 @@ class ModifiedUndoDelegator(UndoDelegator):
                 return
         except TclError:
             pass
+        # Editing a submitted line invalidates its pending Return and any
+        # following ones. Never execute replacement text without a new Return.
+        self.delegate.tag_remove("pending-enter", index, "end")
         UndoDelegator.insert(self, index, chars, tags)
 
     def delete(self, index1, index2=None):
@@ -372,7 +375,20 @@ class ModifiedUndoDelegator(UndoDelegator):
                 return
         except TclError:
             pass
+        self.delegate.tag_remove("pending-enter", index1, "end")
         UndoDelegator.delete(self, index1, index2)
+
+    def remember_draft(self):
+        # Output or submission can reset the old undo stack. Record just
+        # the surviving draft at its new position, without reinserting it.
+        if (not self.undolist and
+                not self.tag_nextrange("pending-enter", "iomark")):
+            draft = self.get("iomark", "end-1c")
+            if draft:
+                cmd = InsertCommand(self.index("iomark"), draft, "stdin")
+                cmd.index2 = self.index("end-1c")
+                self.addcmd(cmd, execute=False)
+                self.can_merge = False
 
     def undo_event(self, event):
         # Temporarily monkey-patch the delegate's .insert() method to
@@ -614,14 +630,14 @@ class ModifiedInterpreter(InteractiveInterpreter):
             response = None
             self.restart_subprocess()
         if response:
-            self.tkconsole.resetoutput()
+            # Leave text typed during execution after iomark (gh-165394).
             self.active_seq = None
             how, what = response
             console = self.tkconsole.console
-            if how == "OK":
-                if what is not None:
-                    print(repr(what), file=console)
-            elif how == "EXCEPTION":
+            # Unused answers to input() must not become Shell commands.
+            if how != "OK" or what is not True:
+                self.tkconsole.cancel_pending_input()
+            if how == "EXCEPTION":
                 if self.tkconsole.getvar("<<toggle-jit-stack-viewer>>"):
                     self.remote_stack_viewer()
             elif how == "ERROR":
@@ -705,6 +721,12 @@ class ModifiedInterpreter(InteractiveInterpreter):
         "Extend base class method: Stuff the source in the line cache first"
         # Remove the highlighting of a previous syntax error (gh-93966).
         self.tkconsole.text.tag_remove("ERROR", "1.0", "end")
+        if not source:
+            # Waiting for the subprocess to run an empty statement would
+            # turn subsequent Enter presses into newlines without prompts.
+            self.tkconsole.resetoutput()
+            self.tkconsole.showprompt(preserve_input=True)
+            return False
         filename = self.stuffsource(source)
         # at the moment, InteractiveInterpreter expects str
         assert isinstance(source, str)
@@ -744,8 +766,9 @@ class ModifiedInterpreter(InteractiveInterpreter):
         type, value, tb = sys.exc_info()
         if not issubclass(type, SyntaxError):
             tkconsole.resetoutput()
+            tkconsole.cancel_pending_input()
             InteractiveInterpreter.showsyntaxerror(self, filename, **kwargs)
-            tkconsole.showprompt()
+            tkconsole.showprompt(preserve_input=True)
             return
         msg = value.msg or "<no detail available>"
         lineno = value.lineno or 1
@@ -756,8 +779,13 @@ class ModifiedInterpreter(InteractiveInterpreter):
             pos = f"iomark + {offset-1} chars"
         else:
             pos = f"iomark linestart + {lineno-1} lines + {offset-1} chars"
+        # Highlighting moves the cursor, possibly out of a later draft.
+        insert = text.index("insert")
         tkconsole.colorize_syntax_error(text, pos)
+        text.mark_set("insert", insert)
         tkconsole.resetoutput()
+        # Leave later input editable for correction after a syntax error.
+        tkconsole.cancel_pending_input()
         self.write(f"{type.__name__}: {msg}\n")
         # The standard interpreter sets sys.last_* for an unhandled
         # SyntaxError, but IDLE catches it here in the GUI process, so set
@@ -770,7 +798,7 @@ class ModifiedInterpreter(InteractiveInterpreter):
             sys.last_exc = sys.last_value = value
             sys.last_type = type
             sys.last_traceback = None
-        tkconsole.showprompt()
+        tkconsole.showprompt(preserve_input=True)
 
     def showtraceback(self):
         "Extend base class method to reset output properly"
@@ -1064,6 +1092,8 @@ class PyShell(OutputWindow):
 
     reading = False
     executing = False
+    _executing_shell_input = False
+    _submitting = False
     canceled = False
     endoffile = False
     closing = False
@@ -1131,12 +1161,31 @@ class PyShell(OutputWindow):
         "Helper for ModifiedInterpreter"
         self.resetoutput()
         self.executing = True
+        self._read_stdin = False
+        self._executing_shell_input = False
+
+    def cancel_pending_input(self):
+        """Keep the text, but require another Return before executing it."""
+        self.text.tag_remove("pending-enter", "iomark", "end")
+        self._executing_shell_input = False
 
     def endexecuting(self):
         "Helper for ModifiedInterpreter"
         self.executing = False
+        if self._read_stdin:
+            self.cancel_pending_input()
         self.canceled = False
-        self.showprompt()
+        self.showprompt(preserve_input=True)
+        # An incomplete statement needs the next line. A complete one
+        # starts a new execution, so leave later Returns for its completion.
+        while not self.executing and (end := self._pending_enter()):
+            self.runit(end)
+
+    def _pending_enter(self):
+        """Return the index just after the first Return typed ahead."""
+        pending = self.text.tag_nextrange("pending-enter", "iomark")
+        if pending:
+            return self.text.index(f"{pending[0]}+1c")
 
     def close(self):
         "Extend EditorWindow.close()"
@@ -1211,23 +1260,32 @@ class PyShell(OutputWindow):
         self.top.quit()
 
     def readline(self):
+        self._read_stdin = True
         save = self.reading
         try:
             self.reading = True
             # Input is not Python code (gh-64007).
             self.color.reading = True
             self.color.removecolors()
-            self.top.mainloop()  # nested mainloop()
+            end = self._pending_enter()
+            if not end:
+                self.top.mainloop()  # nested mainloop()
         finally:
             self.reading = save
             self.color.reading = save
         if self._stop_readline_flag:
             self._stop_readline_flag = False
             return ""
-        line = self.text.get("iomark", "end-1c")
+        line = self.text.get("iomark", end or "end-1c")
+        if end:
+            # As for a live reply, the next line is not a continuation.
+            self.text.tag_remove("stdin", f"{end}-1c")
+            self.shell_sidebar.update_sidebar()
         if len(line) == 0:  # may be EOF if we quit our mainloop with Ctrl-C
             line = "\n"
         self.resetoutput()
+        if self.text.compare("iomark", "<", "end-1c"):
+            self.color.notify_range("iomark", "end")
         if self.canceled:
             self.canceled = False
             if not use_subprocess:
@@ -1252,6 +1310,7 @@ class PyShell(OutputWindow):
             self.showprompt()
             return "break"
         self.endoffile = False
+        self.cancel_pending_input()
         self.canceled = True
         if (self.executing and self.interp.rpcclt):
             if self.interp.getdebugger():
@@ -1288,7 +1347,17 @@ class PyShell(OutputWindow):
 
     def enter_callback(self, event):
         if self.executing and not self.reading:
-            return # Let the default binding (insert '\n') take over
+            text = self.text
+            if (not self._executing_shell_input or self.canceled or
+                    not text.compare("insert", "==", "end-1c") or
+                    text.tag_ranges("sel")):
+                return  # Let Tk handle ordinary editing.
+            # Only an explicit Return submits typeahead. Pasted newlines
+            # and Ctrl-J do not mark the end of a statement.
+            text.insert("insert", "\n", "stdin")
+            text.tag_add("pending-enter", "insert-1c")
+            text.see("insert")
+            return "break"
         # If some text is selected, recall the selection
         # (but only if this before the I/O mark)
         try:
@@ -1353,7 +1422,8 @@ class PyShell(OutputWindow):
             return "break"
         # We're in the last line; append a newline and submit it
         self.text.mark_set("insert", "end-1c")
-        if self.reading:
+        # Autoindent would move an all-whitespace input to another line.
+        if self.reading or not self.text.get("iomark", "insert").strip(" \t"):
             self.text.insert("insert", "\n")
             self.text.see("insert")
         else:
@@ -1394,14 +1464,37 @@ class PyShell(OutputWindow):
             self.text.undo_block_stop()
 
     _last_newline_re = re.compile(r"[ \t]*(\n[ \t]*)?\z")
-    def runit(self):
-        index_before = self.text.index("end-2c")
-        line = self.text.get("iomark", "end-1c")
+    def runit(self, end="end-1c"):
+        index_before = self.text.index(f"{end}-1c")
+        line = self.text.get("iomark", end)
         # Strip off last newline and surrounding whitespace.
         # (To allow you to hit return twice to end a statement.)
         line = self._last_newline_re.sub("", line)
-        input_is_complete = self.interp.runsource(line)
-        if not input_is_complete:
+        self._submitting = True
+        try:
+            more = self.interp.runsource(line)
+        finally:
+            self._submitting = False
+        # Only queue commands for interactive execution, not Run Module.
+        self._executing_shell_input = self.executing
+        if more:
+            text = self.text
+            queued = "pending-enter" in text.tag_names(index_before)
+            text.tag_remove("pending-enter", index_before)
+            if queued:
+                self.undo.remember_draft()
+            # Defer autoindent until we know this line is Python code,
+            # and never change a draft the user has already started.
+            if (queued and text.compare(end, "==", "end-1c") and
+                    text.compare("insert", "==", end) and
+                    not text.tag_ranges("sel")):
+                text.undo_block_start()
+                try:
+                    text.delete(index_before)
+                    self.newline_and_indent_event(None)
+                finally:
+                    text.undo_block_stop()
+        else:
             if self.text.get(index_before) == '\n':
                 self.text.tag_remove(self.user_input_insert_tags, index_before)
             self.shell_sidebar.update_sidebar()
@@ -1428,19 +1521,42 @@ class PyShell(OutputWindow):
         "Callback for Run/Restart Shell Cntl-F6"
         self.interp.restart_subprocess(with_cwd=True)
 
-    def showprompt(self):
-        self.resetoutput()
+    def showprompt(self, *, preserve_input=False):
+        text = self.text
+        if preserve_input:
+            # Finish the output line before any text typed during execution.
+            if text.get("iomark-1c") != "\n":
+                self.undo.delegate.insert("iomark", "\n", "console")
+                text.mark_set("iomark", "iomark+1c")
+                self.io.reset_undo()
+            # Adjacent Returns share one tag range. Leave pasted newlines,
+            # Ctrl-J and any text after this range in the editable buffer.
+            pending = text.tag_nextrange("pending-enter", "iomark")
+            if pending and text.compare(pending[0], "==", "iomark"):
+                end = pending[1]
+                text.tag_add("console", "iomark-1c", end)
+                text.tag_remove("stdin", "iomark", end)
+                text.tag_remove("pending-enter", "iomark", end)
+                text.mark_set("iomark", end)
+                self.io.reset_undo()
+            self.undo.remember_draft()
+        else:
+            self.resetoutput()
 
         prompt = self.prompt
         if self.sys_ps1 and prompt.endswith(self.sys_ps1):
             prompt = prompt[:-len(self.sys_ps1)]
-        self.text.tag_add("console", "iomark-1c")
-        self.console.write(prompt)
+        text.tag_add("console", "iomark-1c")
+        # An empty write would reenter the event loop and process queued
+        # keystrokes before the prompt is ready.
+        if prompt:
+            self.console.write(prompt)
 
+        if not preserve_input or text.compare("insert", "<", "iomark"):
+            text.mark_set("insert", "end-1c")
+        text.see("insert")
         self.shell_sidebar.update_sidebar()
-        self.text.mark_set("insert", "end-1c")
         self.set_line_and_column()
-        self.io.reset_undo()
 
     def show_warning(self, msg):
         width = self.interp.tkconsole.width
@@ -1451,12 +1567,18 @@ class PyShell(OutputWindow):
         self.per.bottom.insert("iomark linestart", wrapped_msg, "stderr")
 
     def resetoutput(self):
-        source = self.text.get("iomark", "end-1c")
+        end = self._pending_enter() or "end-1c"
+        source = self.text.get("iomark", end)
         if self.history:
             self.history.store(source)
-        if self.text.get("end-2c") != "\n":
+        if self.text.get(f"{end}-1c") != "\n":
             self.text.insert("end-1c", "\n")
-        self.text.mark_set("iomark", "end-1c")
+        self.text.tag_remove("pending-enter", "iomark", end)
+        self.text.mark_set("iomark", end)
+        if self.text.compare("insert", "<", "iomark"):
+            self.text.mark_set("insert", "end-1c")
+        # Undo must not move iomark back into the submitted input.
+        self.io.reset_undo()
         self.set_line_and_column()
         self.ctip.remove_calltip_window()
 
@@ -1476,8 +1598,14 @@ class PyShell(OutputWindow):
         text.mark_gravity("iomark", "right")
         self.undo.delegate.insert("iomark", s, tags)
         text.mark_gravity("iomark", "left")
+        if not self.undo.undoblock and text.compare("iomark", "<", "end-1c"):
+            self.undo.remember_draft()
         text.see("iomark")
-        text.update()
+        if at_prompt and self._submitting:
+            # Finish reporting errors before accepting the next command.
+            text.update_idletasks()
+        else:
+            text.update()
         if at_prompt and s.endswith('\n'):
             text.tag_add("console", "iomark-1c")
             self.shell_sidebar.update_sidebar()
@@ -1504,7 +1632,10 @@ class PyShell(OutputWindow):
         self.squeezer.squeeze_current_text()
         self.shell_sidebar.update_sidebar()
 
-    def on_squeezed_expand(self, index, text, tags):
+    def on_squeeze(self):
+        # Inserting or expanding a button shifts all saved input positions.
+        self.undo.reset_undo()
+        self.undo.remember_draft()
         self.shell_sidebar.update_sidebar()
 
 

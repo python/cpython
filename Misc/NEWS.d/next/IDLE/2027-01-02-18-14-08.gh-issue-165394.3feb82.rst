@@ -1,0 +1,3 @@
+In the IDLE Shell, keep text typed while a statement runs editable at the
+next prompt. Handle consecutive submissions separately and avoid extra
+continuation prompts on blank lines.

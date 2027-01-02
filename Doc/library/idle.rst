@@ -609,6 +609,15 @@ Backslash (:kbd:`\\`), the cursor must be on the last physical line.
 Submit a multi-line compound statement by entering a blank line after
 the statement.
 
+In the default Shell, you can type ahead.  Pressing :kbd:`Return`
+at the end of the input queues the line.  The Shell processes queued lines
+in order and keeps unsubmitted text editable at the next prompt.
+Automatic execution of queued commands is disabled in the debugger.
+
+If the program requests input, it reads queued lines first.  To avoid running
+unused answers as code, the Shell leaves any remaining lines editable.
+An error or interrupt also stops automatic execution of queued lines.
+
 When one pastes code into Shell, it is not compiled and possibly executed
 until one hits :kbd:`Return`, as specified above.
 One may edit pasted code first.

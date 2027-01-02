@@ -533,6 +533,23 @@ class ExecRuncodeTest(unittest.TestCase):
         self.assertIs(t, TypeError)
         self.assertTrue(isinstance(e.__context__, ZeroDivisionError))
 
+    def test_typeahead_after_read(self):
+        shell = MockShell()
+        shell.push(['abc\n'])
+        stream = run.StdInputFile(shell, 'stdin')
+        ex = run.Executive(mock.Mock())
+        ex.locals = {'stream': stream}
+        self.assertIs(ex.runcode('stream.readline(0)'), True)
+        self.assertEqual(shell.lines, ['abc\n'])
+        self.assertIs(ex.runcode('stream.read(1)'), False)
+        self.assertIs(ex.runcode('stream.read(0); stream.readline(0)'), True)
+        # The rest of the line comes from the subprocess buffer.
+        # Copies of the Shell's input stream must count as reads too.
+        self.assertIs(ex.runcode('import copy; copy.copy(stream).readline()'),
+                      False)
+        self.assertIs(ex.runcode('pass'), True)
+        self.assertIsNot(ex.runcode('raise SystemExit'), True)
+
     def test_setup_last_exception(self):
         # gh-89723: sys.last_* are set for a SyntaxError caught in the GUI.
         attrs = 'last_type', 'last_value', 'last_traceback', 'last_exc'
