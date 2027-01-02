@@ -28,6 +28,7 @@ try:
 except ImportError:
     interpreters = None
 import textwrap
+import types
 import unittest
 import warnings
 
@@ -96,6 +97,21 @@ class DisplayHookTest(unittest.TestCase):
         with support.swap_attr(sys, 'stdout', None):
             sys.stdout = io.StringIO()  # the only reference
             sys.displayhook(X())  # should not crash
+
+    def test_displayhook_builtins_replaced(self):
+        orig_builtins = sys.modules['builtins']
+
+        class X:
+            def __repr__(self):
+                sys.modules['builtins'] = orig_builtins
+                support.gc_collect()
+                return 'foo'
+
+        with support.captured_stdout() as out:
+            with support.swap_item(sys.modules, 'builtins', None):
+                sys.modules['builtins'] = types.ModuleType('fake_builtins')
+                sys.displayhook(X())
+        self.assertEqual(out.getvalue(), "foo\n")
 
 
 class ActiveExceptionTests(unittest.TestCase):
