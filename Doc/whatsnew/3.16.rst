@@ -120,6 +120,11 @@ Improved error messages
   :class:`tuple`, identifying the index of the item whose hash failed.
   (Contributed by Ivan Zorin in :gh:`161433`.)
 
+* Improve the :exc:`SyntaxError` message for f-strings and t-strings that
+  place the ``=`` specifier after the ``!`` conversion, such as
+  ``f'{x!r=}'``. The message now says that ``=`` must come before the
+  conversion. (Contributed by Sohan Bhat in :gh:`88290`.)
+
 
 Other language changes
 ======================

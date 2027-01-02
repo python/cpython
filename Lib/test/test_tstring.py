@@ -342,6 +342,7 @@ class TestTString(unittest.TestCase, TStringBaseCase):
             ("t'{x!s:'", "t-string: expecting '}', or format specs"),
             ("t'{x!}'", "t-string: missing conversion character"),
             ("t'{x=!}'", "t-string: missing conversion character"),
+            ("t'{x!r=}'", "t-string: '=' must come before the '!' conversion"),
             ("t'{x!z}'", "t-string: invalid conversion character 'z': "
                          "expected 's', 'r', or 'a'"),
             ("f\"{t'{x!z}'}\"", "t-string: invalid conversion character 'z': "

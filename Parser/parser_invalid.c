@@ -6973,6 +6973,7 @@ invalid_starred_expression_rule(Parser *p)
 //     | '{' annotated_rhs !('=' | '!' | ':' | '}')
 //     | '{' annotated_rhs '=' !('!' | ':' | '}')
 //     | '{' annotated_rhs '='? invalid_fstring_conversion_character
+//     | '{' annotated_rhs '!' NAME '='
 //     | '{' annotated_rhs '='? ['!' NAME] !(':' | '}')
 //     | '{' annotated_rhs '='? ['!' NAME] ':' fstring_format_spec* !'}'
 //     | '{' annotated_rhs '='? ['!' NAME] !'}'
@@ -7212,6 +7213,42 @@ invalid_fstring_replacement_field_rule(Parser *p)
         D(fprintf(stderr, "%*c%s invalid_fstring_replacement_field[%d-%d]: %s failed!\n", p->level, ' ',
                   p->error_indicator ? "ERROR!" : "-", _mark, p->mark, "'{' annotated_rhs '='? invalid_fstring_conversion_character"));
     }
+    { // '{' annotated_rhs '!' NAME '='
+        if (p->error_indicator) {
+            p->level--;
+            return NULL;
+        }
+        D(fprintf(stderr, "%*c> invalid_fstring_replacement_field[%d-%d]: %s\n", p->level, ' ', _mark, p->mark, "'{' annotated_rhs '!' NAME '='"));
+        Token * _literal;
+        Token * a;
+        expr_ty annotated_rhs_var;
+        Token * b;
+        expr_ty name_var;
+        if (
+            (_literal = _PyPegen_expect_token(p, 25))  // token='{'
+            &&
+            (annotated_rhs_var = annotated_rhs_rule(p))  // annotated_rhs
+            &&
+            (a = _PyPegen_expect_token(p, 54))  // token='!'
+            &&
+            (name_var = _PyPegen_name_token(p))  // NAME
+            &&
+            (b = _PyPegen_expect_token(p, 22))  // token='='
+        )
+        {
+            D(fprintf(stderr, "%*c+ invalid_fstring_replacement_field[%d-%d]: %s succeeded!\n", p->level, ' ', _mark, p->mark, "'{' annotated_rhs '!' NAME '='"));
+            _res = PyErr_Occurred ( ) ? NULL : RAISE_SYNTAX_ERROR_KNOWN_RANGE ( a , b , "f-string: '=' must come before the '!' conversion" );
+            if ((_res == NULL || p->error_indicator) && PyErr_Occurred()) {
+                p->error_indicator = 1;
+                p->level--;
+                return NULL;
+            }
+            goto done;
+        }
+        p->mark = _mark;
+        D(fprintf(stderr, "%*c%s invalid_fstring_replacement_field[%d-%d]: %s failed!\n", p->level, ' ',
+                  p->error_indicator ? "ERROR!" : "-", _mark, p->mark, "'{' annotated_rhs '!' NAME '='"));
+    }
     { // '{' annotated_rhs '='? ['!' NAME] !(':' | '}')
         if (p->error_indicator) {
             p->level--;
@@ -7415,6 +7452,7 @@ invalid_fstring_conversion_character_rule(Parser *p)
 //     | '{' annotated_rhs !('=' | '!' | ':' | '}')
 //     | '{' annotated_rhs '=' !('!' | ':' | '}')
 //     | '{' annotated_rhs '='? invalid_tstring_conversion_character
+//     | '{' annotated_rhs '!' NAME '='
 //     | '{' annotated_rhs '='? ['!' NAME] !(':' | '}')
 //     | '{' annotated_rhs '='? ['!' NAME] ':' fstring_format_spec* !'}'
 //     | '{' annotated_rhs '='? ['!' NAME] !'}'
@@ -7653,6 +7691,42 @@ invalid_tstring_replacement_field_rule(Parser *p)
         p->mark = _mark;
         D(fprintf(stderr, "%*c%s invalid_tstring_replacement_field[%d-%d]: %s failed!\n", p->level, ' ',
                   p->error_indicator ? "ERROR!" : "-", _mark, p->mark, "'{' annotated_rhs '='? invalid_tstring_conversion_character"));
+    }
+    { // '{' annotated_rhs '!' NAME '='
+        if (p->error_indicator) {
+            p->level--;
+            return NULL;
+        }
+        D(fprintf(stderr, "%*c> invalid_tstring_replacement_field[%d-%d]: %s\n", p->level, ' ', _mark, p->mark, "'{' annotated_rhs '!' NAME '='"));
+        Token * _literal;
+        Token * a;
+        expr_ty annotated_rhs_var;
+        Token * b;
+        expr_ty name_var;
+        if (
+            (_literal = _PyPegen_expect_token(p, 25))  // token='{'
+            &&
+            (annotated_rhs_var = annotated_rhs_rule(p))  // annotated_rhs
+            &&
+            (a = _PyPegen_expect_token(p, 54))  // token='!'
+            &&
+            (name_var = _PyPegen_name_token(p))  // NAME
+            &&
+            (b = _PyPegen_expect_token(p, 22))  // token='='
+        )
+        {
+            D(fprintf(stderr, "%*c+ invalid_tstring_replacement_field[%d-%d]: %s succeeded!\n", p->level, ' ', _mark, p->mark, "'{' annotated_rhs '!' NAME '='"));
+            _res = PyErr_Occurred ( ) ? NULL : RAISE_SYNTAX_ERROR_KNOWN_RANGE ( a , b , "t-string: '=' must come before the '!' conversion" );
+            if ((_res == NULL || p->error_indicator) && PyErr_Occurred()) {
+                p->error_indicator = 1;
+                p->level--;
+                return NULL;
+            }
+            goto done;
+        }
+        p->mark = _mark;
+        D(fprintf(stderr, "%*c%s invalid_tstring_replacement_field[%d-%d]: %s failed!\n", p->level, ' ',
+                  p->error_indicator ? "ERROR!" : "-", _mark, p->mark, "'{' annotated_rhs '!' NAME '='"));
     }
     { // '{' annotated_rhs '='? ['!' NAME] !(':' | '}')
         if (p->error_indicator) {
