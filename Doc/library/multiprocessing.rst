@@ -2544,10 +2544,11 @@ with the :class:`Pool` class.
       A variant of the :meth:`.map` method which returns a
       :class:`~multiprocessing.pool.AsyncResult` object.
 
-      If *callback* is specified then it should be a callable which accepts a
-      single argument.  When the result becomes ready *callback* is applied to
-      it, that is unless the call failed, in which case the *error_callback*
-      is applied instead.
+      If *callback* is specified and the map succeeds, it is called once
+      with the complete list of results, in input order.  For example,
+      mapping :func:`abs` over ``[-3, -1, -2]`` passes ``[3, 1, 2]`` to
+      *callback*.  Its return value is ignored.  If *iterable* is empty,
+      *callback* is not called.
 
       If *error_callback* is specified then it should be a callable which
       accepts a single argument.  If the target function fails, then
