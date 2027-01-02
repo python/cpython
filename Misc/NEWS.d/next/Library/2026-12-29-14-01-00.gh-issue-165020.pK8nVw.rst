@@ -1,0 +1,2 @@
+Fix crashes when a :class:`pickle.PickleBuffer` is released re-entrantly or
+concurrently with other uses of the same object.
